@@ -36,6 +36,10 @@ export function AlarmsTab({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(true)
   const [busyAid, setBusyAid] = useState<number | null>(null)
+  const [detail, setDetail] = useState<AlarmSample | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailFailed, setDetailFailed] = useState(false)
+  const [detailRetry, setDetailRetry] = useState(0)
   const [confirmAll, setConfirmAll] = useState(false)
 
   const load = useCallback(async () => {
@@ -71,6 +75,24 @@ export function AlarmsTab({
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    if (selectedAid == null) return
+    const controller = new AbortController()
+    let cancelled = false
+    setDetailLoading(true)
+    setDetailFailed(false)
+    void (async () => {
+      try {
+        const response = await api(`/v1/alarms/${selectedAid}`, { signal: controller.signal })
+        if (!response.ok) { if (!cancelled && response.status !== 404) setDetailFailed(true); return }
+        const body = await response.json() as { alarm?: AlarmSample }
+        if (!cancelled && body.alarm?.aid === selectedAid) setDetail(body.alarm)
+      } catch { if (!cancelled) setDetailFailed(true) }
+      finally { if (!cancelled) setDetailLoading(false) }
+    })()
+    return () => { cancelled = true; controller.abort() }
+  }, [selectedAid, detailRetry])
 
   const ignoreOne = async (aid: number) => {
     if (anon || !controlLanOk || busyAid != null) return
@@ -125,10 +147,15 @@ export function AlarmsTab({
     source === 'agent' || source === 'fw-app-init' || source === 'fw-app-get'
 
   if (selectedAid != null) {
-    const selected = shownAlarms.find((alarm) => alarm.aid === selectedAid)
-    if (!view && busy) return <ContentSkeleton label="Loading alarm" />
+    const rawDetail = detail?.aid === selectedAid ? detail : null
+    const selected = rawDetail ? (anon ? anonymizeAlarms(anon, [rawDetail], cidrs)[0] : rawDetail) : shownAlarms.find((alarm) => alarm.aid === selectedAid)
+    if ((!view && busy) || (!selected && detailLoading)) return <ContentSkeleton label="Loading alarm" />
     if (!selected) return <p role="status" className="text-sm text-muted-foreground">{error || 'Alarm unavailable'}</p>
-    return <AlarmDetail alarm={selected} onDevice={onSelectDevice} onIgnore={() => void ignoreOne(selected.aid)} ignoreDisabled={!!anon || !controlLanOk || busyAid != null} />
+    return <div className="space-y-3">
+      <AlarmDetail alarm={selected} onDevice={onSelectDevice} onIgnore={() => void ignoreOne(selected.aid)} ignoreDisabled={!!anon || !controlLanOk || busyAid != null} />
+      {detailLoading && !selected.event ? <ContentSkeleton label="Loading event details" rows={1} /> : null}
+      {detailFailed ? <p role="status" className="text-xs text-muted-foreground">More details unavailable. <button type="button" className="underline underline-offset-4" onClick={() => setDetailRetry((n) => n + 1)}>Retry</button></p> : null}
+    </div>
   }
 
   return (

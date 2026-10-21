@@ -61,7 +61,20 @@ export type Provenance = {
 
 export type DataSource = 'agent' | 'fw-app-init' | 'fw-app-get' | 'empty' | (string & {})
 
+export type AlarmEvent = {
+  result?: string; result_method?: string; direction?: string; protocol?: string
+  device_port?: string; device_vendor?: string; network?: string
+  remote_ip?: string; remote_name?: string; remote_port?: string; country?: string
+  category?: string; reason?: string; tags?: string[]
+  begin?: number; end?: number; duration_seconds?: number
+  upload?: number; download?: number; total?: number; percentage?: string
+  destinations?: { name: string; country?: string; bytes: number }[]
+  history?: AlarmTransferPoint[]; last24_history?: AlarmTransferPoint[]
+}
+export type AlarmTransferPoint = { ts: number; upload?: number; download?: number }
+
 export type AlarmSample = {
+  event?: AlarmEvent
   aid: number
   type?: string
   message?: string

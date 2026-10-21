@@ -1,3 +1,4 @@
+import { AlarmEventDetails } from '@/components/AlarmEventDetails'
 import { Bell, Gauge, MonitorSmartphone, ShieldAlert, Upload } from 'lucide-react'
 import { useMemo } from 'react'
 import { Button } from '@/components/ui/button'
@@ -44,13 +45,14 @@ export function AlarmBrowser({ alarms, activeCount, onOpen }: {
 export function AlarmDetail({ alarm, onDevice, onIgnore, ignoreDisabled }: {
   alarm: AlarmSample; onDevice?: (mac: string, label: string) => void; onIgnore: () => void; ignoreDisabled: boolean
 }) {
-  const fields = [{ label: 'Name', value: alarm.device_name }, { label: 'IP', value: alarm.device_ip }, { label: 'MAC', value: alarm.device_mac }].filter((field) => field.value)
+  const fields = [{ label: 'Name', value: alarm.device_name }, { label: 'IP', value: alarm.device_ip }, { label: 'MAC', value: alarm.device_mac }, { label: 'Manufacturer', value: alarm.event?.device_vendor }, { label: 'Network', value: alarm.event?.network }].filter((field) => field.value)
   return <div className="min-w-0 space-y-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0"><h1 className="flex items-center gap-2 text-lg font-semibold"><AlarmIcon type={alarm.type} />{alarmTypeLabel(alarm.type)}</h1><p className="mt-1 text-xs text-muted-foreground">{alarmTime(alarm.timestamp)}</p></div>
       <Button variant="outline" disabled={ignoreDisabled} onClick={onIgnore}>Ignore</Button>
     </div>
     {alarm.message ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-4 py-4 text-sm [overflow-wrap:anywhere]">{alarm.message}</CardContent></Card> : null}
-    {fields.length ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0"><div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"><h2 className="text-sm font-medium">Device</h2>{alarm.device_mac && onDevice ? <Button size="sm" variant="ghost" onClick={() => onDevice(alarm.device_mac!, alarm.device_name || alarm.device_mac!)}>Open device</Button> : null}</div><dl className="divide-y">{fields.map((field) => <div key={field.label} className="grid grid-cols-[4rem_minmax(0,1fr)] gap-3 px-4 py-3 text-sm"><dt className="text-muted-foreground">{field.label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{field.value}</dd></div>)}</dl></CardContent></Card> : null}
+    {fields.length ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0"><div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"><h2 className="text-sm font-medium">Device</h2>{alarm.device_mac && onDevice ? <Button size="sm" variant="ghost" onClick={() => onDevice(alarm.device_mac!, alarm.device_name || alarm.device_mac!)}>Open device</Button> : null}</div><dl className="divide-y">{fields.map((field) => <div key={field.label} className="grid grid-cols-1 gap-1 px-4 py-3 text-sm sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-3"><dt className="text-muted-foreground">{field.label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{field.value}</dd></div>)}</dl></CardContent></Card> : null}
+    {alarm.event ? <AlarmEventDetails event={alarm.event} /> : null}
   </div>
 }
