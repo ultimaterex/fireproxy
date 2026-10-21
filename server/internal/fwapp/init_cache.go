@@ -68,7 +68,7 @@ func cloneObservatorySnapshot(in ObservatorySnapshot) ObservatorySnapshot {
 		}
 	}
 	if in.NewAlarms != nil {
-		out.NewAlarms = append([]AlarmSample(nil), in.NewAlarms...)
+		out.NewAlarms = cloneAlarmSamples(in.NewAlarms)
 	}
 	if in.Transfer24h.Points != nil {
 		out.Transfer24h.Points = append([]inventory.BytePoint(nil), in.Transfer24h.Points...)
