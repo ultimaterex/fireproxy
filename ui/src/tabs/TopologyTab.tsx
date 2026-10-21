@@ -1768,6 +1768,7 @@ function SwitchDetail({
             <CardTitle className={SECTION_TITLE}>ACL</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-3 px-6 pb-6 text-sm sm:grid-cols-4">
+            {sw.acl.max > 0 && sw.acl.used > sw.acl.max ? <p className="col-span-full text-amber-400">Over reported ACL capacity</p> : null}
             <Kv label="Used" value={`${sw.acl.used} / ${sw.acl.max}`} />
             <Kv label="Control" value={String(sw.acl.control)} />
             <Kv label="Tracking" value={String(sw.acl.tracking)} />
