@@ -455,6 +455,8 @@ export function DevicesTab({
 
   const visible = DEVICE_COLS.filter((c) => cols.includes(c.id))
 
+  const [mobileExpanded, setMobileExpanded] = useNavigationViewState('devices.mobileExpanded', false)
+
   const columnPicker = (
 <div className="relative inline-block" ref={pickerRef}>
                     <button
@@ -467,6 +469,10 @@ export function DevicesTab({
                     </button>
                     {picker ? (
                       <div className="absolute top-9 right-0 z-30 w-56 rounded-lg border bg-popover py-1 shadow-md">
+                        <label className="flex items-center gap-2 border-b px-3 py-2 text-sm lg:hidden">
+                          <input type="checkbox" checked={mobileExpanded} onChange={(event) => setMobileExpanded(event.target.checked)} />
+                          Additional fields
+                        </label>
                         <div className="flex items-center justify-between px-3 py-1.5 text-xs text-muted-foreground">
                           <span>{cols.length} selected</span>
                           <button type="button" className="hover:text-foreground" onClick={() => setCols(defaultDeviceCols())}>
@@ -584,7 +590,7 @@ export function DevicesTab({
         ) : rows.length === 0 ? (
           <p className="py-8 text-sm text-muted-foreground">No matching devices.{query.trim() ? <> <button type="button" className="underline underline-offset-4" onClick={() => onQuery('')}>Clear search</button></> : null}</p>
         ) : (
-          <div className="fp-device-list min-w-0">
+          <div className="fp-device-list min-w-0" data-expanded={mobileExpanded}>
           <Table>
             <TableHeader>
               <TableRow>
@@ -753,10 +759,20 @@ function DeviceGroup({
             const cells = (
               <>
                 {visible.map((c) => (
-                  <TableCell key={c.id} data-label={c.label} data-device-name={c.id === 'name' ? '' : undefined}>
+                  <TableCell key={c.id} data-mobile-extra={c.id !== 'name' ? '' : undefined} data-label={c.label} data-device-name={c.id === 'name' ? '' : undefined}>
                     {c.id === 'name' && onSelectDevice ? <button type="button" className="min-h-11 max-w-full text-left focus-visible:outline-2 focus-visible:outline-ring" onClick={(event) => { event.stopPropagation(); onSelectDevice(row.d) }}>{renderCell(c.id, row, { groupFilter, onGroup, onLan, onPort })}</button> : renderCell(c.id, row, { groupFilter, onGroup, onLan, onPort })}
                   </TableCell>
                 ))}
+                <TableCell data-mobile-summary="" className="hidden">
+                  <div className="flex min-w-0 items-start justify-between gap-3 text-xs">
+                    <span className="min-w-0 font-mono text-muted-foreground [overflow-wrap:anywhere]">{row.d.ip || '—'}</span>
+                    <span className="inline-flex shrink-0 items-center gap-1.5 text-muted-foreground"><span aria-hidden className={cn('size-1.5 rounded-full', row.online ? 'bg-emerald-500' : 'bg-zinc-500')} />{row.online ? 'Online' : 'Offline'}</span>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs tabular-nums text-muted-foreground">
+                    <span><span aria-hidden>↑ </span><span className="sr-only">Upload </span>{fmtBytes(row.d.upload)}</span>
+                    <span><span aria-hidden>↓ </span><span className="sr-only">Download </span>{fmtBytes(row.d.download)}</span>
+                  </div>
+                </TableCell>
                 <TableCell className="hidden sm:table-cell" />
               </>
             )
