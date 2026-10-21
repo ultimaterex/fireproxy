@@ -43,13 +43,7 @@ export function SourceBadge({
   if (source === 'fw-app-init') {
     const prefer = reason === 'prefer'
     const withAgent = enrichedFrom === 'agent'
-    const label = prefer
-      ? withAgent
-        ? 'Control · agent'
-        : 'Control'
-      : withAgent
-        ? 'Fallback · control + agent'
-        : 'Fallback · control'
+    const label = withAgent ? 'Control · agent' : 'Control'
     return (
       <Badge
         variant="outline"
@@ -59,6 +53,7 @@ export function SourceBadge({
             : 'border-amber-500/40 bg-amber-500/15 text-amber-400',
           className,
         )}
+        title={prefer ? undefined : 'Using Firewalla control because agent data is unavailable or stale'}
       >
         {label}
       </Badge>

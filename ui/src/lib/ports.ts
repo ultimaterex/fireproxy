@@ -2,7 +2,18 @@ import type { NetIface } from '@/lib/types'
 
 export type GoldPort = { n: number; tagged: boolean; ok: boolean }
 
-export type PortChip = { n: number; tagged: boolean; unused: boolean; vid?: number }
+export type PortChip = { n: number; tagged: boolean; unused: boolean; vid?: number; label?: string }
+export type RouterPort = { n: number; iface: string; label: string }
+
+/** Telemetry may cover only configured interfaces; this is not hardware discovery. */
+export function reportedRouterPorts(ifaces?: Record<string, unknown>, model?: string): RouterPort[] {
+  if (/gold/i.test(model ?? '')) {
+    return [1, 2, 3, 4].map((n) => ({ n, iface: goldNic(n), label: `Port ${n}` }))
+  }
+  return Object.keys(ifaces ?? {}).filter((name) => /^eth\d+$/.test(name))
+    .sort((a, b) => Number(a.slice(3)) - Number(b.slice(3)))
+    .map((iface, index) => ({ n: index + 1, iface, label: iface }))
+}
 
 /** Gold silk-screen: Port 1=eth3 … Port 4=eth0 (matches pkg/inventory/ports.go). */
 export function goldNic(n: number): string {
@@ -42,7 +53,17 @@ export function goldPort(ifname: string): GoldPort {
   }
 }
 
-export function portChips(intfs?: string[], vid?: number): PortChip[] {
+export function portChips(intfs?: string[], vid?: number, ports?: RouterPort[]): PortChip[] {
+  if (ports) {
+    return ports.map((port) => {
+      const matches = (intfs ?? []).filter((name) => name.split('.')[0] === port.iface)
+      const untagged = matches.includes(port.iface)
+      const tagged = !untagged && matches.length > 0
+      const vlan = tagged ? Number(matches[0]?.split('.')[1]) : undefined
+      return { n: port.n, label: port.label, unused: matches.length === 0, tagged,
+        vid: vlan != null && Number.isFinite(vlan) ? vlan : undefined }
+    })
+  }
   const list =
     intfs && intfs.length > 0
       ? intfs
