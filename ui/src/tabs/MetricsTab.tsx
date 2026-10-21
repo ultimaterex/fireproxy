@@ -157,9 +157,9 @@ export function MetricsTab({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
         {meta}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
           <StatusGroup label="Firewalla">
             <StatusChip tone={agentOnline ? 'ok' : 'bad'}>
               {agentOnline ? 'Online' : 'Offline'}
@@ -1201,9 +1201,12 @@ function RankTable({
 
 function StatusGroup({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-center gap-1.5 rounded-md border border-border/80 bg-card/40 px-2 py-1">
-      <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">{label}</span>
-      <div className="flex flex-wrap items-center gap-1">{children}</div>
+    <div className={cn(
+      'flex min-w-0 items-center justify-between gap-2 border-b border-border/60 py-1.5 sm:justify-start sm:gap-1.5 sm:rounded-md sm:border sm:border-border/80 sm:bg-card/40 sm:px-2 sm:py-1',
+      label === 'DNS' && 'col-span-2 order-last sm:order-none',
+    )}>
+      <span className="shrink-0 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">{label}</span>
+      <div className="flex min-w-0 flex-wrap justify-end gap-x-2 gap-y-1 sm:justify-start sm:gap-1 [&_[data-slot=badge]]:max-sm:rounded-none [&_[data-slot=badge]]:max-sm:border-0 [&_[data-slot=badge]]:max-sm:bg-transparent [&_[data-slot=badge]]:max-sm:px-0">{children}</div>
     </div>
   )
 }
