@@ -156,7 +156,7 @@ function FactRows({ rows, empty = true }: { rows: { label: string; value: string
       {rows.map((r) => (
         <div key={r.label} className={ROW}>
           <div className="text-muted-foreground">{r.label}</div>
-          <div className="min-w-0 break-all font-medium">{r.value}</div>
+          <div className="min-w-0 [overflow-wrap:anywhere] font-medium">{r.value}</div>
         </div>
       ))}
     </>
@@ -581,7 +581,7 @@ export function DeviceDetail({
         ? createPortal(<Toast message={toast} onDismiss={() => setToast(null)} />, document.body)
         : null}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-2 [&_[data-slot=card]]:min-w-0">
         <Card className="gap-0 py-0">
           <CardHeader className={SECTION_HEADER}>
             <CardTitle className={SECTION_TITLE}>Identity</CardTitle>
@@ -785,24 +785,39 @@ export function DeviceDetail({
         ) : null}
 
         {device.top_dests?.length ? (
-          <Card className="gap-0 py-0 lg:col-span-2">
+          <Card className="@container min-w-0 gap-0 py-0 lg:col-span-2">
             <CardHeader className={SECTION_HEADER}>
               <CardTitle className={SECTION_TITLE}>Top destinations</CardTitle>
             </CardHeader>
             <CardContent className="px-0 pb-2">
-              <Table>
+              <div className="divide-y @min-[32rem]:hidden">
+                {device.top_dests.map((t) => (
+                  <div key={t.id || t.name} className="flex min-w-0 items-center justify-between gap-3 px-4 py-3 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-mono [overflow-wrap:anywhere]">{t.name}</p>
+                      {t.region || t.country ? <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><Flag cc={t.country} />{t.region || t.country}</p> : null}
+                    </div>
+                    <div className="shrink-0 space-y-1 text-right font-mono text-xs tabular-nums">
+                      <p><span aria-hidden>↑ </span><span className="sr-only">Upload </span>{fmtBytes(t.upload)}</p>
+                      <p className="text-muted-foreground"><span aria-hidden>↓ </span><span className="sr-only">Download </span>{fmtBytes(t.download)}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden @min-[32rem]:block">
+              <Table className="table-fixed">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Destination</TableHead>
-                    <TableHead>Region</TableHead>
-                    <TableHead className="text-right">Upload</TableHead>
-                    <TableHead className="text-right">Download</TableHead>
+                    <TableHead className="w-24">Region</TableHead>
+                    <TableHead className="w-24 text-right">Upload</TableHead>
+                    <TableHead className="w-24 text-right">Download</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {device.top_dests.map((t) => (
                     <TableRow key={t.id || t.name}>
-                      <TableCell className="font-mono">{t.name}</TableCell>
+                      <TableCell className="whitespace-normal font-mono [overflow-wrap:anywhere]">{t.name}</TableCell>
                       <TableCell className="text-muted-foreground">
                         <span className="inline-flex items-center gap-2">
                           <Flag cc={t.country} />
@@ -819,6 +834,7 @@ export function DeviceDetail({
                   ))}
                 </TableBody>
               </Table>
+              </div>
             </CardContent>
           </Card>
         ) : null}
