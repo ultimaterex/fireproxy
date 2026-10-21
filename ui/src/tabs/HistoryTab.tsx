@@ -12,12 +12,12 @@ import type { ControlEvent } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const PAGE = 50
-const TABLE = 'grid w-full gap-x-3 divide-y'
+const TABLE = 'fp-history-table grid w-full gap-x-3 divide-y'
 const TABLE_HEAD =
-  'col-span-full grid grid-cols-subgrid items-center px-6 py-2 text-xs text-muted-foreground'
-const TABLE_ROW = 'col-span-full grid grid-cols-subgrid items-center px-6 py-2.5 text-sm'
+  'sticky top-0 z-10 col-span-full hidden grid-cols-subgrid items-center bg-card px-6 py-2 text-xs text-muted-foreground lg:grid'
+const TABLE_ROW = 'col-span-full grid grid-cols-subgrid items-start gap-y-2 px-4 py-3 text-sm lg:items-center lg:px-6 lg:py-2.5'
 const COLS =
-  'grid-cols-[7.5rem_5.5rem_minmax(0,1fr)_4.5rem_minmax(0,1fr)_3.5rem_minmax(0,1.2fr)_1.25rem]'
+  'grid-cols-2 lg:grid-cols-[7.5rem_5.5rem_minmax(0,1fr)_4.5rem_minmax(0,1fr)_3.5rem_minmax(0,1.2fr)_1.25rem]'
 
 const SCHEMES = ['', 'firewalla', 'unifi'] as const
 const ACTOR_KINDS = ['', 'user', 'system'] as const
@@ -132,6 +132,11 @@ export function HistoryTab() {
     )
   }, [anon, events, q])
 
+  const filtered = !!(scheme || action || actorKind || result || q.trim())
+  const clearFilters = () => {
+    setScheme(''); setAction(''); setActorKind(''); setResult(''); setQ('')
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -152,6 +157,7 @@ export function HistoryTab() {
           </Chip>
         ))}
         <select
+          aria-label="History action"
           className="rounded-md border border-border bg-background px-2 py-1 text-xs"
           value={action}
           onChange={(e) => setAction(e.target.value)}
@@ -164,6 +170,7 @@ export function HistoryTab() {
           ))}
         </select>
         <select
+          aria-label="History actor"
           className="rounded-md border border-border bg-background px-2 py-1 text-xs"
           value={actorKind}
           onChange={(e) => setActorKind(e.target.value)}
@@ -175,6 +182,7 @@ export function HistoryTab() {
           ))}
         </select>
         <select
+          aria-label="History result"
           className="rounded-md border border-border bg-background px-2 py-1 text-xs"
           value={result}
           onChange={(e) => setResult(e.target.value)}
@@ -186,21 +194,23 @@ export function HistoryTab() {
           ))}
         </select>
         <input
+          aria-label="Search history"
           className="min-w-[10rem] flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm"
           placeholder="filter"
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
+        {filtered ? <Button size="sm" variant="ghost" onClick={clearFilters}>Clear filters</Button> : null}
       </div>
 
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
       <Card className="gap-0 py-0">
-        <CardContent className="px-0 py-0">
+        <CardContent className="max-h-[70vh] overflow-auto px-0 py-0">
           {initialLoading && events.length === 0 ? (
             <ContentSkeleton label="Loading history" />
           ) : showEvents.length === 0 ? (
-            <p className="px-6 py-4 text-sm text-muted-foreground">No events</p>
+            <p className="px-6 py-4 text-sm text-muted-foreground">{error ? 'History unavailable' : filtered ? 'No matching events' : 'No events'}</p>
           ) : (
             <div className={cn(TABLE, COLS)}>
               <div className={TABLE_HEAD}>
@@ -225,19 +235,21 @@ export function HistoryTab() {
                         'w-full cursor-pointer rounded-none border-0 bg-transparent text-left font-normal hover:bg-accent/40',
                         !canExpand && 'cursor-default hover:bg-transparent',
                       )}
+                      aria-expanded={canExpand ? open : undefined}
                       onClick={() => {
                         if (!canExpand) return
                         setExpanded((m) => ({ ...m, [e.id]: !m[e.id] }))
                       }}
                     >
                       <div className="tabular-nums text-muted-foreground">{fmtMs(e.ts)}</div>
-                      <div className="truncate text-muted-foreground">{e.scheme}</div>
-                      <div className="min-w-0 truncate font-medium">{e.action}</div>
-                      <div className="truncate text-muted-foreground">
+                      <div data-label="Scheme" className="text-muted-foreground">{e.scheme}</div>
+                      <div data-label="Action" className="min-w-0 font-medium">{e.action}</div>
+                      <div data-label="Actor" className="text-muted-foreground">
                         {e.actor || e.actor_kind}
                       </div>
-                      <div className="min-w-0 truncate font-mono text-xs">{e.target || '—'}</div>
+                      <div data-label="Target" className="min-w-0 font-mono text-xs">{e.target || '—'}</div>
                       <div
+                        data-label="Result"
                         className={cn(
                           'text-xs',
                           e.result === 'ok' ? 'text-muted-foreground' : 'text-destructive',
@@ -245,7 +257,7 @@ export function HistoryTab() {
                       >
                         {e.result}
                       </div>
-                      <div className="min-w-0 truncate text-muted-foreground">
+                      <div data-label="Summary" className="col-span-full min-w-0 text-muted-foreground lg:col-span-1">
                         {e.summary || e.error || '—'}
                       </div>
                       <div className="flex justify-end">

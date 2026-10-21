@@ -21,6 +21,7 @@ import {
 } from '@/components/DeviceDetail'
 import { RegionDetail } from '@/components/RegionDetail'
 import {
+  anonymityEntities,
   anonymizeAlarms,
   anonymizeAudit,
   anonymizeBox,
@@ -239,7 +240,7 @@ function App() {
     setAuditFocus(null)
   }, [anonOn])
 
-  const anon = useMemo(() => (anonOn ? createAnon(anonymitySalt()) : null), [anonOn])
+  const anon = useMemo(() => (anonOn ? createAnon(anonymitySalt(), anonymityEntities(devices, topoView, wireless)) : null), [anonOn, devices, topoView, wireless])
 
   useEffect(() => {
     if (auth !== 'ok') return

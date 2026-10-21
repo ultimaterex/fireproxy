@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  anonymizeAgentEvents,
+  anonymityEntities,
   anonymizeAlarms,
   anonymizeAudit,
   anonymizeBox,
@@ -25,6 +27,41 @@ import {
   SWITCH_NAMES,
 } from './anonymity'
 import type { VPNInventory } from './types'
+
+describe('entity identity across routes', () => {
+  it('omits unstructured agent errors and unknown event kinds while preserving source data', () => {
+    const rows = [{ id: 1, ts: 1700000000, kind: 'update_failed', detail: 'PRIVATE endpoint user@example.test' }, { id: 2, ts: 1700000001, kind: 'PRIVATE custom kind' }]
+    const masked = anonymizeAgentEvents(A(), rows)
+    expect(JSON.stringify(masked)).not.toContain('PRIVATE')
+    expect(masked[0]!.kind).toBe('update_failed')
+    expect(masked[0]!.ts).not.toBe(rows[0]!.ts)
+    expect(rows[0]!.detail).toContain('PRIVATE')
+  })
+  it('uses the same MAC identity across differently named device, tree and wireless records', () => {
+    const mac = '02:00:00:00:00:BB'
+    const devices = [{ mac: mac.toLowerCase(), name: 'Private device alias' }]
+    const topo = { switches: [{ mac, name: 'Private topology alias', kind: 'ap', healthy: true }], tree: [{ mac, name: 'Private tree alias', type: 'ap' }] }
+    const wifi = { meta: { networks_supported: true }, aps: [{ mac, name: 'Private wireless alias', healthy: true, radios: [] }], clients: [], networks: [] }
+    const a = createAnon('entity-test-salt', anonymityEntities(devices, topo, wifi))
+    const device = anonymizeDevices(a, devices)[0]!
+    const topology = anonymizeTopo(a, topo)
+    const wireless = anonymizeWireless(a, wifi)
+    expect(device.name).toBe(topology.switches![0]!.name)
+    expect(device.name).toBe(topology.tree![0]!.name)
+    expect(device.name).toBe(wireless.aps[0]!.name)
+    expect(AP_NAMES).toContain(device.name)
+    expect(JSON.stringify([device, topology, wireless])).not.toContain('Private')
+    expect(devices[0]!.name).toBe('Private device alias')
+  })
+
+  it('keeps duplicate names distinguishable by stable MAC', () => {
+    const devices = [{ mac: '02:00:00:00:00:01', name: 'Same' }, { mac: '02:00:00:00:00:02', name: 'Same' }]
+    const a = createAnon('entity-duplicate-salt', anonymityEntities(devices))
+    const masked = anonymizeDevices(a, devices)
+    expect(masked[0]!.name).not.toBe(masked[1]!.name)
+    expect(anonymizeDevices(a, [...devices].reverse()).map((d) => d.name)).toEqual(masked.map((d) => d.name).reverse())
+  })
+})
 
 describe('VPN anonymity', () => {
   it('masks every inventory family without modifying fetched data used when toggled off', () => {

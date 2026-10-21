@@ -508,6 +508,7 @@ export function DevicesTab({
   return (
     <Card className="min-w-0 gap-4 py-4 sm:py-6">
       <CardContent className="min-w-0 space-y-4 px-4 sm:px-6">
+        <div className="space-y-4 bg-card pb-2 lg:sticky lg:top-0 lg:z-20">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-baseline gap-2">
             <h1 className="text-lg font-semibold tracking-tight">Devices</h1>
@@ -584,6 +585,7 @@ export function DevicesTab({
           {switchMacs.length > 0 ? (
             <FilterChip label={switchChip} onClear={() => onSwitchMacs([])} />
           ) : null}
+        </div>
         </div>
         {devices.length === 0 ? (
           <p className="py-8 text-sm text-muted-foreground">No devices</p>

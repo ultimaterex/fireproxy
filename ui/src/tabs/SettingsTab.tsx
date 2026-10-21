@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { CopyButton } from '@/components/CopyText'
 import {
+  anonymizeAgentEvents,
   anonymizeEnrollCmd,
   anonymizeModules,
   anonymizeNameSync,
@@ -24,11 +25,11 @@ import { TPLinkSettingsPage } from '@/tabs/TPLinkSettings'
 
 const SECTION_HEADER = 'px-6 pt-6 pb-4'
 const SECTION_TITLE = 'text-xl font-normal leading-8 text-muted-foreground'
-const TABLE = 'grid w-full gap-x-3 divide-y'
+const TABLE = 'fp-name-review grid w-full gap-x-3 divide-y'
 const TABLE_HEAD =
-  'col-span-full grid grid-cols-subgrid items-center px-6 py-2 text-xs text-muted-foreground'
-const TABLE_ROW = 'col-span-full grid grid-cols-subgrid items-center px-6 py-2.5 text-sm'
-const ROW_COLS = 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem_9rem_4.5rem_8.5rem]'
+  'sticky top-0 z-10 col-span-full hidden grid-cols-subgrid items-center bg-card px-6 py-2 text-xs text-muted-foreground lg:grid'
+const TABLE_ROW = 'col-span-full grid grid-cols-subgrid items-start gap-y-2 px-4 py-3 text-sm lg:items-center lg:px-6 lg:py-2.5'
+const ROW_COLS = 'grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem_9rem_4.5rem_8.5rem]'
 
 export function SettingsTab({
   openModule = null,
@@ -288,7 +289,7 @@ export function SettingsTab({
           </button>
           <h1 className="text-lg font-semibold tracking-tight">{unifi.label}</h1>
         </div>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p className="text-sm text-destructive">{anon ? 'Settings request failed' : error}</p>}
         <Card className="gap-0 py-0">
           <CardContent className="divide-y px-0">
             <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
@@ -353,9 +354,9 @@ export function SettingsTab({
                   </Button>
                 </div>
               </CardHeader>
-              <CardContent className="px-0 pb-2">
+              <CardContent className="max-h-[65vh] overflow-auto px-0 pb-2">
                 {rowsHint ? (
-                  <p className="px-6 py-4 text-sm text-muted-foreground">{rowsHint}</p>
+                  <p className="px-6 py-4 text-sm text-muted-foreground">{anon ? 'Name review unavailable' : rowsHint}</p>
                 ) : rows === null && unifi.enabled && unifi.name_sync_enabled ? (
                   <ContentSkeleton label="Loading name changes" />
                 ) : !rows || rows.length === 0 ? (
@@ -374,10 +375,10 @@ export function SettingsTab({
                       const d = anon ? (anonymizeNameSync(anon, [row])[0] ?? row) : row
                       return (
                       <div key={row.mac} className={TABLE_ROW}>
-                        <div className="min-w-0 truncate font-medium">{d.firewalla_name}</div>
-                        <div className="min-w-0 truncate text-muted-foreground">{d.unifi_name || '—'}</div>
-                        <div className="min-w-0 truncate text-muted-foreground">{d.ip || '—'}</div>
-                        <div className="min-w-0 truncate font-mono text-xs text-muted-foreground">{d.mac}</div>
+                        <div data-label="Firewalla" className="min-w-0 font-medium">{d.firewalla_name}</div>
+                        <div data-label="UniFi" className="min-w-0 text-muted-foreground">{d.unifi_name || '—'}</div>
+                        <div data-label="IP" className="min-w-0 text-muted-foreground">{d.ip || '—'}</div>
+                        <div data-label="MAC" className="min-w-0 font-mono text-xs text-muted-foreground">{d.mac}</div>
                         <div className={cn('text-xs', row.status === 'conflict' ? '' : 'text-muted-foreground')}>
                           {row.status}
                         </div>
@@ -414,7 +415,7 @@ export function SettingsTab({
                 <CardHeader className={SECTION_HEADER}>
                   <CardTitle className={SECTION_TITLE}>Excluded</CardTitle>
                 </CardHeader>
-                <CardContent className="px-0 pb-2">
+                <CardContent className="max-h-[65vh] overflow-auto px-0 pb-2">
                   <div className={cn(TABLE, ROW_COLS)}>
                     <div className={TABLE_HEAD}>
                       <div>Firewalla</div>
@@ -428,10 +429,10 @@ export function SettingsTab({
                       const d = anon ? (anonymizeNameSync(anon, [row])[0] ?? row) : row
                       return (
                       <div key={row.mac} className={TABLE_ROW}>
-                        <div className="min-w-0 truncate">{d.firewalla_name}</div>
-                        <div className="min-w-0 truncate">{d.unifi_name || '—'}</div>
-                        <div className="min-w-0 truncate">{d.ip || '—'}</div>
-                        <div className="min-w-0 truncate font-mono text-xs">{d.mac}</div>
+                        <div data-label="Firewalla" className="min-w-0">{d.firewalla_name}</div>
+                        <div data-label="UniFi" className="min-w-0">{d.unifi_name || '—'}</div>
+                        <div data-label="IP" className="min-w-0">{d.ip || '—'}</div>
+                        <div data-label="MAC" className="min-w-0 font-mono text-xs">{d.mac}</div>
                         <div className="text-xs">{row.status}</div>
                         <div className="flex justify-end">
                           <Button
@@ -460,7 +461,7 @@ export function SettingsTab({
   return (
     <div className="space-y-6">
       <h1 className="text-lg font-semibold tracking-tight">Settings</h1>
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && <p className="text-sm text-destructive">{anon ? 'Settings request failed' : error}</p>}
 
       <SettingsSection title="Firewalla">
         <Card
@@ -628,6 +629,7 @@ function FirewallaSettings({ onBack }: { onBack: () => void }) {
   const [pageCursor, setPageCursor] = useState(0)
   const [beforeStack, setBeforeStack] = useState<number[]>([])
   const [logBusy, setLogBusy] = useState(false)
+  const [logError, setLogError] = useState(false)
 
   const refresh = useCallback(async () => {
     const [agentR, boxR] = await Promise.all([api('/v1/settings/agent'), api('/v1/box')])
@@ -661,14 +663,17 @@ function FirewallaSettings({ onBack }: { onBack: () => void }) {
 
   async function loadEvents(beforeId = 0) {
     setLogBusy(true)
+    setLogError(false)
     try {
       const q = new URLSearchParams({ limit: '25' })
       if (beforeId > 0) q.set('before_id', String(beforeId))
       const r = await api(`/v1/agent/events?${q}`)
-      if (!r.ok) return
+      if (!r.ok) throw new Error('Events unavailable')
       const body = (await r.json()) as { events?: AgentEventRow[] }
       setEvents(body.events ?? [])
       setPageCursor(beforeId)
+    } catch {
+      setLogError(true)
     } finally {
       setLogBusy(false)
     }
@@ -738,7 +743,7 @@ function FirewallaSettings({ onBack }: { onBack: () => void }) {
       : '—'
   const showHost = agent.host && anon ? anon.fakeName('host', agent.host) : agent.host
   const showCmd = anon && cmd ? anonymizeEnrollCmd(anon, cmd) : cmd
-  const showEvents = anon ? events.map((e) => ({ ...e, ts: anon.shiftTS(e.ts) })) : events
+  const showEvents = anon ? anonymizeAgentEvents(anon, events) : events
 
   if (initialLoading) return <ContentSkeleton label="Loading agent settings" />
 
@@ -758,7 +763,7 @@ function FirewallaSettings({ onBack }: { onBack: () => void }) {
 
       <Card className="gap-0 py-0">
         <CardContent className="divide-y px-0">
-          <Meta label="Status" value={agent.online ? 'Online' : 'Offline'} />
+          <Meta label="Status" value={agent.online === undefined ? 'Unavailable' : agent.online ? 'Online' : 'Offline'} />
           {boxVer ? <Meta label="Version" value={boxVer} /> : null}
           {agent.online ? <Meta label="Agent" value={agent.version || '—'} /> : null}
           {agent.online && showHost ? <Meta label="Host" value={showHost} /> : null}
@@ -786,7 +791,7 @@ function FirewallaSettings({ onBack }: { onBack: () => void }) {
             >
               Push update
             </Button>
-            <Button type="button" size="xs" disabled={busy || pkgMissing} onClick={() => void generate()}>
+            <Button type="button" size="xs" disabled={anonOn || busy || pkgMissing} onClick={() => void generate()}>
               Generate command
             </Button>
           </div>
@@ -799,7 +804,7 @@ function FirewallaSettings({ onBack }: { onBack: () => void }) {
                   : 'text-destructive',
               )}
             >
-              {status}
+              {anon && status !== 'ok' && status !== 'up_to_date' && status !== 'catalog fetched' ? 'Agent request failed' : status}
             </p>
           ) : null}
         </CardContent>
@@ -822,6 +827,7 @@ function FirewallaSettings({ onBack }: { onBack: () => void }) {
         <button
           type="button"
           className="flex w-full items-center justify-between px-6 py-3 text-left text-sm"
+          aria-expanded={logOpen}
           onClick={() => setLogOpen((o) => !o)}
         >
           <span>Event log</span>
@@ -832,14 +838,15 @@ function FirewallaSettings({ onBack }: { onBack: () => void }) {
         </button>
         {logOpen ? (
           <CardContent className="space-y-3 border-t px-6 py-3">
+            {logError && showEvents.length > 0 ? <p className="text-sm text-destructive">Events could not be refreshed</p> : null}
             {showEvents.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{logBusy ? '…' : 'No events'}</p>
+              <p className="text-sm text-muted-foreground">{logBusy ? 'Loading events…' : logError ? 'Events unavailable' : 'No events'}</p>
             ) : (
               <ul className="space-y-1.5 text-sm">
                 {showEvents.map((e) => (
-                  <li key={e.id} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3">
+                  <li key={e.id} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 [overflow-wrap:anywhere]">
                     <span className="text-muted-foreground tabular-nums">{fmtTime(e.ts)}</span>
-                    <span>{agentEventLabel(e)}</span>
+                    <span>{anon && !['updated', 'offline', 'restarted', 'enrolled', 'update_failed'].includes(e.kind) ? 'Agent event' : agentEventLabel(e)}</span>
                   </li>
                 ))}
               </ul>

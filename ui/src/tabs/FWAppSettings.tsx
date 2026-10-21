@@ -7,6 +7,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { api } from '@/lib/api'
+import { createAnon } from '@/lib/anonymity'
+import { anonymitySalt, isAnonymityOn, subscribeAnonymity } from '@/lib/anonymity-on'
 import type { ModuleInfo } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -48,6 +50,9 @@ export function FWAppSettingsPage({
   onBack: () => void
   onToggle: (on: boolean) => void
 }) {
+  const [anonOn, setAnonOn] = useState(isAnonymityOn)
+  useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
+  const anon = anonOn ? createAnon(anonymitySalt()) : null
   const [status, setStatus] = useState<FWAppStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -75,6 +80,7 @@ export function FWAppSettingsPage({
   }, [])
 
   const probe = useCallback(async () => {
+    if (isAnonymityOn()) return
     if (pingInFlight.current) return
     pingInFlight.current = true
     setChecking(true)
@@ -113,6 +119,7 @@ export function FWAppSettingsPage({
   }, [mod.enabled, step, load, probe])
 
   async function pair() {
+    if (isAnonymityOn()) return
     setBusy(true)
     setError(null)
     setStep('working')
@@ -153,6 +160,7 @@ export function FWAppSettingsPage({
   }
 
   async function unpair() {
+    if (isAnonymityOn()) return
     if (!window.confirm('Remove local Firewalla control credentials?')) return
     setBusy(true)
     setError(null)
@@ -217,12 +225,12 @@ export function FWAppSettingsPage({
         </button>
         <h1 className="text-lg font-semibold tracking-tight">{mod.label}</h1>
       </div>
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p className="text-sm text-destructive">{anon ? 'Control request failed' : error}</p> : null}
       {status && !status.secrets_ready ? (
         <p className="text-sm text-destructive">FIREPROXY_SECRETS_KEY required to store credentials</p>
       ) : null}
 
-      {step === 'risk' ? (
+      {!anon && step === 'risk' ? (
         <Card className="gap-0 py-0">
           <CardHeader className={SECTION_HEADER}>
             <CardTitle className={SECTION_TITLE}>Before you pair</CardTitle>
@@ -252,7 +260,7 @@ export function FWAppSettingsPage({
             </div>
           </CardContent>
         </Card>
-      ) : step === 'form' || step === 'working' ? (
+      ) : !anon && (step === 'form' || step === 'working') ? (
         <Card className="gap-0 py-0">
           <CardHeader className={SECTION_HEADER}>
             <CardTitle className={SECTION_TITLE}>Pair</CardTitle>
@@ -319,7 +327,7 @@ export function FWAppSettingsPage({
             <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
               <div className="text-muted-foreground">Enabled</div>
               <div className="flex items-center justify-end">
-                <Switch checked={mod.enabled} onCheckedChange={onToggle} disabled={busy} />
+                <Switch aria-label="Enable Control" checked={mod.enabled} onCheckedChange={onToggle} disabled={busy || anonOn} />
               </div>
             </div>
             <Meta
@@ -331,21 +339,21 @@ export function FWAppSettingsPage({
                 </span>
               }
             />
-            {mod.enabled && status?.box_ip ? <Meta label="Box IP" value={status.box_ip} /> : null}
+            {mod.enabled && status?.box_ip ? <Meta label="Box IP" value={anon ? anon.fakeIP(status.box_ip) : status.box_ip} /> : null}
             {mod.enabled && status?.gid_hint ? (
-              <Meta label="GID" value={<span className="font-mono text-xs">{status.gid_hint}</span>} />
+              <Meta label="GID" value={<span className="font-mono text-xs">{anon ? anon.fakeEID(status.gid_hint) : status.gid_hint}</span>} />
             ) : null}
-            {mod.enabled && status?.email ? <Meta label="Email" value={status.email} /> : null}
+            {mod.enabled && status?.email ? <Meta label="Email" value={anon ? 'user@example.com' : status.email} /> : null}
             {mod.enabled && status?.device_name ? (
-              <Meta label="Device" value={status.device_name} />
+              <Meta label="Device" value={anon ? anon.fakeName('host', status.device_name) : status.device_name} />
             ) : null}
             {mod.enabled && status?.last_error && status.state !== 'lan-ok' ? (
-              <Meta label="Error" value={<span className="text-destructive">{status.last_error}</span>} />
+              <Meta label="Error" value={<span className="text-destructive">{anon ? 'Connection failed' : status.last_error}</span>} />
             ) : null}
             {mod.enabled && status?.secrets_ready ? (
               <div className="flex flex-wrap items-center justify-end gap-2 px-6 py-3">
                 {!status.paired ? (
-                  <Button type="button" size="xs" disabled={busy} onClick={() => setStep('risk')}>
+                  <Button type="button" size="xs" disabled={busy || anonOn} onClick={() => setStep('risk')}>
                     Pair
                   </Button>
                 ) : (
@@ -353,7 +361,7 @@ export function FWAppSettingsPage({
                     type="button"
                     size="xs"
                     variant="outline"
-                    disabled={busy}
+                    disabled={busy || anonOn}
                     onClick={() => void unpair()}
                   >
                     Unpair

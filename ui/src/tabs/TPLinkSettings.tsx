@@ -387,7 +387,7 @@ export function TPLinkSettingsPage({
         </button>
         <h1 className="text-lg font-semibold tracking-tight">{mod.label}</h1>
       </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && <p className="text-sm text-destructive">{anon ? 'TP-Link request failed' : error}</p>}
       {!secretsReady && (
         <p className="text-sm text-destructive">FIREPROXY_SECRETS_KEY required to store passwords</p>
       )}
@@ -397,7 +397,7 @@ export function TPLinkSettingsPage({
           <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
             <div className="text-muted-foreground">Enabled</div>
             <div className="flex items-center justify-end">
-              <Switch checked={mod.enabled} onCheckedChange={onToggle} />
+              <Switch aria-label="Enable TP-Link" checked={mod.enabled} onCheckedChange={onToggle} disabled={anonOn} />
             </div>
           </div>
           <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
@@ -415,13 +415,13 @@ export function TPLinkSettingsPage({
           {mod.enabled && mod.status === 'ok' && mod.detail ? (
             <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
               <div className="text-muted-foreground">Detail</div>
-              <div className="min-w-0 break-all text-right font-medium">{mod.detail}</div>
+              <div className="min-w-0 break-all text-right font-medium">{anon ? 'Connected' : mod.detail}</div>
             </div>
           ) : null}
           {mod.enabled && mod.status === 'down' && mod.detail ? (
             <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
               <div className="text-muted-foreground">Error</div>
-              <div className="min-w-0 break-all text-right font-medium">{mod.detail}</div>
+              <div className="min-w-0 break-all text-right font-medium">{anon ? 'Connection failed' : mod.detail}</div>
             </div>
           ) : null}
           <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
@@ -431,7 +431,7 @@ export function TPLinkSettingsPage({
                 type="button"
                 size="xs"
                 variant="outline"
-                disabled={busy || notchIndex(pollNotches, pollSec) <= 0}
+                disabled={anonOn || busy || notchIndex(pollNotches, pollSec) <= 0}
                 onClick={() => {
                   const i = notchIndex(pollNotches, pollSec)
                   if (i > 0) void savePoll(pollNotches[i - 1])
@@ -444,7 +444,7 @@ export function TPLinkSettingsPage({
                 type="button"
                 size="xs"
                 variant="outline"
-                disabled={busy || notchIndex(pollNotches, pollSec) >= pollNotches.length - 1}
+                disabled={anonOn || busy || notchIndex(pollNotches, pollSec) >= pollNotches.length - 1}
                 onClick={() => {
                   const i = notchIndex(pollNotches, pollSec)
                   if (i < pollNotches.length - 1) void savePoll(pollNotches[i + 1])
@@ -462,7 +462,7 @@ export function TPLinkSettingsPage({
           <div className="flex items-center justify-between gap-2">
             <CardTitle className={SECTION_TITLE}>Configured</CardTitle>
             {!showAdd && !editID ? (
-              <Button type="button" size="xs" variant="outline" onClick={() => startAdd()}>
+              <Button type="button" size="xs" variant="outline" disabled={anonOn} onClick={() => startAdd()}>
                 Add
               </Button>
             ) : null}
@@ -474,7 +474,7 @@ export function TPLinkSettingsPage({
           ) : (
             <div className="divide-y">
               {switches.map((sw) => {
-                const open = editID === sw.id
+                const open = !anonOn && editID === sw.id
                 const ip = anon && sw.ip ? anon.fakeIP(sw.ip) : sw.ip
                 const mac = anon && sw.mac ? anon.fakeMAC(sw.mac) : sw.mac
                 return (
@@ -486,19 +486,19 @@ export function TPLinkSettingsPage({
                           {ip}
                           {mac ? ` · ${mac}` : ''}
                           {sw.uplink_port ? ` · uplink ${sw.uplink_port}` : ''}
-                          {sw.last_status ? ` · ${sw.last_status}` : ''}
+                          {!anonOn && sw.last_status ? ` · ${sw.last_status}` : ''}
                         </div>
                       </div>
                       <Button
                         type="button"
                         size="xs"
                         variant={open ? 'secondary' : 'outline'}
-                        disabled={busy}
+                        disabled={busy || anonOn}
                         onClick={() => (open ? cancelEdit() : startEdit(sw))}
                       >
                         {open ? 'Close' : 'Edit'}
                       </Button>
-                      <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => void remove(sw.id)}>
+                      <Button type="button" size="xs" variant="ghost" disabled={busy || anonOn} onClick={() => void remove(sw.id)}>
                         Remove
                       </Button>
                     </div>
@@ -506,7 +506,7 @@ export function TPLinkSettingsPage({
                       <UplinkPortPicker
                         model={sw.last_model}
                         value={sw.uplink_port ?? ''}
-                        busy={busy}
+                        busy={busy || anonOn}
                         onChange={(port) => void saveUplink(sw.id, port)}
                       />
                     </div>
@@ -568,7 +568,7 @@ export function TPLinkSettingsPage({
             </div>
           )}
 
-          {showAdd ? (
+          {!anonOn && showAdd ? (
             <div className="space-y-3 border-t px-6 py-4">
               <div className="text-sm font-medium">Add switch</div>
               <div className="grid gap-3 sm:grid-cols-3">
@@ -657,7 +657,7 @@ export function TPLinkSettingsPage({
                     type="button"
                     size="xs"
                     variant="outline"
-                    disabled={!c.ip}
+                    disabled={anonOn || !c.ip}
                     onClick={() => startAdd(c)}
                   >
                     Configure

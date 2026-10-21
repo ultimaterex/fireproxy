@@ -202,9 +202,19 @@
   .fp-device-list td[data-label]:not([data-device-name])::before { content: attr(data-label); display: block; font-size: 0.6875rem; color: var(--muted-foreground); margin-bottom: 0.125rem; }
 }
 
+.fp-history-table button > div { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 1023px) {
+  .fp-history-table [data-label]::before { content: attr(data-label); display: block; color: var(--muted-foreground); font-size: 0.6875rem; font-family: var(--font-sans); }
+}
+
 @media (max-width: 1023px) {
   .fp-device-list:not([data-expanded="true"]) td[data-mobile-extra] { display: none; }
   .fp-device-list:not([data-expanded="true"]) td[data-device-name] { padding-bottom: 0; }
   .fp-device-list:not([data-expanded="true"]) td[data-device-name] button { min-height: 2rem; }
   .fp-device-list:not([data-expanded="true"]) td[data-mobile-summary] { display: block; grid-column: 1 / -1; padding-top: 0.25rem; }
+}
+
+.fp-name-review [data-label] { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 1023px) {
+  .fp-name-review [data-label]::before { content: attr(data-label); display: block; color: var(--muted-foreground); font-size: 0.6875rem; }
 }

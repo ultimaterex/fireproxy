@@ -617,7 +617,23 @@ function parseMAC(s: string): number[] | null {
 
 export type Anon = ReturnType<typeof createAnon>
 
-export function createAnon(salt: string) {
+type EntityIdentity = { mac: string; name: string; kind: NameKind; pool?: readonly string[] }
+
+export function anonymityEntities(devices: Device[], topo?: TopoView | null, wifi?: WirelessView | null): EntityIdentity[] {
+  return [
+    ...(topo?.switches ?? []).map((s) => ({ mac: s.mac, name: s.name || s.mac, kind: s.kind === 'ap' ? 'ap' as const : 'switch' as const, pool: s.kind === 'ap' ? undefined : switchNamePool(s) })),
+    ...(wifi?.aps ?? []).map((ap) => ({ mac: ap.mac, name: ap.name || ap.mac, kind: 'ap' as const })),
+    ...devices.map((d) => ({ mac: d.mac, name: d.name || d.mac, kind: clientNameKind(d.type, d.os) })),
+  ]
+}
+
+export function createAnon(salt: string, entities: EntityIdentity[] = []) {
+  const identities = new Map<string, EntityIdentity>()
+  const macKey = (mac: string) => parseMAC(mac)?.join(':') || ''
+  for (const entity of entities) {
+    const key = macKey(entity.mac)
+    if (key && !identities.has(key)) identities.set(key, entity)
+  }
   const idx = (kind: string, original: string, n: number) =>
     n <= 0 ? 0 : fnv(`${salt}|${kind}|${original}`) % n
 
@@ -661,6 +677,10 @@ export function createAnon(salt: string) {
     },
     fakeDest(original: string) {
       return pick('dest', original, DEST_POOL)
+    },
+    entityName(mac: string | undefined, kind: NameKind, original: string, pool?: readonly string[]): string {
+      const identity = mac ? identities.get(macKey(mac)) : undefined
+      return identity ? out.fakeName(identity.kind, `entity:${macKey(identity.mac)}`, '', identity.pool) : out.fakeName(kind, original, '', pool)
     },
     fakeISP(original: string) {
       return pick('isp', original, ISP_POOL)
@@ -862,7 +882,7 @@ function fakeFlow(anon: Anon, r: RankedFlow, kind: 'device' | 'dest' | 'region',
     else id = anon.rewriteText(id, cidrs)
   }
   let name = r.name
-  if (kind === 'device') name = anon.fakeName(clientNameKind(r.type), r.name)
+  if (kind === 'device') name = anon.entityName(r.id, clientNameKind(r.type), r.name)
   else if (kind === 'dest') name = anon.fakeDest(r.name).name
   else name = COUNTRY_LABEL[g.cc] || g.city
   return {
@@ -906,7 +926,7 @@ export function anonymizeAlarms(anon: Anon, alarms: AlarmSample[], cidrs: CidrMa
       history: alarm.event.history?.map((point) => ({ ...point, ts: anon.shiftTS(point.ts) })),
       last24_history: alarm.event.last24_history?.map((point) => ({ ...point, ts: anon.shiftTS(point.ts) })),
     } : undefined,
-    device_name: alarm.device_name ? anon.fakeName('device', alarm.device_name) : alarm.device_name,
+    device_name: alarm.device_name ? anon.entityName(alarm.device_mac, 'device', alarm.device_name) : alarm.device_name,
     device_mac: alarm.device_mac ? anon.fakeMAC(alarm.device_mac) : alarm.device_mac,
     device_ip: alarm.device_ip ? anon.fakeIP(alarm.device_ip, cidrs) : alarm.device_ip,
     message: alarm.message ? 'Alarm details hidden in anonymity mode' : alarm.message,
@@ -918,7 +938,7 @@ export function anonymizeDevices(anon: Anon, devs: Device[], cidrs: CidrMap[] = 
   return devs.map((d) => ({
     ...d,
     mac: anon.fakeMAC(d.mac),
-    name: anon.fakeName(clientNameKind(d.type, d.os), d.name),
+    name: anon.entityName(d.mac, clientNameKind(d.type, d.os), d.name),
     hostname: d.hostname ? anon.fakeName(clientNameKind(d.type, d.os), d.hostname) : d.hostname,
     local_domain: d.local_domain ? anon.fakeDest(d.local_domain).domain : d.local_domain,
     ip: d.ip ? anon.fakeIP(d.ip, cidrs) : d.ip,
@@ -926,7 +946,7 @@ export function anonymizeDevices(anon: Anon, devs: Device[], cidrs: CidrMap[] = 
     vendor: d.vendor ? anon.fakeName('vendor', d.vendor) : d.vendor,
     ssid: d.ssid ? anon.fakeName('ssid', d.ssid) : d.ssid,
     ap_mac: d.ap_mac ? anon.fakeMAC(d.ap_mac) : d.ap_mac,
-    ap_name: d.ap_name ? anon.fakeName('ap', d.ap_name) : d.ap_name,
+    ap_name: d.ap_name ? anon.entityName(d.ap_mac, 'ap', d.ap_name) : d.ap_name,
     last_active_ts: d.last_active_ts ? anon.shiftTS(d.last_active_ts) : d.last_active_ts,
     top_dests: d.top_dests?.map((t) => fakeFlow(anon, t, 'dest', cidrs)),
   }))
@@ -998,10 +1018,10 @@ function fakeSwitch(anon: Anon, s: Switch, cidrs: CidrMap[]): Switch {
     ...s,
     mac: anon.fakeMAC(s.mac),
     name: s.name
-      ? anon.fakeName(
+      ? anon.entityName(
+          s.mac,
           s.kind === 'ap' ? 'ap' : 'switch',
           s.name,
-          '',
           s.kind === 'ap' ? undefined : switchNamePool(s),
         )
       : s.name,
@@ -1020,7 +1040,7 @@ function fakeTree(anon: Anon, n: TopoNode, cidrs: CidrMap[]): TopoNode {
     ...n,
     mac: anon.fakeMAC(n.mac),
     name: n.name
-      ? anon.fakeName(n.type === 'ap' ? 'ap' : n.type === 'box' ? 'box' : 'switch', n.name)
+      ? anon.entityName(n.mac, n.type === 'ap' ? 'ap' : n.type === 'box' ? 'box' : 'switch', n.name)
       : n.name,
     ip: n.ip ? anon.fakeIP(n.ip, cidrs) : n.ip,
     clients: n.clients?.map((m) => anon.fakeMAC(m)),
@@ -1049,7 +1069,7 @@ export function anonymizeWireless(anon: Anon, wifi: WirelessView, cidrs: CidrMap
     aps: wifi.aps.map((ap) => ({
       ...ap,
       mac: anon.fakeMAC(ap.mac),
-      name: ap.name ? anon.fakeName('ap', ap.name) : ap.name,
+      name: ap.name ? anon.entityName(ap.mac, 'ap', ap.name) : ap.name,
       ip: ap.ip ? anon.fakeIP(ap.ip, cidrs) : ap.ip,
       uplink: ap.uplink ? anon.fakeMAC(ap.uplink) : ap.uplink,
     })),
@@ -1061,12 +1081,12 @@ export function anonymizeWireless(anon: Anon, wifi: WirelessView, cidrs: CidrMap
     clients: wifi.clients.map((c) => ({
       ...c,
       mac: anon.fakeMAC(c.mac),
-      name: c.name ? anon.fakeName(clientNameKind(undefined, c.os), c.name) : c.name,
+      name: c.name ? anon.entityName(c.mac, clientNameKind(undefined, c.os), c.name) : c.name,
       hostname: c.hostname ? anon.fakeName(clientNameKind(undefined, c.os), c.hostname) : c.hostname,
       ip: c.ip ? anon.fakeIP(c.ip, cidrs) : c.ip,
       ssid: c.ssid ? anon.fakeName('ssid', c.ssid) : c.ssid,
       ap_mac: c.ap_mac ? anon.fakeMAC(c.ap_mac) : c.ap_mac,
-      ap_name: c.ap_name ? anon.fakeName('ap', c.ap_name) : c.ap_name,
+      ap_name: c.ap_name ? anon.entityName(c.ap_mac, 'ap', c.ap_name) : c.ap_name,
     })),
   }
 }
@@ -1076,7 +1096,7 @@ function fakeNameSyncRow(anon: Anon, r: NameSyncRow, cidrs: CidrMap[]): NameSync
     ...r,
     mac: anon.fakeMAC(r.mac),
     ip: r.ip ? anon.fakeIP(r.ip, cidrs) : r.ip,
-    firewalla_name: anon.fakeName('device', r.firewalla_name),
+    firewalla_name: anon.entityName(r.mac, 'device', r.firewalla_name),
     unifi_name:
       r.status === 'empty' ? undefined : anon.fakeName('device', r.unifi_name || r.firewalla_name, 'unifi'),
   }
@@ -1086,7 +1106,7 @@ export function anonymizeAudit(anon: Anon, audit: AuditView, cidrs: CidrMap[] = 
   const row = <T extends { mac: string; name?: string; ip?: string }>(r: T, kind: NameKind = 'device'): T => ({
     ...r,
     mac: anon.fakeMAC(r.mac),
-    name: r.name ? anon.fakeName(kind, r.name) : r.name,
+    name: r.name ? anon.entityName(r.mac, kind, r.name) : r.name,
     ...('ip' in r && r.ip ? { ip: anon.fakeIP(String(r.ip), cidrs) } : {}),
   })
   return {
@@ -1191,8 +1211,13 @@ export function anonymizeEnrollCmd(anon: Anon, cmd: string): string {
   return anon.rewriteText(cmd)
 }
 
-export function anonymizeAgentEvents(anon: Anon, events: AnonAgentEvent[]): AnonAgentEvent[] {
-  return events.map((e) => ({ ...e, ts: anon.shiftTS(e.ts) }))
+export function anonymizeAgentEvents<T extends AnonAgentEvent>(anon: Anon, events: T[]): T[] {
+  return events.map((e) => ({
+    ...e,
+    ts: anon.shiftTS(e.ts),
+    detail: undefined,
+    kind: ['updated', 'offline', 'restarted', 'enrolled', 'update_failed'].includes(e.kind) ? e.kind : 'event',
+  }))
 }
 
 function anonymizeControlSnapshot(anon: Anon, v: unknown, cidrs: CidrMap[]): unknown {

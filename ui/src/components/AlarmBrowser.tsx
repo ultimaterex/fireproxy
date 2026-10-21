@@ -35,7 +35,7 @@ export function AlarmBrowser({ alarms, activeCount, onOpen }: {
     listRef.current?.scrollIntoView({ block: 'start' })
   }
   return <div ref={listRef} className="min-w-0 scroll-mt-20 space-y-3">
-    <div className="flex flex-wrap gap-2">
+    <div className="sticky top-0 z-10 flex flex-wrap gap-2 bg-background py-2">
       <Input aria-label="Search alarms" placeholder="Search alarms…" className="min-w-0 flex-1 basis-48" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0) }} />
       <select aria-label="Alarm type" className="h-9 max-w-full rounded-md border bg-background px-2 text-sm" value={type} onChange={(e) => { setType(e.target.value); setPage(0) }}><option value="">All types</option>{types.map((t) => <option key={t} value={t}>{alarmTypeLabel(t)}</option>)}</select>
       <Button variant="outline" onClick={() => { setNewest((value) => !value); setPage(0) }}>{newest ? 'Newest first' : 'Oldest first'}</Button>

@@ -166,7 +166,7 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
 
       <Card className="gap-0 py-0">
         <CardHeader className={SECTION_HEADER}>
-          <CardTitle className={SECTION_TITLE}>Features</CardTitle>
+          <CardTitle className={SECTION_TITLE}>Global features</CardTitle>
         </CardHeader>
         <CardContent className="divide-y px-0">
           {loading && !view ? (
@@ -195,7 +195,7 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
           <CardTitle className={SECTION_TITLE}>DNS</CardTitle>
         </CardHeader>
         <CardContent className="divide-y px-0">
-          <Meta label="Unbound" value={view?.dns.unbound_summary ?? '—'} />
+          <Meta label="Unbound" value={view?.dns.unbound_summary.replace(/\bvpnClient\b/g, 'VPN client') || '—'} />
           <Meta label="DoH" value={view ? (view.dns.doh_enabled ? 'On' : 'Off') : '—'} />
           <Meta label="Servers" value={dohServers} />
           <Meta label="Config" value="Coming soon" />

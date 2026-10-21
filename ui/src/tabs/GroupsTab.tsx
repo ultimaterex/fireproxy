@@ -158,7 +158,7 @@ export function GroupsTab({
 
   const list = (
     <Card className="min-w-0 gap-0 py-0">
-      <CardHeader className="border-b px-4 py-3 sm:px-6">
+      <CardHeader className="sticky top-0 z-10 border-b bg-card px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle className="text-sm">Groups</CardTitle>
           <span className="font-mono text-xs tabular-nums text-muted-foreground">{filtered.length}</span>
