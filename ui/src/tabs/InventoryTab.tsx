@@ -247,7 +247,7 @@ function UnifiPane({ unifi, console: c }: { unifi: ModuleInfo | null; console: U
       </CardHeader>
       <CardContent className="divide-y px-0">
         <div className="flex flex-wrap gap-6 px-6 py-4 text-sm">
-          <Count icon={Server} n={c.devices} label="devices" />
+          <Count icon={Server} n={c.devices} label={c.devices_scope === 'lan-adopted' ? 'LAN adopted' : c.devices_scope === 'aps-and-switches' ? 'APs + switches' : 'reported devices'} />
           <Count icon={Wifi} n={c.aps} label="APs" />
           <Count icon={EthernetPort} n={c.switches} label="switches" />
           <Count icon={MonitorSmartphone} n={c.clients} label="clients" />
@@ -285,7 +285,7 @@ function Count({
     <div className="inline-flex items-center gap-2 text-muted-foreground">
       <Icon className="size-4" />
       <span className="font-medium text-foreground tabular-nums">{n}</span>
-      <span>{n === 1 ? ({ clients: 'client', switches: 'switch', LANs: 'LAN', rules: 'rule', devices: 'device', APs: 'AP' }[label] ?? label) : label}</span>
+      <span>{n === 1 ? ({ clients: 'client', switches: 'switch', LANs: 'LAN', rules: 'rule', devices: 'device', 'reported devices': 'reported device', APs: 'AP' }[label] ?? label) : label}</span>
     </div>
   )
 }

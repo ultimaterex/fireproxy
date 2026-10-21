@@ -546,6 +546,7 @@ export type AuditView = {
 }
 
 export type UnifiConsole = {
+  devices_scope?: 'lan-adopted' | 'aps-and-switches'
   name?: string
   hardware?: string
   ip?: string

@@ -110,6 +110,15 @@ func BuildWireless(snap Snapshot, clientsJSON, broadcastsJSON []byte, networksOK
 			Healthy:  sw.Healthy,
 			Radios:   []WirelessRadio{},
 		}
+		// Uplink is a parent MAC, matching the UI's topology association.
+		// Integration snapshots carry device-ID relationships before the merged
+		// topology has populated ParentMAC. Leave unknown parents empty.
+		ap.Uplink = strings.ToUpper(strings.TrimSpace(sw.ParentMAC))
+		if ap.Uplink == "" {
+			if id := idByMAC[sw.MAC]; id != "" {
+				ap.Uplink = snap.ByID[snap.UplinkOf[id]]
+			}
+		}
 		for _, r := range sw.Radios {
 			ap.Radios = append(ap.Radios, WirelessRadio{
 				Band:     r.Band,
