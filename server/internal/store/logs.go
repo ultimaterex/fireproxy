@@ -17,6 +17,7 @@ const (
 
 // ServiceLog is one persisted line for the UI.
 type ServiceLog struct {
+	EventID  string `json:"event_id,omitempty"`
 	TS       int64  `json:"ts"`
 	Source   string `json:"source"`
 	Severity string `json:"severity,omitempty"`
@@ -35,6 +36,13 @@ CREATE TABLE IF NOT EXISTS service_logs (
 CREATE INDEX IF NOT EXISTS service_logs_ts ON service_logs(ts);
 CREATE INDEX IF NOT EXISTS service_logs_source_ts ON service_logs(source, ts);
 `)
+	if err != nil {
+		return err
+	}
+	if _, err := p.db.Exec(`ALTER TABLE service_logs ADD COLUMN event_id TEXT NOT NULL DEFAULT ''`); err != nil && !isDupColumn(err) {
+		return err
+	}
+	_, err = p.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS service_logs_event ON service_logs(source, event_id) WHERE event_id <> ''`)
 	return err
 }
 
@@ -47,14 +55,14 @@ func (p *Persist) InsertLogLines(lines []agentws.LogLine) error {
 	if err != nil {
 		return err
 	}
-	stmt, err := tx.Prepare(`INSERT INTO service_logs(ts, source, severity, line) VALUES(?,?,?,?)`)
+	stmt, err := tx.Prepare(`INSERT INTO service_logs(ts, source, severity, line, event_id) VALUES(?,?,?,?,?) ON CONFLICT(source, event_id) WHERE event_id <> '' DO NOTHING`)
 	if err != nil {
 		_ = tx.Rollback()
 		return err
 	}
 	defer stmt.Close()
 	for _, ln := range lines {
-		if _, err := stmt.Exec(ln.TS, ln.Source, ln.Severity, ln.Line); err != nil {
+		if _, err := stmt.Exec(ln.TS, ln.Source, ln.Severity, ln.Line, ln.EventID); err != nil {
 			_ = tx.Rollback()
 			return err
 		}
@@ -81,7 +89,7 @@ func (p *Persist) QueryLogs(from, to int64, source, q string, limit int) ([]Serv
 	}
 	args := []any{from, to}
 	var b strings.Builder
-	b.WriteString(`SELECT ts, source, severity, line FROM service_logs WHERE ts>=? AND ts<=?`)
+	b.WriteString(`SELECT ts, source, severity, line, event_id FROM service_logs WHERE ts>=? AND ts<=?`)
 	if source != "" && source != "all" {
 		b.WriteString(` AND source=?`)
 		args = append(args, source)
@@ -101,7 +109,7 @@ func (p *Persist) QueryLogs(from, to int64, source, q string, limit int) ([]Serv
 	out := make([]ServiceLog, 0, 64)
 	for rows.Next() {
 		var ln ServiceLog
-		if err := rows.Scan(&ln.TS, &ln.Source, &ln.Severity, &ln.Line); err != nil {
+		if err := rows.Scan(&ln.TS, &ln.Source, &ln.Severity, &ln.Line, &ln.EventID); err != nil {
 			return nil, err
 		}
 		out = append(out, ln)

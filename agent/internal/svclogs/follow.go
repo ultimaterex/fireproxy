@@ -221,6 +221,7 @@ func (f *Follow) pollACL(st *liveState) {
 
 func parseFollowJSON(raw string, units map[string]string) *agentws.LogLine {
 	var row struct {
+		Cursor   string `json:"__CURSOR"`
 		Message  string `json:"MESSAGE"`
 		Priority string `json:"PRIORITY"`
 		Realtime string `json:"__REALTIME_TIMESTAMP"`
@@ -244,5 +245,5 @@ func parseFollowJSON(raw string, units map[string]string) *agentws.LogLine {
 			ts = us / 1_000_000
 		}
 	}
-	return &agentws.LogLine{TS: ts, Source: source, Severity: sev, Line: row.Message}
+	return &agentws.LogLine{EventID: journalEventID(row.Cursor), TS: ts, Source: source, Severity: sev, Line: row.Message}
 }

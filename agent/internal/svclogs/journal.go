@@ -2,6 +2,7 @@ package svclogs
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -103,6 +104,7 @@ func (j *JournalReader) ReadUnit(unit, afterCursor string, sinceDays int) (lines
 			}
 		}
 		lines = append(lines, agentws.LogLine{
+			EventID:  journalEventID(row.Cursor),
 			TS:       ts,
 			Source:   source,
 			Severity: sev,
@@ -110,6 +112,15 @@ func (j *JournalReader) ReadUnit(unit, afterCursor string, sinceDays int) (lines
 		})
 	}
 	return lines, newCursor, sc.Err()
+}
+
+// Hash the stable journal cursor so replays share an opaque identity without
+// exposing journal machine/boot metadata. Missing identity remains unknown.
+func journalEventID(cursor string) string {
+	if cursor == "" {
+		return ""
+	}
+	return fmt.Sprintf("journal:%x", sha256.Sum256([]byte(cursor)))
 }
 
 func priorityToSev(p string) string {

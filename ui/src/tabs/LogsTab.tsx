@@ -13,6 +13,7 @@ type Source = 'all' | 'unbound' | 'dnsmasq' | 'firerouter'
 type LiveState = 'off' | 'connecting' | 'on' | 'error'
 
 type LogLine = {
+  event_id?: string
   ts: number
   source: string
   severity?: string
@@ -29,6 +30,7 @@ export function LogsTab() {
   const [initialLoading, setInitialLoading] = useState(true)
   const [lines, setLines] = useState<LogLine[]>([])
   const [status, setStatus] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [wantLive, setWantLive] = useState(false)
   const [liveState, setLiveState] = useState<LiveState>('off')
@@ -45,9 +47,10 @@ export function LogsTab() {
     if (source !== 'all') params.set('source', source)
     if (!anonOn && q.trim()) params.set('q', q.trim())
     const r = await fetch(`/v1/logs?${params}`)
-    if (!r.ok) throw new Error(`logs ${r.status}`)
+    if (!r.ok) { setLoadFailed(true); throw new Error(`logs ${r.status}`) }
     const body = (await r.json()) as { lines?: LogLine[] }
     setLines(body.lines ?? [])
+    setLoadFailed(false)
   }, [range, source, q, anonOn])
 
   const refresh = useCallback(async () => {
@@ -76,7 +79,7 @@ export function LogsTab() {
   }, [refresh])
 
   useEffect(() => {
-    void load().catch(() => {}).finally(() => setInitialLoading(false))
+    void load().catch(() => setLoadFailed(true)).finally(() => setInitialLoading(false))
   }, [load])
 
   useEffect(() => {
@@ -124,7 +127,16 @@ export function LogsTab() {
           return line.toLowerCase().includes(needle)
         })
         if (!add.length) return
-        setLines((prev) => [...prev, ...add].slice(-2000))
+        setLines((prev) => {
+          const seen = new Set(prev.filter((ln) => ln.event_id).map((ln) => `${ln.source}:${ln.event_id}`))
+          return [...prev, ...add.filter((ln) => {
+            if (!ln.event_id) return true
+            const key = `${ln.source}:${ln.event_id}`
+            if (seen.has(key)) return false
+            seen.add(key)
+            return true
+          })].slice(-2000)
+        })
       } catch {
         /* ignore */
       }
@@ -206,11 +218,13 @@ export function LogsTab() {
           </Chip>
         ))}
         <input
+          aria-label="Search logs"
           className="min-w-[10rem] flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm"
           placeholder="filter"
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
+        {source !== 'all' || q.trim() ? <Button size="sm" variant="ghost" onClick={() => { setSource('all'); setQ('') }}>Clear filters</Button> : null}
       </div>
 
       {status ? <p className="text-sm text-destructive">{status}</p> : null}
@@ -227,7 +241,7 @@ export function LogsTab() {
         {initialLoading && lines.length === 0 ? (
           <ContentSkeleton label="Loading logs" />
         ) : showLines.length === 0 ? (
-          <div className="text-muted-foreground">No lines</div>
+          <div className="text-muted-foreground">{loadFailed ? 'Logs unavailable' : source !== 'all' || q.trim() ? 'No matching lines' : 'No lines'}</div>
         ) : (
           showLines.map((ln, i) => (
             <div key={`${ln.ts}-${i}`} className="whitespace-pre-wrap break-all">
