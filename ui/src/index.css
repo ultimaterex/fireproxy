@@ -178,3 +178,13 @@
 @media (prefers-reduced-motion: reduce) {
   .fp-skeleton::after { animation: none; display: none; }
 }
+
+@media (max-width: 639px) {
+  .fp-wireless-table [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.6875rem;
+    color: var(--muted-foreground);
+    margin-bottom: 0.125rem;
+  }
+}
