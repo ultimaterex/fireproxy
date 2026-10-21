@@ -40,7 +40,7 @@ import { cn } from '@/lib/utils'
 
 const SECTION_HEADER = 'px-6 pt-6 pb-4'
 const SECTION_TITLE = 'text-xl font-normal leading-8 text-muted-foreground'
-const ROW = 'grid grid-cols-[8rem_minmax(0,1fr)] gap-4 px-6 py-3 text-sm'
+const ROW = 'grid grid-cols-1 gap-1 px-4 py-3 text-sm @min-[24rem]:grid-cols-[7rem_minmax(0,1fr)] @min-[24rem]:gap-4 @min-[24rem]:px-6'
 
 /** Redis local:domain:suffix when known — empty if unset (no invented default). */
 export function normalizeDomainSuffix(suffix?: string | null): string {
@@ -147,7 +147,7 @@ function fmtRate(kbps?: number): string {
   return `${kbps} kbps`
 }
 
-function FactRows({ rows, empty = true }: { rows: { label: string; value: string }[]; empty?: boolean }) {
+function FactRows({ rows, empty = true }: { rows: { label: string; value: string; title?: string }[]; empty?: boolean }) {
   if (rows.length === 0) {
     return empty ? <p className="px-6 py-6 text-sm text-muted-foreground">—</p> : null
   }
@@ -156,7 +156,7 @@ function FactRows({ rows, empty = true }: { rows: { label: string; value: string
       {rows.map((r) => (
         <div key={r.label} className={ROW}>
           <div className="text-muted-foreground">{r.label}</div>
-          <div className="min-w-0 [overflow-wrap:anywhere] font-medium">{r.value}</div>
+          <div title={r.title} className="min-w-0 [overflow-wrap:anywhere] font-medium">{r.value}</div>
         </div>
       ))}
     </>
@@ -453,18 +453,19 @@ export function DeviceDetail({
   }
 
   const identity = useMemo(() => {
-    const rows: { label: string; value: string }[] = []
+    const rows: { label: string; value: string; title?: string }[] = []
     if (device.hostname && device.hostname !== displayName) {
       rows.push({ label: 'Hostname', value: device.hostname })
     }
     if (device.vendor) rows.push({ label: 'Manufacturer', value: device.vendor })
-    if (device.type) rows.push({ label: 'Type', value: device.type })
+    if (device.type) rows.push({ label: 'Type', value: device.type === 'nas&server' ? 'Server / NAS' : device.type === 'sensor&automation' ? 'Sensor / automation' : device.type.replace(/_/g, ' ') })
     if (device.os) rows.push({ label: 'OS', value: device.os })
     if (groupLabel && !controlReady) rows.push({ label: 'Group', value: groupLabel })
     if (device.dap) {
       rows.push({
         label: 'DAP',
-        value: `${dapLabel(device.dap.status)}${device.dap.reason ? ` · ${device.dap.reason}` : ''}`,
+        value: dapLabel(device.dap.status),
+        title: device.dap.reason || undefined,
       })
       rows.push({
         label: 'Learned',
@@ -477,7 +478,7 @@ export function DeviceDetail({
   const showDomainRow = controlReady || !!displayDomain
 
   const link = useMemo(() => {
-    const rows: { label: string; value: string }[] = []
+    const rows: { label: string; value: string; title?: string }[] = []
     if (lan) rows.push({ label: 'Network', value: netLabel(lan) })
     if (port) rows.push({ label: 'Port', value: port.label })
     if (device.ssid) rows.push({ label: 'SSID', value: device.ssid })
@@ -498,7 +499,7 @@ export function DeviceDetail({
   }, [device, lan, port])
 
   const traffic = useMemo(() => {
-    const rows: { label: string; value: string }[] = []
+    const rows: { label: string; value: string; title?: string }[] = []
     if (device.download != null || device.upload != null) {
       rows.push({ label: 'Download 24h', value: fmtBytes(device.download ?? 0) })
       rows.push({ label: 'Upload 24h', value: fmtBytes(device.upload ?? 0) })
@@ -508,7 +509,7 @@ export function DeviceDetail({
 
   return (
     <div className="space-y-4">
-      <Card className="gap-0 py-0">
+      <Card className="@container gap-0 py-0">
         <CardContent className="flex flex-wrap items-center gap-4 px-6 py-5">
           <div className="flex size-12 items-center justify-center rounded-xl border bg-muted/40">
             <DeviceIcon type={device.type || (wireless ? 'phone' : undefined)} className="size-6 text-[#027BFF]" />
@@ -582,7 +583,7 @@ export function DeviceDetail({
         : null}
 
       <div className="grid min-w-0 gap-4 lg:grid-cols-2 [&_[data-slot=card]]:min-w-0">
-        <Card className="gap-0 py-0">
+        <Card className="@container gap-0 py-0">
           <CardHeader className={SECTION_HEADER}>
             <CardTitle className={SECTION_TITLE}>Identity</CardTitle>
           </CardHeader>
@@ -644,7 +645,7 @@ export function DeviceDetail({
         </Card>
 
         {controlReady && hostPol ? (
-          <Card className="gap-0 py-0">
+          <Card className="@container gap-0 py-0">
             <CardHeader className={SECTION_HEADER}>
               <CardTitle className={SECTION_TITLE}>Policy</CardTitle>
             </CardHeader>
@@ -764,7 +765,7 @@ export function DeviceDetail({
           </Card>
         ) : null}
 
-        <Card className="gap-0 py-0">
+        <Card className="@container gap-0 py-0">
           <CardHeader className={SECTION_HEADER}>
             <CardTitle className={SECTION_TITLE}>Link</CardTitle>
           </CardHeader>
@@ -774,7 +775,7 @@ export function DeviceDetail({
         </Card>
 
         {traffic.length > 0 ? (
-          <Card className="gap-0 py-0">
+          <Card className="@container gap-0 py-0">
             <CardHeader className={SECTION_HEADER}>
               <CardTitle className={SECTION_TITLE}>Traffic</CardTitle>
             </CardHeader>
