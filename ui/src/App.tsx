@@ -6,8 +6,10 @@ import {
 
 import { DesktopNavigation, MobileNavigation } from '@/components/Navigation'
 import { NAV } from '@/lib/navigation-items'
+import { reportedRouterPorts } from '@/lib/ports'
+import { readUiSession, writeUiSession } from '@/lib/ui-session'
 import { useNavigationScroll } from '@/lib/navigation-scroll'
-import { NavigationViewStateContext, type NavigationViewState } from '@/lib/navigation-view-state'
+import { NavigationViewStateContext } from '@/lib/navigation-view-state'
 import { AlarmInboxList } from '@/components/AlarmInboxList'
 import { ViewToggle } from '@/components/ViewToggle'
 import { Breadcrumb } from '@/components/Breadcrumb'
@@ -97,6 +99,7 @@ import { LegacyTab, type LegacyPage } from '@/tabs/LegacyTab'
 import { AlarmsTab } from '@/tabs/AlarmsTab'
 import { MetricsTab } from '@/tabs/MetricsTab'
 import { NetworkTab } from '@/tabs/NetworkTab'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { RulesTab } from '@/tabs/RulesTab'
 import { SettingsTab } from '@/tabs/SettingsTab'
 import { TopologyTab } from '@/tabs/TopologyTab'
@@ -114,14 +117,17 @@ const TABS: Tab[] = [...NAV.map((n) => n.id), 'settings', 'debug', 'legacy']
 
 function App() {
   const debugOn = isDebugEnabled()
-  const [stack, setStack] = useState<NavFrame[]>(() => resetTab('metrics'))
+  const [savedUi] = useState(readUiSession)
+  const [stack, setStack] = useState<NavFrame[]>(savedUi.stack)
   const tab = tabOf(stack)
   const [modes, setModes] = useState<Record<Tab, ViewMode>>(() => loadAllViewModes(TABS))
-  const [wirelessMode, setWirelessMode] = useState<WirelessMode>('radios')
+  const [wirelessMode, setWirelessMode] = useState<WirelessMode>(savedUi.wirelessMode)
   const [view, setView] = useState<LatestView | null>(null)
   const [history, setHistory] = useState<HistoryPoint[]>([])
   const [devices, setDevices] = useState<Device[]>([])
   const [network, setNetwork] = useState<NetIface[]>([])
+  const [networkState, setNetworkState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [bootstrapLoading, setBootstrapLoading] = useState(true)
   const [networkExtras, setNetworkExtras] = useState<Omit<NetworkView, 'network'>>({})
   const [topoView, setTopoView] = useState<TopoView | null>(null)
   const [wireless, setWireless] = useState<WirelessView | null>(null)
@@ -132,11 +138,11 @@ function App() {
   const [tagCaps, setTagCaps] = useState<TagCapabilities>({})
   const [invMeta, setInvMeta] = useState<{ ts?: number; host?: string }>({})
   const [error, setError] = useState<string | null>(null)
-  const [seenId, setSeenId] = useState<SeenId>('1w')
-  const [chartRange, setChartRange] = useState<ChartRange>('6h')
+  const [seenId, setSeenId] = useState<SeenId>(savedUi.seenId)
+  const [chartRange, setChartRange] = useState<ChartRange>(savedUi.chartRange)
   const [persist, setPersist] = useState<PersistInfo>({})
   const [agentOnline, setAgentOnline] = useState(false)
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(savedUi.query)
   const [dashboard, setDashboard] = useState<Dashboard | null>(null)
   const [box, setBox] = useState<BoxInfo | null>(null)
   const [devicesProv, setDevicesProv] = useState<Provenance>({})
@@ -146,7 +152,7 @@ function App() {
   const [unifiMod, setUnifiMod] = useState<ModuleInfo | null>(null)
   const [tplinkMod, setTPLinkMod] = useState<ModuleInfo | null>(null)
   const [unifiConsole, setUnifiConsole] = useState<UnifiConsole | null>(null)
-  const [settingsOpen, setSettingsOpen] = useState<string | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState<string | null>(savedUi.settingsOpen)
   const [notifOpen, setNotifOpen] = useState(false)
   const [alarmNotifCount, setAlarmNotifCount] = useState(0)
   const [alarmNotifLimited, setAlarmNotifLimited] = useState(false)
@@ -158,15 +164,27 @@ function App() {
   const loadBootstrapRef = useRef<(() => Promise<void>) | null>(null)
   const [auditFocus, setAuditFocus] = useState<AuditFocus | null>(null)
   const [anonOn, setAnonOn] = useState(isAnonymityOn)
-  const anonBoot = useRef(true)
+  const previousAnonOn = useRef(anonOn)
   const [auth, setAuth] = useState<'checking' | 'needed' | 'ok'>('checking')
-  const { contentRef, key: navigationViewKey } = useNavigationScroll(stack, auth === 'ok')
-  const [viewStates] = useState(() => new Map<string, NavigationViewState>())
+  const { contentRef, key: navigationViewKey } = useNavigationScroll(stack, auth === 'ok' && networkState !== 'loading')
+  const [viewStates] = useState(() => savedUi.viewStates)
   let navigationViewState = viewStates.get(navigationViewKey)
   if (!navigationViewState) {
     navigationViewState = new Map()
     viewStates.set(navigationViewKey, navigationViewState)
   }
+  useEffect(() => {
+    if (auth !== 'ok') return
+    const save = () => writeUiSession({ stack, query, wirelessMode, settingsOpen, seenId, chartRange, viewStates })
+    const hidden = () => { if (document.visibilityState === 'hidden') save() }
+    save()
+    window.addEventListener('pagehide', save)
+    document.addEventListener('visibilitychange', hidden)
+    return () => {
+      window.removeEventListener('pagehide', save)
+      document.removeEventListener('visibilitychange', hidden)
+    }
+  }, [auth, stack, query, wirelessMode, settingsOpen, seenId, chartRange, viewStates])
   const [oidcEnabled, setOidcEnabled] = useState(false)
   const [oidcName, setOidcName] = useState('')
 
@@ -211,10 +229,8 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (anonBoot.current) {
-      anonBoot.current = false
-      return
-    }
+    if (previousAnonOn.current === anonOn) return
+    previousAnonOn.current = anonOn
     setStack((s) => {
       const tabFrame = s.find((f) => f.kind === 'tab')
       return tabFrame ? [tabFrame] : resetTab('metrics')
@@ -298,6 +314,7 @@ function App() {
           const data = (await nRes.json()) as NetworkView
           if (!cancelled) {
             setNetwork(data.network ?? [])
+            setNetworkState('ready')
             setNetworkExtras({
               extras_provenance: data.extras_provenance,
               features: data.features,
@@ -306,6 +323,8 @@ function App() {
               capabilities: data.capabilities,
             })
           }
+        } else if (!cancelled) {
+          setNetworkState('error')
         }
 
         if (tRes.ok) {
@@ -401,7 +420,12 @@ function App() {
           }
         }
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e))
+        if (!cancelled) {
+          setError(e instanceof Error ? e.message : String(e))
+          setNetworkState('error')
+        }
+      } finally {
+        if (!cancelled) setBootstrapLoading(false)
       }
     }
     loadBootstrapRef.current = load
@@ -1101,7 +1125,9 @@ function App() {
             </div>
           ) : null}
 
-          {selectedDevice ? (
+          {bootstrapLoading && (stack.length > 1 || ['metrics', 'inventory', 'devices', 'groups', 'wireless', 'audit', 'topology'].includes(tab)) ? (
+            <ContentSkeleton label="Loading…" variant={['metrics', 'inventory', 'topology'].includes(tab) ? 'cards' : 'rows'} />
+          ) : selectedDevice ? (
             <DeviceDetail
               writesAllowed={!anonOn}
               device={selectedDevice}
@@ -1128,6 +1154,8 @@ function App() {
               }}
               onGroupUpdated={patchDeviceTags}
             />
+          ) : selectedDeviceMac ? (
+            <p role="status" className="text-sm text-muted-foreground">Device details unavailable.</p>
           ) : selectedRegion && tab === 'metrics' ? (
             <RegionDetail
               region={selectedRegion}
@@ -1251,6 +1279,8 @@ function App() {
           {tab === 'network' && (
             <NetworkTab
               network={showNetwork}
+              networkState={networkState}
+              routerPorts={reportedRouterPorts(showView?.snapshot.ifaces, showBox?.model ?? showTopo?.box?.model)}
               wanType={wanType}
               anon={anon}
               refreshKey={nowMs}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { ArrowLeft, ChevronDown, RefreshCw } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -135,6 +136,8 @@ export function SettingsTab({
     if (open !== 'unifi-sync' || !unifi) return
     void loadRows(!!unifi.name_sync_enabled, unifi.enabled)
   }, [open, unifi?.enabled, unifi?.name_sync_enabled, loadRows])
+
+  if (!mods && !error) return <ContentSkeleton label="Loading settings" variant="cards" />
 
   if (open === 'tplink-sync' && tplink) {
     return (
@@ -353,6 +356,8 @@ export function SettingsTab({
               <CardContent className="px-0 pb-2">
                 {rowsHint ? (
                   <p className="px-6 py-4 text-sm text-muted-foreground">{rowsHint}</p>
+                ) : rows === null && unifi.enabled && unifi.name_sync_enabled ? (
+                  <ContentSkeleton label="Loading name changes" />
                 ) : !rows || rows.length === 0 ? (
                   <p className="px-6 py-4 text-sm text-muted-foreground">No name changes</p>
                 ) : (
@@ -599,6 +604,7 @@ function ModuleSettingsCard({
 }
 
 function FirewallaSettings({ onBack }: { onBack: () => void }) {
+  const [initialLoading, setInitialLoading] = useState(true)
   const [anonOn, setAnonOn] = useState(isAnonymityOn)
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
   const anon = anonOn ? createAnon(anonymitySalt()) : null
@@ -648,7 +654,7 @@ function FirewallaSettings({ onBack }: { onBack: () => void }) {
   }, [])
 
   useEffect(() => {
-    void refresh()
+    void refresh().catch(() => {}).finally(() => setInitialLoading(false))
     const id = window.setInterval(() => void refresh(), 3000)
     return () => window.clearInterval(id)
   }, [refresh])
@@ -733,6 +739,8 @@ function FirewallaSettings({ onBack }: { onBack: () => void }) {
   const showHost = agent.host && anon ? anon.fakeName('host', agent.host) : agent.host
   const showCmd = anon && cmd ? anonymizeEnrollCmd(anon, cmd) : cmd
   const showEvents = anon ? events.map((e) => ({ ...e, ts: anon.shiftTS(e.ts) })) : events
+
+  if (initialLoading) return <ContentSkeleton label="Loading agent settings" />
 
   return (
     <div className="space-y-4">
@@ -899,6 +907,7 @@ function agentEventLabel(e: AgentEventRow): string {
 }
 
 function GeneralSettingsCard() {
+  const [initialLoading, setInitialLoading] = useState(true)
   const [anonOn, setAnonOn] = useState(isAnonymityOn)
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
   const [publicURL, setPublicURL] = useState(() => window.location.origin)
@@ -932,6 +941,8 @@ function GeneralSettingsCard() {
         }
       } catch {
         /* ignore */
+      } finally {
+        if (!cancelled) setInitialLoading(false)
       }
     })()
     return () => {
@@ -991,7 +1002,7 @@ function GeneralSettingsCard() {
 
   return (
     <Card className="gap-0 py-0">
-      <CardContent className="divide-y px-0">
+      {initialLoading ? <ContentSkeleton label="Loading general settings" /> : <CardContent className="divide-y px-0">
         <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
           <div className="text-muted-foreground">Anonymity mode</div>
           <div className="flex justify-end">
@@ -1046,7 +1057,7 @@ function GeneralSettingsCard() {
           </div>
         </div>
         {err ? <p className="px-6 py-3 text-sm text-destructive">{err}</p> : null}
-      </CardContent>
+      </CardContent>}
     </Card>
   )
 }

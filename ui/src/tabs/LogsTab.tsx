@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ContentSkeleton } from '@/components/Skeleton'
+import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { RefreshCw } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -21,9 +23,10 @@ export function LogsTab() {
   const [anonOn, setAnonOn] = useState(isAnonymityOn)
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
   const anon = useMemo(() => (anonOn ? createAnon(anonymitySalt()) : null), [anonOn])
-  const [range, setRange] = useState<Range>('6h')
-  const [source, setSource] = useState<Source>('all')
-  const [q, setQ] = useState('')
+  const [range, setRange] = useNavigationViewState<Range>('logs.range', '6h')
+  const [source, setSource] = useNavigationViewState<Source>('logs.source', 'all')
+  const [q, setQ] = useNavigationViewState('logs.q', '')
+  const [initialLoading, setInitialLoading] = useState(true)
   const [lines, setLines] = useState<LogLine[]>([])
   const [status, setStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -73,7 +76,7 @@ export function LogsTab() {
   }, [refresh])
 
   useEffect(() => {
-    void load().catch(() => {})
+    void load().catch(() => {}).finally(() => setInitialLoading(false))
   }, [load])
 
   useEffect(() => {
@@ -221,7 +224,9 @@ export function LogsTab() {
           stickBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
         }}
       >
-        {showLines.length === 0 ? (
+        {initialLoading && lines.length === 0 ? (
+          <ContentSkeleton label="Loading logs" />
+        ) : showLines.length === 0 ? (
           <div className="text-muted-foreground">No lines</div>
         ) : (
           showLines.map((ln, i) => (

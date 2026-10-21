@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { ChevronDown } from 'lucide-react'
 
 import { Card, CardContent } from '@/components/ui/card'
@@ -398,7 +399,7 @@ function AuditSection({
   focusNonce?: number
   children: ReactNode
 }) {
-  const [open, setOpen] = useState(defaultOpen)
+  const [open, setOpen] = useNavigationViewState(`audit.section.${title}.open`, defaultOpen)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!forceOpen) return
@@ -407,7 +408,7 @@ function AuditSection({
       ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }, 50)
     return () => window.clearTimeout(t)
-  }, [forceOpen, focusNonce])
+  }, [forceOpen, focusNonce, setOpen])
 
   return (
     <Card ref={ref} className="gap-0 py-0">

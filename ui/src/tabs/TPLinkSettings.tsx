@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { ArrowLeft } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -166,6 +167,7 @@ export function TPLinkSettingsPage({
   const [anonOn, setAnonOn] = useState(isAnonymityOn)
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
   const anon = anonOn ? createAnon(anonymitySalt()) : null
+  const [initialLoading, setInitialLoading] = useState(true)
   const [switches, setSwitches] = useState<TPLinkSwitch[]>([])
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [secretsReady, setSecretsReady] = useState(true)
@@ -203,6 +205,8 @@ export function TPLinkSettingsPage({
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'load failed')
+    } finally {
+      setInitialLoading(false)
     }
   }, [])
 
@@ -367,6 +371,8 @@ export function TPLinkSettingsPage({
   const editing = editID ? switches.find((s) => s.id === editID) : undefined
   const canSaveAdd = !!formIP.trim() && !!formPass.trim()
   const canSaveEdit = !!formIP.trim()
+
+  if (initialLoading) return <ContentSkeleton label="Loading TP-Link settings" />
 
   return (
     <div className="space-y-4">

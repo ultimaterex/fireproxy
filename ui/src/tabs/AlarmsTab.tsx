@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { ShieldAlert } from 'lucide-react'
 
 import { AlarmInboxList } from '@/components/AlarmInboxList'
@@ -9,7 +10,6 @@ import { anonymizeAlarms, type Anon, type CidrMap } from '@/lib/anonymity'
 import { alarmCountLimited, formatAlarmCount } from '@/lib/alarms'
 import { api } from '@/lib/api'
 import type { AlarmsView } from '@/lib/types'
-import { cn } from '@/lib/utils'
 
 const emptyView = (): AlarmsView => ({
   active_alarm_count: 0,
@@ -30,7 +30,7 @@ export function AlarmsTab({
 }) {
   const [view, setView] = useState<AlarmsView | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(true)
   const [busyAid, setBusyAid] = useState<number | null>(null)
   const [confirmAll, setConfirmAll] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -61,7 +61,6 @@ export function AlarmsTab({
       onAlarmCount?.(count, alarmCountLimited(data.source, count))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
-      setView(null)
     } finally {
       setBusy(false)
     }
@@ -158,7 +157,7 @@ export function AlarmsTab({
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
       <Card className="gap-0 py-0">
-        <CardContent className={cn('px-0', busy && !view && 'opacity-60')}>
+        <CardContent className="px-0">
           {view ? (
             <AlarmInboxList
               alarms={shownAlarms}
@@ -169,7 +168,7 @@ export function AlarmsTab({
               onIgnore={(aid) => void ignoreOne(aid)}
             />
           ) : busy ? (
-            <p className="px-6 py-8 text-sm text-muted-foreground">Loading…</p>
+            <ContentSkeleton label="Loading alarms" />
           ) : (
             <p className="px-6 py-8 text-sm text-muted-foreground">No alarms</p>
           )}

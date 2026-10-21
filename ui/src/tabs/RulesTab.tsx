@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ContentSkeleton } from '@/components/Skeleton'
+import { useNavigationViewState } from '@/lib/navigation-view-state'
 import {
   ChevronDown,
   ChevronLeft,
@@ -297,9 +299,9 @@ export function RulesTab({
   const [data, setData] = useState<FwAppRulesView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [scopeId, setScopeId] = useState<string | null>(null)
-  const [query, setQuery] = useState('')
+  const [busy, setBusy] = useState(true)
+  const [scopeId, setScopeId] = useNavigationViewState<string | null>('rules.scopeId', null)
+  const [query, setQuery] = useNavigationViewState('rules.query', '')
   const [sheet, setSheet] = useState<Sheet>(null)
   const [selectedRule, setSelectedRule] = useState<FwAppRule | null>(null)
   const [addAction, setAddAction] = useState<(typeof CREATE_ACTIONS)[number]['id']>('allow')
@@ -364,7 +366,6 @@ export function RulesTab({
       setStatus(await loadStatus())
     } catch (e) {
       setError(e instanceof Error ? e.message : 'failed')
-      setData(null)
     } finally {
       setBusy(false)
     }
@@ -505,13 +506,13 @@ export function RulesTab({
         : undefined
 
   useEffect(() => {
-    if (scopeId == null) return
+    if (!show || scopeId == null) return
     if (scopeId === DAP_SCOPE_ID) {
       if (!dapScope) setScopeId(null)
       return
     }
     if (!scopes.some((s) => s.id === scopeId)) setScopeId(null)
-  }, [scopes, scopeId, dapScope])
+  }, [show, scopes, scopeId, dapScope, setScopeId])
 
   const scopedRules = useMemo(() => {
     if (!show || !activeScope) return []
@@ -613,10 +614,7 @@ export function RulesTab({
           <h1 className="text-lg font-semibold tracking-tight">Rules</h1>
         </div>
         <Card className="gap-0 py-0">
-          <CardContent className="flex items-center gap-2 px-6 py-8 text-sm text-muted-foreground">
-            <RefreshCw className="size-3.5 animate-spin" />
-            Loading from Firewalla…
-          </CardContent>
+          <CardContent className="px-0"><ContentSkeleton label="Loading rules" /></CardContent>
         </Card>
       </div>
     )

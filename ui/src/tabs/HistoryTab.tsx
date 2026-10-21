@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ContentSkeleton } from '@/components/Skeleton'
+import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { ChevronDown, History, RefreshCw } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -26,18 +28,20 @@ export function HistoryTab() {
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
   const anon = useMemo(() => (anonOn ? createAnon(anonymitySalt()) : null), [anonOn])
 
-  const [scheme, setScheme] = useState('')
-  const [action, setAction] = useState('')
-  const [actorKind, setActorKind] = useState('')
-  const [result, setResult] = useState('')
-  const [q, setQ] = useState('')
+  const [scheme, setScheme] = useNavigationViewState('history.scheme', '')
+  const [action, setAction] = useNavigationViewState('history.action', '')
+  const [actorKind, setActorKind] = useNavigationViewState('history.actorKind', '')
+  const [result, setResult] = useNavigationViewState('history.result', '')
+  const [q, setQ] = useNavigationViewState('history.q', '')
   const [actionsByScheme, setActionsByScheme] = useState<Record<string, string[]>>({})
+  const [actionsLoaded, setActionsLoaded] = useState(false)
   const [events, setEvents] = useState<ControlEvent[]>([])
   const [busy, setBusy] = useState(false)
+  const [initialLoading, setInitialLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(false)
-  const [expanded, setExpanded] = useState<Record<number, boolean>>({})
+  const [expanded, setExpanded] = useNavigationViewState<Record<number, boolean>>('history.expanded', {})
 
   const actionOptions = useMemo(() => {
     if (!scheme) {
@@ -51,8 +55,8 @@ export function HistoryTab() {
   }, [actionsByScheme, scheme])
 
   useEffect(() => {
-    if (action && !actionOptions.includes(action)) setAction('')
-  }, [action, actionOptions])
+    if (actionsLoaded && action && !actionOptions.includes(action)) setAction('')
+  }, [actionsLoaded, action, actionOptions, setAction])
 
   const serverQ = anonOn ? '' : q.trim()
 
@@ -71,7 +75,10 @@ export function HistoryTab() {
         events?: ControlEvent[]
         actions?: Record<string, string[]>
       }
-      if (body.actions) setActionsByScheme(body.actions)
+      if (body.actions) {
+        setActionsByScheme(body.actions)
+        setActionsLoaded(true)
+      }
       return body.events ?? []
     },
     [scheme, action, actorKind, result, serverQ],
@@ -84,13 +91,11 @@ export function HistoryTab() {
       const rows = await fetchPage(0)
       setEvents(rows)
       setHasMore(rows.length >= PAGE)
-      setExpanded({})
     } catch (e) {
       setError(e instanceof Error ? e.message : 'failed')
-      setEvents([])
-      setHasMore(false)
     } finally {
       setBusy(false)
+      setInitialLoading(false)
     }
   }, [fetchPage])
 
@@ -192,8 +197,10 @@ export function HistoryTab() {
 
       <Card className="gap-0 py-0">
         <CardContent className="px-0 py-0">
-          {showEvents.length === 0 ? (
-            <p className="px-6 py-4 text-sm text-muted-foreground">{busy ? '…' : 'No events'}</p>
+          {initialLoading && events.length === 0 ? (
+            <ContentSkeleton label="Loading history" />
+          ) : showEvents.length === 0 ? (
+            <p className="px-6 py-4 text-sm text-muted-foreground">No events</p>
           ) : (
             <div className={cn(TABLE, COLS)}>
               <div className={TABLE_HEAD}>

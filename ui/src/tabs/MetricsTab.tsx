@@ -7,6 +7,7 @@ import { Flag } from '@/components/Flag'
 import { Donut } from '@/components/Donut'
 import { RegionMap } from '@/components/RegionMap'
 import { SourceBadge } from '@/components/SourceBadge'
+import { Skeleton } from '@/components/Skeleton'
 import { completeHourPoints, DnsChart, SpeedSpark, speedTrend } from '@/components/SpeedSpark'
 import { Toast } from '@/components/Toast'
 import { TransferChart } from '@/components/TransferChart'
@@ -564,6 +565,7 @@ function SpeedtestDetail({
   const hasCurrentMeasurements = wans.some((w) => w.down != null || w.up != null)
 
   const [canRun, setCanRun] = useState(false)
+  const [availabilityLoading, setAvailabilityLoading] = useState(true)
   const [availabilityHint, setAvailabilityHint] = useState('Checking Firewalla control availability…')
   const [picking, setPicking] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'running'>('idle')
@@ -573,6 +575,7 @@ function SpeedtestDetail({
   const [serverId, setServerId] = useState('auto')
   const [servers, setServers] = useState<{ id: string; name: string; sponsor: string; distance?: number }[]>([])
   const [serversErr, setServersErr] = useState<string | null>(null)
+  const [serversLoading, setServersLoading] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -601,6 +604,7 @@ function SpeedtestDetail({
               : wans.length === 0
                 ? 'Firewalla control is connected, but no WAN information has been reported. A reported WAN is required to run a test.'
                 : 'Firewalla control is connected. Run starts a speed test on the selected WAN.')
+        setAvailabilityLoading(false)
         if (ok) {
           try {
             await api('/v1/fw-app/speedtest/sync', { method: 'POST' })
@@ -615,6 +619,7 @@ function SpeedtestDetail({
       } catch {
         if (!cancelled) {
           setCanRun(false)
+          setAvailabilityLoading(false)
           setAvailabilityHint('Control availability could not be checked. Running a test requires enabled Firewalla control, a LAN connection, and a reported WAN.')
         }
       }
@@ -626,6 +631,7 @@ function SpeedtestDetail({
 
   const loadServers = async () => {
     setServersErr(null)
+    setServersLoading(true)
     try {
       const r = await api('/v1/fw-app/speedtest/servers?limit=20')
       const body = (await r.json()) as {
@@ -637,6 +643,8 @@ function SpeedtestDetail({
     } catch (e) {
       setServers([])
       setServersErr(e instanceof Error ? e.message : 'servers failed')
+    } finally {
+      setServersLoading(false)
     }
   }
 
@@ -936,7 +944,7 @@ function SpeedtestDetail({
             ) : null}
             <div className="space-y-2">
               <p className="text-sm text-muted-foreground">Server</p>
-              <Select
+              {serversLoading ? <div role="status" aria-busy="true"><span className="sr-only">Loading servers…</span><Skeleton className="h-8 w-full max-w-md" /></div> : <Select
                 value={serverId || 'auto'}
                 onValueChange={setServerId}
                 disabled={busy}
@@ -954,7 +962,7 @@ function SpeedtestDetail({
                     </SelectItem>
                   ))}
                 </SelectContent>
-              </Select>
+              </Select>}
               {serversErr ? <p className="text-sm text-destructive">{serversErr}</p> : null}
             </div>
             <div className="flex flex-wrap gap-2">
@@ -975,7 +983,7 @@ function SpeedtestDetail({
               <p className="text-sm leading-relaxed text-muted-foreground">{hasCurrentMeasurements ? 'Current WAN summaries are available, but no timestamped measurements were reported.' : emptyHint}</p>
             </div>
           ) : null}
-          <p role="status" className="text-sm leading-relaxed text-muted-foreground">{availabilityHint}</p>
+          {availabilityLoading ? <div role="status" aria-busy="true" className="space-y-2"><span className="sr-only">Checking availability…</span><Skeleton className="h-3 w-3/4" /><Skeleton className="h-3 w-1/2" /></div> : <p role="status" className="text-sm leading-relaxed text-muted-foreground">{availabilityHint}</p>}
           {wans.map((w) => {
             const trend = speedTrend(w.points ?? [])
             return (

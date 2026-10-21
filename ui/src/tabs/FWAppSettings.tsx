@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { ArrowLeft } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -193,6 +194,8 @@ export function FWAppSettingsPage({
             : 'bg-muted-foreground/50'
 
   const wizard = step === 'risk' || step === 'form' || step === 'working'
+
+  if (mod.enabled && status === null && !error) return <ContentSkeleton label="Loading control settings" />
 
   return (
     <div className="space-y-4">

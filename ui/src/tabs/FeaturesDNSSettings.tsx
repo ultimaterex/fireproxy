@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { ArrowLeft } from 'lucide-react'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -169,7 +170,7 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
         </CardHeader>
         <CardContent className="divide-y px-0">
           {loading && !view ? (
-            <p className="px-6 py-3 text-sm text-muted-foreground">Loading…</p>
+            <ContentSkeleton label="Loading features and DNS" />
           ) : (
             (view?.features ?? []).map((feature) => (
               <div
