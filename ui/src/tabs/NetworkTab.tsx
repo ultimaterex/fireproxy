@@ -26,7 +26,7 @@ import { virtualWanScope } from '@/lib/virtual-wan'
 const SECTION_HEADER = 'px-6 pt-6 pb-4'
 const SECTION_TITLE = 'text-xl font-normal leading-8 text-muted-foreground'
 const LAN_GRID =
-  'grid w-full grid-cols-1 items-center gap-2 px-6 py-3 text-sm xl:grid-cols-[minmax(8rem,1fr)_minmax(0,12rem)_5.5rem_1.5rem_auto] xl:gap-x-3'
+  'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-sm sm:px-6 xl:grid-cols-[minmax(8rem,1fr)_minmax(0,12rem)_5.5rem_1.5rem_auto]'
 const WAN_GRID =
   'grid w-full grid-cols-1 items-center gap-2 px-6 py-3 text-sm xl:grid-cols-[minmax(8rem,1fr)_minmax(0,12rem)_4.5rem_5.5rem_5.5rem_auto] xl:gap-x-3'
 
@@ -398,20 +398,20 @@ function NetworkRow({
 
   const inner = (
     <div className={LAN_GRID}>
-      <div className="min-w-0 [overflow-wrap:anywhere] font-medium">{netLabel(n)}</div>
-      <div className="min-w-0 [overflow-wrap:anywhere] font-mono text-muted-foreground"><span className="font-sans xl:hidden">Subnet: </span>{cidr}</div>
-      <div>
-        {n.vid ? (
-          <Badge variant="outline" className="font-mono">
-            VLAN {n.vid}
-          </Badge>
-        ) : null}
+      <div className="min-w-0 space-y-1 xl:contents">
+        <div className="min-w-0 [overflow-wrap:anywhere] font-medium">{netLabel(n)}</div>
+        <div className="min-w-0 [overflow-wrap:anywhere] font-mono text-xs text-muted-foreground xl:text-sm">{cidr}</div>
       </div>
-      <div className="flex size-6 items-center justify-center empty:hidden xl:empty:flex">
-        {hasWifi ? <WifiChip /> : null}
-      </div>
-      <div className={cn(vpn && 'hidden xl:invisible xl:block')}>
-        <GoldPortChips chips={chips} />
+      <div className="flex max-w-36 flex-wrap items-center justify-end gap-2 xl:contents">
+        <div>
+          {n.vid ? <Badge variant="outline" className="font-mono">VLAN {n.vid}</Badge> : null}
+        </div>
+        <div className="flex size-6 items-center justify-center empty:hidden xl:empty:flex">
+          {hasWifi ? <WifiChip /> : null}
+        </div>
+        <div className={cn(vpn && 'hidden xl:invisible xl:block')}>
+          <GoldPortChips chips={chips} />
+        </div>
       </div>
     </div>
   )
