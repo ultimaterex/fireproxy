@@ -112,7 +112,7 @@ import {
   isOfflineSnoozed,
 } from '@/lib/audit-snooze'
 
-const MODE_TABS: Tab[] = ['rules', 'groups']
+const MODE_TABS: Tab[] = ['rules']
 const TABS: Tab[] = [...NAV.map((n) => n.id), 'settings', 'debug', 'legacy']
 
 function App() {
