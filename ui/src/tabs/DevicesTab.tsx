@@ -999,7 +999,7 @@ function renderCell(
     case 'mac':
       return <span className="font-mono text-muted-foreground">{d.mac}</span>
     case 'vendor':
-      return <span className="max-w-56 truncate text-muted-foreground">{d.vendor || 'Unknown'}</span>
+      return <span className="inline-block max-w-56 whitespace-normal text-muted-foreground [overflow-wrap:anywhere]">{d.vendor || 'Unknown'}</span>
     case 'download':
       return <span className="font-mono tabular-nums">{fmtBytes(d.download ?? 0)}</span>
     case 'upload':

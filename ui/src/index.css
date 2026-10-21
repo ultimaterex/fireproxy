@@ -190,6 +190,12 @@
   }
 }
 
+@media (min-width: 1024px) {
+  .fp-device-list td[data-device-name] { min-width: 14rem; width: 22%; }
+  .fp-device-list td[data-label="Manufacturer"] { max-width: 20rem; white-space: normal; overflow-wrap: anywhere; }
+  .fp-device-list td[data-label="User/Group"] { max-width: 14rem; white-space: normal; overflow-wrap: anywhere; }
+}
+
 @media (max-width: 1023px) {
   .fp-device-list [data-slot="table-container"] { overflow: visible; }
   .fp-device-list table, .fp-device-list tbody { display: block; width: 100%; }
