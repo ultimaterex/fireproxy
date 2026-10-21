@@ -4,6 +4,7 @@ export type WirelessMode = 'radios' | 'networks' | 'clients'
 
 export type NavFrame =
   | { kind: 'tab'; tab: Tab }
+  | { kind: 'settings-module'; module: 'unifi-sync'; label: string }
   | { kind: 'lan'; uuid: string; label: string }
   | { kind: 'group'; id: string; label: string; tagType?: 'group' | 'user' | 'device' }
   | { kind: 'ports'; macs: string[]; label: string }
@@ -49,6 +50,7 @@ export function crumbLabel(f: NavFrame, tabLabel: (t: Tab) => string): string {
   switch (f.kind) {
     case 'tab':
       return tabLabel(f.tab)
+    case 'settings-module':
     case 'lan':
     case 'group':
     case 'ports':

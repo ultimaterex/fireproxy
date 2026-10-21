@@ -1127,6 +1127,8 @@ function App() {
 
           {bootstrapLoading && (stack.length > 1 || ['metrics', 'inventory', 'devices', 'groups', 'wireless', 'audit', 'topology'].includes(tab)) ? (
             <ContentSkeleton label="Loading…" variant={['metrics', 'inventory', 'topology'].includes(tab) ? 'cards' : 'rows'} />
+          ) : findLast(stack, 'settings-module') ? (
+            <SettingsTab openModule="unifi-sync" onOpenModule={(id) => { if (id == null) setStack((frames) => frames.slice(0, -1)) }} />
           ) : selectedDevice ? (
             <DeviceDetail
               writesAllowed={!anonOn}
@@ -1395,7 +1397,7 @@ function App() {
               data={showAudit}
               focus={auditFocus}
               onSnoozeChange={() => setSnoozeRev((n) => n + 1)}
-              onName={() => { setSettingsOpen('unifi-sync'); selectTab('settings') }}
+              onName={() => setStack((frames) => pushFrame(frames, { kind: 'settings-module', module: 'unifi-sync', label: 'UniFi' }))}
               onVlan={(row) => openDevice(row.mac, row.name || row.mac)}
               onStp={(row) => setStack([
                 { kind: 'tab', tab: 'topology' },
@@ -1406,7 +1408,7 @@ function App() {
                 { kind: 'tab', tab: 'topology' },
                 { kind: 'topo-switch', mac: row.mac.toUpperCase(), label: row.name || row.mac },
               ])}
-              onPending={() => { setSettingsOpen('unifi-sync'); selectTab('settings') }}
+              onPending={() => setStack((frames) => pushFrame(frames, { kind: 'settings-module', module: 'unifi-sync', label: 'UniFi' }))}
             />
           )}
 

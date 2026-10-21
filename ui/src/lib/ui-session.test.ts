@@ -34,6 +34,14 @@ describe('reload UI session', () => {
     expect(readUiSession().wirelessMode).toBe('clients')
   })
 
+  it('preserves Audit as the origin of UniFi settings', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'audit' }, { kind: 'settings-module', module: 'unifi-sync', label: 'UniFi' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+  })
+
   it('falls back safely on corrupt JSON and invalid route frames', () => {
     storage('{bad json')
     expect(readUiSession().stack).toEqual([{ kind: 'tab', tab: 'metrics' }])

@@ -28,19 +28,19 @@ export type AuditFocus = {
   nonce: number
 }
 
-const TABLE = 'grid w-full gap-x-3 divide-y'
+const TABLE = 'fp-audit-table grid w-full grid-cols-2 gap-x-3 divide-y'
 const TABLE_HEAD =
-  'col-span-full grid grid-cols-subgrid items-center px-6 py-2 text-xs text-muted-foreground'
+  'col-span-full hidden grid-cols-subgrid items-center px-6 py-2 text-xs text-muted-foreground sm:grid'
 const TABLE_ROW =
-  'col-span-full grid grid-cols-subgrid items-center px-6 py-2.5 text-sm'
+  'col-span-full grid grid-cols-subgrid items-center gap-y-2 px-4 py-2.5 text-sm sm:gap-y-0 sm:px-6'
 const ROW_BTN =
-  'w-full cursor-pointer rounded-none border-0 bg-transparent text-left font-normal hover:bg-accent/40'
-const NAME_COLS = 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5.5rem]'
-const VLAN_COLS = 'grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_5.5rem]'
-const STP_COLS = 'grid-cols-[minmax(0,1fr)_7.5rem_minmax(0,1.2fr)]'
-const UNKNOWN_COLS = 'grid-cols-[minmax(0,1fr)_7.5rem]'
-const OFFLINE_COLS = 'grid-cols-[minmax(0,1fr)_5.5rem_4.5rem]'
-const PENDING_COLS = 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
+  'min-h-11 w-full cursor-pointer rounded-none border-0 bg-transparent text-left font-normal hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
+const NAME_COLS = 'sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5.5rem]'
+const VLAN_COLS = 'sm:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_5.5rem]'
+const STP_COLS = 'sm:grid-cols-[minmax(0,1fr)_7.5rem_minmax(0,1.2fr)]'
+const UNKNOWN_COLS = 'sm:grid-cols-[minmax(0,1fr)_7.5rem]'
+const OFFLINE_COLS = 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_5.5rem_4.5rem]'
+const PENDING_COLS = 'sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
 
 export function AuditTab({
   data,
@@ -98,7 +98,7 @@ export function AuditTab({
       </div>
 
       {data == null ? (
-        <p className="text-sm text-muted-foreground">Waiting on catalog</p>
+        <p className="text-sm text-muted-foreground">Audit unavailable</p>
       ) : empty ? (
         <p className="text-sm text-muted-foreground">No findings</p>
       ) : (
@@ -124,8 +124,8 @@ export function AuditTab({
                       className={cn(TABLE_ROW, ROW_BTN)}
                       onClick={() => onName(row)}
                     >
-                      <div className="min-w-0 truncate font-medium">{row.firewalla_name}</div>
-                      <div className="min-w-0 truncate text-muted-foreground">
+                      <div data-label="Firewalla" className="min-w-0 [overflow-wrap:anywhere] font-medium">{row.firewalla_name}</div>
+                      <div data-label="UniFi" className="min-w-0 [overflow-wrap:anywhere] text-muted-foreground">
                         {row.unifi_name || '—'}
                       </div>
                       <div
@@ -151,7 +151,7 @@ export function AuditTab({
               forceOpen={focused('vlan')}
               focusNonce={focus?.nonce}
             >
-              <div className={cn(TABLE, showSX ? VLAN_COLS : 'grid-cols-[minmax(0,1fr)_5.5rem_5.5rem]')}>
+              <div className={cn(TABLE, showSX ? VLAN_COLS : 'sm:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem]')}>
                 <div className={TABLE_HEAD}>
                   <div>Name</div>
                   <div>FW vid</div>
@@ -165,11 +165,11 @@ export function AuditTab({
                       className={cn(TABLE_ROW, ROW_BTN)}
                       onClick={() => onVlan(row)}
                     >
-                      <div className="min-w-0 truncate font-medium">{row.name?.trim() || row.mac}</div>
-                      <div className="font-mono tabular-nums text-muted-foreground">{row.fw_vid}</div>
-                      <div className="font-mono tabular-nums text-muted-foreground">{row.unifi_vid}</div>
+                      <div className="min-w-0 [overflow-wrap:anywhere] font-medium">{row.name?.trim() || row.mac}</div>
+                      <div data-label="Firewalla VLAN" className="font-mono tabular-nums text-muted-foreground">{row.fw_vid}</div>
+                      <div data-label="UniFi VLAN" className="font-mono tabular-nums text-muted-foreground">{row.unifi_vid}</div>
                       {showSX ? (
-                        <div className="font-mono tabular-nums text-muted-foreground">
+                        <div data-label="Switch VLAN" className="font-mono tabular-nums text-muted-foreground">
                           {row.sx_vid != null ? row.sx_vid : '—'}
                         </div>
                       ) : null}
@@ -204,9 +204,9 @@ export function AuditTab({
                       className={cn(TABLE_ROW, ROW_BTN)}
                       onClick={() => onStp(row)}
                     >
-                      <div className="min-w-0 truncate font-medium">{row.name?.trim() || row.mac}</div>
-                      <div className="truncate text-muted-foreground">{row.kind}</div>
-                      <div className="min-w-0 truncate text-muted-foreground">{row.detail || '—'}</div>
+                      <div className="min-w-0 [overflow-wrap:anywhere] font-medium">{row.name?.trim() || row.mac}</div>
+                      <div data-label="Kind" className="min-w-0 [overflow-wrap:anywhere] text-muted-foreground">{row.kind}</div>
+                      <div data-label="Detail" className="col-span-2 sm:col-span-1 min-w-0 [overflow-wrap:anywhere] text-muted-foreground">{row.detail || '—'}</div>
                     </button>
                   </FocusRow>
                 ))}
@@ -238,8 +238,8 @@ export function AuditTab({
                       className={cn(TABLE_ROW, ROW_BTN)}
                       onClick={() => onUnknown(row)}
                     >
-                      <div className="min-w-0 truncate font-medium">{row.name?.trim() || row.mac}</div>
-                      <div className="truncate text-muted-foreground">
+                      <div className="min-w-0 [overflow-wrap:anywhere] font-medium">{row.name?.trim() || row.mac}</div>
+                      <div className="min-w-0 [overflow-wrap:anywhere] text-muted-foreground">
                         {row.side === 'fw_only' ? 'FW only' : 'UniFi only'}
                       </div>
                     </button>
@@ -274,17 +274,17 @@ export function AuditTab({
                       <div className={cn(TABLE_ROW)}>
                         <button
                           type="button"
-                          className={cn(ROW_BTN, 'col-span-2 grid grid-cols-subgrid')}
+                          className={cn(ROW_BTN, 'grid min-w-0 gap-y-1 sm:col-span-2 sm:grid-cols-subgrid')}
                           onClick={() => onOffline(row)}
                         >
-                          <div className="min-w-0 truncate font-medium">{row.name?.trim() || row.mac}</div>
-                          <div className="truncate text-muted-foreground">{row.kind}</div>
+                          <div className="min-w-0 [overflow-wrap:anywhere] font-medium">{row.name?.trim() || row.mac}</div>
+                          <div data-label="Kind" className="min-w-0 [overflow-wrap:anywhere] text-muted-foreground">{row.kind}</div>
                         </button>
                         <div className="flex justify-end">
                           {snoozed ? (
                             <button
                               type="button"
-                              className="text-xs text-muted-foreground hover:text-foreground"
+                              className="min-h-11 px-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                               onClick={(e) => {
                                 e.stopPropagation()
                                 unsnoozeOffline(row.mac)
@@ -296,7 +296,7 @@ export function AuditTab({
                           ) : (
                             <button
                               type="button"
-                              className="text-xs text-muted-foreground hover:text-foreground"
+                              className="min-h-11 px-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                               onClick={(e) => {
                                 e.stopPropagation()
                                 snoozeOffline(row.mac)
@@ -335,8 +335,8 @@ export function AuditTab({
                       className={cn(TABLE_ROW, ROW_BTN)}
                       onClick={() => onPending(row)}
                     >
-                      <div className="min-w-0 truncate font-medium">{row.name?.trim() || row.mac}</div>
-                      <div className="min-w-0 truncate text-muted-foreground">{row.model || '—'}</div>
+                      <div className="min-w-0 [overflow-wrap:anywhere] font-medium">{row.name?.trim() || row.mac}</div>
+                      <div data-label="Model" className="min-w-0 [overflow-wrap:anywhere] text-muted-foreground">{row.model || '—'}</div>
                     </button>
                   </FocusRow>
                 ))}
@@ -411,7 +411,7 @@ function AuditSection({
   }, [forceOpen, focusNonce, setOpen])
 
   return (
-    <Card ref={ref} className="gap-0 py-0">
+    <Card ref={ref} className="min-w-0 gap-0 py-0">
       <button
         type="button"
         className="flex w-full items-center gap-2 px-6 py-4 text-left hover:bg-accent/30"
@@ -441,8 +441,8 @@ function AuditSection({
 
 function CountCell({ label, value, soft }: { label: string; value: number; soft?: boolean }) {
   return (
-    <Card className={cn('gap-1 px-5 py-4', soft && 'opacity-70')}>
-      <p className="text-sm text-muted-foreground">{label}</p>
+    <Card className={cn('min-w-0 gap-1 px-3 py-4 sm:px-5', soft && 'opacity-70')}>
+      <p className="text-xs text-muted-foreground sm:text-sm">{label}</p>
       <p className="font-mono text-3xl tabular-nums tracking-tight">{value}</p>
     </Card>
   )
