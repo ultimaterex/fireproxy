@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Search } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 
 import { Input } from '@/components/ui/input'
 import {
@@ -50,9 +50,10 @@ export function DeviceSearch({
       <Search className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground" />
       <Input
         ref={input}
-        className="h-10 rounded-full pl-10"
+        className="h-10 rounded-full pl-10 pr-11"
         type="text"
         autoComplete="off"
+        aria-label="Search devices"
         placeholder="Search for devices by device name, status, IP, MAC, etc."
         value={value}
         onChange={(e) => {
@@ -80,6 +81,8 @@ export function DeviceSearch({
           }
         }}
       />
+      {value ? <button type="button" aria-label="Clear device search" className="absolute right-2 top-1 z-10 flex size-8 items-center justify-center rounded-full bg-background text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring" onClick={() => { onChange(''); input.current?.focus(); setOpen(false) }}><X className="size-4" /></button> : null}
+
       {open && items.length > 0 ? (
         <ul className="absolute z-30 mt-1 max-h-80 w-full overflow-auto rounded-lg border bg-popover py-1 shadow-md">
           {items.map((item, i) => (

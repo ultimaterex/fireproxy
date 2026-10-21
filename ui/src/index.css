@@ -189,3 +189,15 @@
     margin-bottom: 0.125rem;
   }
 }
+
+@media (max-width: 1023px) {
+  .fp-device-list [data-slot="table-container"] { overflow: visible; }
+  .fp-device-list table, .fp-device-list tbody { display: block; width: 100%; }
+  .fp-device-list thead { display: none; }
+  .fp-device-list tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); height: auto; padding-block: 0.5rem; }
+  .fp-device-list td { display: block; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .fp-device-list td span, .fp-device-list td button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .fp-device-list td.hidden { display: none; }
+  .fp-device-list td[colspan], .fp-device-list td[data-device-name] { grid-column: 1 / -1; }
+  .fp-device-list td[data-label]:not([data-device-name])::before { content: attr(data-label); display: block; font-size: 0.6875rem; color: var(--muted-foreground); margin-bottom: 0.125rem; }
+}
