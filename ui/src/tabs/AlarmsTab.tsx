@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { ShieldAlert } from 'lucide-react'
 
-import { AlarmInboxList } from '@/components/AlarmInboxList'
+import { AlarmBrowser, AlarmDetail } from '@/components/AlarmBrowser'
+import type { AlarmSample } from '@/lib/types'
 import { SourceBadge } from '@/components/SourceBadge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { anonymizeAlarms, type Anon, type CidrMap } from '@/lib/anonymity'
 import { alarmCountLimited, formatAlarmCount } from '@/lib/alarms'
 import { api } from '@/lib/api'
@@ -18,11 +18,15 @@ const emptyView = (): AlarmsView => ({
 
 export function AlarmsTab({
   controlLanOk,
+  selectedAid, onSelectAlarm, onSelectDevice,
   onAlarmCount,
   anon = null,
   cidrs = [],
 }: {
   controlLanOk: boolean
+  selectedAid?: number
+  onSelectAlarm: (alarm: AlarmSample) => void
+  onSelectDevice?: (mac: string, label: string) => void
   anon?: Anon | null
   cidrs?: CidrMap[]
   /** Push active count to the notifications bell after load/mutate. */
@@ -33,12 +37,10 @@ export function AlarmsTab({
   const [busy, setBusy] = useState(true)
   const [busyAid, setBusyAid] = useState<number | null>(null)
   const [confirmAll, setConfirmAll] = useState(false)
-  const [nowMs, setNowMs] = useState(() => Date.now())
 
   const load = useCallback(async () => {
     setBusy(true)
     setError(null)
-    setNowMs(Date.now())
     try {
       const r = await api('/v1/alarms')
       if (r.status === 404) {
@@ -122,6 +124,13 @@ export function AlarmsTab({
   const showSource =
     source === 'agent' || source === 'fw-app-init' || source === 'fw-app-get'
 
+  if (selectedAid != null) {
+    const selected = shownAlarms.find((alarm) => alarm.aid === selectedAid)
+    if (!view && busy) return <ContentSkeleton label="Loading alarm" />
+    if (!selected) return <p role="status" className="text-sm text-muted-foreground">{error || 'Alarm unavailable'}</p>
+    return <AlarmDetail alarm={selected} onDevice={onSelectDevice} onIgnore={() => void ignoreOne(selected.aid)} ignoreDisabled={!!anon || !controlLanOk || busyAid != null} />
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -156,24 +165,15 @@ export function AlarmsTab({
       {anon ? <p className="text-sm text-muted-foreground">Alarm actions are disabled in anonymity mode.</p> : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
-      <Card className="gap-0 py-0">
-        <CardContent className="px-0">
+      <div>
           {view ? (
-            <AlarmInboxList
-              alarms={shownAlarms}
-              activeCount={count}
-              nowMs={nowMs + (anon?.offsetSec ?? 0) * 1000}
-              controlLanOk={controlLanOk && !anon}
-              busyAid={busyAid}
-              onIgnore={(aid) => void ignoreOne(aid)}
-            />
+            <AlarmBrowser alarms={shownAlarms} activeCount={count} onOpen={onSelectAlarm} />
           ) : busy ? (
             <ContentSkeleton label="Loading alarms" />
           ) : (
             <p className="px-6 py-8 text-sm text-muted-foreground">No alarms</p>
           )}
-        </CardContent>
-      </Card>
+      </div>
 
       {confirmAll ? (
         <div

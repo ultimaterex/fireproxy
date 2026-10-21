@@ -42,6 +42,7 @@ function validFrame(value: unknown): value is NavFrame {
   if (frame.kind === 'tab') return typeof frame.tab === 'string' && [...NAV.map((item) => item.id), 'settings', 'debug', 'legacy'].includes(frame.tab)
   if (!text('label')) return false
   switch (frame.kind) {
+    case 'alarm': return Number.isInteger(frame.aid) && Number(frame.aid) > 0
     case 'settings-module': return frame.module === 'unifi-sync'
     case 'lan': return text('uuid')
     case 'group': return text('id') && (frame.tagType == null || ['group', 'user', 'device'].includes(String(frame.tagType)))

@@ -42,6 +42,14 @@ describe('reload UI session', () => {
     expect(readUiSession().stack).toEqual(session.stack)
   })
 
+  it('restores an alarm and its device drilldown under the Alarms origin', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'alarms' }, { kind: 'alarm', aid: 240, label: 'Security activity' }, { kind: 'device', mac: '02:00:00:00:00:01', label: 'Test' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+  })
+
   it('falls back safely on corrupt JSON and invalid route frames', () => {
     storage('{bad json')
     expect(readUiSession().stack).toEqual([{ kind: 'tab', tab: 'metrics' }])

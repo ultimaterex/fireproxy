@@ -96,6 +96,7 @@ import { DevicesTab } from '@/tabs/DevicesTab'
 import { InventoryTab } from '@/tabs/InventoryTab'
 import { GroupsTab } from '@/tabs/GroupsTab'
 import { LegacyTab, type LegacyPage } from '@/tabs/LegacyTab'
+import { alarmTypeLabel } from '@/lib/alarm-presentation'
 import { AlarmsTab } from '@/tabs/AlarmsTab'
 import { MetricsTab } from '@/tabs/MetricsTab'
 import { NetworkTab } from '@/tabs/NetworkTab'
@@ -1256,6 +1257,9 @@ function App() {
 
           {tab === 'alarms' && (
             <AlarmsTab
+              selectedAid={findLast(stack, 'alarm')?.aid}
+              onSelectAlarm={(alarm) => setStack((frames) => pushFrame(frames, { kind: 'alarm', aid: alarm.aid, label: alarmTypeLabel(alarm.type) }))}
+              onSelectDevice={openDevice}
               controlLanOk={controlLanOk}
               onAlarmCount={onAlarmCount}
               anon={anon}
