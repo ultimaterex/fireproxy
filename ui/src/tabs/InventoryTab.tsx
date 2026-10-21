@@ -1,4 +1,6 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
+import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { Dialog } from 'radix-ui'
 import { EthernetPort, MonitorSmartphone, Network, Server, Shield, Wifi } from 'lucide-react'
 
 import { CopyText } from '@/components/CopyText'
@@ -43,7 +45,7 @@ export function InventoryTab({
   switches: Switch[]
   policies: Policy[]
 }) {
-  const [mode, setMode] = useState<Mode>('firewalla')
+  const [mode, setMode] = useNavigationViewState<Mode>('inventory.mode', 'firewalla')
   const unifiOn = !!unifi?.enabled
   const active: Mode = unifiOn && mode === 'unifi' ? 'unifi' : 'firewalla'
   const modes = unifiOn ? MODES : MODES.filter((m) => m.id === 'firewalla')
@@ -118,6 +120,7 @@ function FirewallaPane({
   policies: Policy[]
 }) {
   const [macOpen, setMacOpen] = useState(false)
+  const macButtonRef = useRef<HTMLButtonElement>(null)
   if (!box) {
     return <p className="text-sm text-muted-foreground">Waiting on catalog</p>
   }
@@ -167,13 +170,13 @@ function FirewallaPane({
     })
   }
   if (box.timezone) rows.push({ label: 'Timezone', value: box.timezone })
-  if (box.eid) rows.push({ label: 'EID', value: box.eid })
+  if (box.eid) rows.push({ label: 'Device ID (EID)', value: box.eid })
   if (box.ddns) rows.push({ label: 'DDNS', value: <CopyText value={box.ddns} mono /> })
   if (macs.length) {
     rows.push({
       label: 'MAC Addresses',
       value: (
-        <button type="button" className="cursor-pointer font-medium" onClick={() => setMacOpen(true)}>
+        <button ref={macButtonRef} type="button" aria-haspopup="dialog" aria-expanded={macOpen} className="cursor-pointer rounded-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" onClick={() => setMacOpen(true)}>
           {macs.length} address{macs.length === 1 ? '' : 'es'}
         </button>
       ),
@@ -184,12 +187,12 @@ function FirewallaPane({
     <div className="space-y-3">
       <Card className="gap-0 py-0">
         <CardHeader className="px-6 pt-6 pb-4">
-          <CardTitle className="flex items-center gap-3 text-xl font-normal leading-8">
+          <CardTitle className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-xl font-normal leading-8">
             <img src={makerLogo('firewalla')} alt="" className="size-8 rounded-sm object-contain" />
-            <span>{box.name || makerLabel('firewalla')}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{box.name || makerLabel('firewalla')}</span>
             <SourceBadge source={source} stale={stale} reason={reason} />
             {box.license ? (
-              <span className="ml-auto text-sm text-muted-foreground">{box.license}</span>
+              <span className="min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere] sm:ml-auto">{box.license}</span>
             ) : null}
           </CardTitle>
         </CardHeader>
@@ -200,15 +203,10 @@ function FirewallaPane({
             <Count icon={Network} n={lans.length} label="LANs" />
             <Count icon={Shield} n={policies.length} label="rules" />
           </div>
-          {rows.map((r) => (
-            <div key={r.label} className="grid grid-cols-[12rem_minmax(0,1fr)] gap-4 px-6 py-4 text-sm">
-              <div className="text-muted-foreground">{r.label}</div>
-              <div className="min-w-0 break-all font-medium">{r.value}</div>
-            </div>
-          ))}
+          <InventoryRows rows={rows} />
         </CardContent>
       </Card>
-      {macOpen ? <MacModal addrs={macs} onClose={() => setMacOpen(false)} /> : null}
+      {macOpen ? <MacModal addrs={macs} onClose={() => setMacOpen(false)} onReturnFocus={() => macButtonRef.current?.focus()} /> : null}
     </div>
   )
 }
@@ -241,10 +239,10 @@ function UnifiPane({ unifi, console: c }: { unifi: ModuleInfo | null; console: U
   return (
     <Card className="gap-0 py-0">
       <CardHeader className="px-6 pt-6 pb-4">
-        <CardTitle className="flex items-center gap-3 text-xl font-normal leading-8">
+        <CardTitle className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-xl font-normal leading-8">
           <img src={makerLogo('unifi')} alt="" className="size-8 rounded-sm object-contain" />
-          <span>{c.name || makerLabel('unifi')}</span>
-          <span className="ml-auto text-sm text-muted-foreground">{status}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{c.name || makerLabel('unifi')}</span>
+          <span className="min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere] sm:ml-auto">{status}</span>
         </CardTitle>
       </CardHeader>
       <CardContent className="divide-y px-0">
@@ -254,14 +252,22 @@ function UnifiPane({ unifi, console: c }: { unifi: ModuleInfo | null; console: U
           <Count icon={EthernetPort} n={c.switches} label="switches" />
           <Count icon={MonitorSmartphone} n={c.clients} label="clients" />
         </div>
-        {rows.map((r) => (
-          <div key={r.label} className="grid grid-cols-[12rem_minmax(0,1fr)] gap-4 px-6 py-4 text-sm">
-            <div className="text-muted-foreground">{r.label}</div>
-            <div className="min-w-0 break-all font-medium">{r.value}</div>
-          </div>
-        ))}
+        <InventoryRows rows={rows} />
       </CardContent>
     </Card>
+  )
+}
+
+function InventoryRows({ rows }: { rows: { label: string; value: ReactNode }[] }) {
+  return (
+    <dl className="divide-y">
+      {rows.map((row) => (
+        <div key={row.label} className="grid grid-cols-1 gap-1.5 px-6 py-4 text-sm sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4">
+          <dt className="text-muted-foreground">{row.label}</dt>
+          <dd className="min-w-0 font-medium [overflow-wrap:anywhere]">{row.value}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 
@@ -279,7 +285,7 @@ function Count({
     <div className="inline-flex items-center gap-2 text-muted-foreground">
       <Icon className="size-4" />
       <span className="font-medium text-foreground tabular-nums">{n}</span>
-      <span>{label}</span>
+      <span>{n === 1 ? ({ clients: 'client', switches: 'switch', LANs: 'LAN', rules: 'rule', devices: 'device', APs: 'AP' }[label] ?? label) : label}</span>
     </div>
   )
 }
@@ -304,46 +310,49 @@ function labeledMacs(raw?: Array<BoxMAC | string>): BoxMAC[] {
   )
 }
 
-function MacModal({ addrs, onClose }: { addrs: BoxMAC[]; onClose: () => void }) {
+function MacModal({ addrs, onClose, onReturnFocus }: { addrs: BoxMAC[]; onClose: () => void; onReturnFocus: () => void }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
-      <div
-        className="w-full max-w-160 overflow-hidden rounded-lg border bg-popover shadow-md"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="border-b px-6 py-4 text-base font-medium">MAC Addresses</div>
-        <div className="space-y-4 px-6 py-5 text-sm">
-          {addrs.map((a) => (
-            <div key={a.mac} className="grid grid-cols-[10rem_minmax(0,1fr)] gap-4">
-              <div className="text-muted-foreground">{a.name}</div>
-              <div className="font-mono">{a.mac}</div>
+    <Dialog.Root open onOpenChange={(open) => { if (!open) onClose() }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <Dialog.Content
+            aria-describedby={undefined}
+            onCloseAutoFocus={(event) => { event.preventDefault(); onReturnFocus() }}
+            className="flex max-h-[90dvh] w-full max-w-160 flex-col overflow-hidden rounded-lg border bg-popover shadow-md outline-none"
+          >
+            <Dialog.Title className="shrink-0 border-b px-6 py-4 text-base font-medium">MAC Addresses</Dialog.Title>
+            <dl className="min-h-0 space-y-4 overflow-y-auto px-6 py-5 text-sm">
+              {addrs.map((address) => (
+                <div key={address.mac} className="grid grid-cols-1 gap-1.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
+                  <dt className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{address.name}</dt>
+                  <dd className="min-w-0 font-mono [overflow-wrap:anywhere]">{address.mac}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="flex shrink-0 justify-end border-t px-6 py-3">
+              <Dialog.Close asChild><Button type="button" variant="ghost" size="sm">Close</Button></Dialog.Close>
             </div>
-          ))}
-        </div>
-        <div className="flex justify-end border-t px-6 py-3">
-          <button type="button" className="text-sm font-medium" onClick={onClose}>
-            Close
-          </button>
-        </div>
-      </div>
-    </div>
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
 }
 
 function modeLabel(mode?: string): string {
   switch (mode) {
     case 'router':
-      return 'Router Mode'
+      return 'Router'
     case 'dhcp':
-      return 'DHCP Mode'
+      return 'DHCP'
     case 'spoof':
-      return 'Simple Mode'
+      return 'Simple'
     case 'dhcpSpoof':
       return 'DHCP Spoof'
     case 'manualSpoof':
       return 'Manual Spoof'
     case 'none':
-      return 'Bridge Mode'
+      return 'Bridge'
     default:
       return mode || '—'
   }
