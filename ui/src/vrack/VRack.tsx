@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
+import { routerRackUnit } from '@/vrack/router-unit'
 import { switchMaker } from '@/lib/maker'
-import { goldNic, goldPort } from '@/lib/ports'
+import { reportedRouterPorts, type RouterPort } from '@/lib/ports'
 import type { BoxInfo, Device, IfaceStats, NetIface, Switch } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { ApTile, AP_DISC, AP_GAP } from '@/vrack/ApTile'
@@ -75,13 +76,14 @@ export function VRack({
   onSelectGold: (n: number) => void
 }) {
   const nativeW = rackFaceWidth()
+  const routerPorts = useMemo(() => reportedRouterPorts(ifaces, box?.license || box?.model), [ifaces, box?.license, box?.model])
 
   const { units, aps, goldMac, nativeH, wirelessY } = useMemo(() => {
     const rackLayouts: { sw: Switch; layout: ResolvedFaceplate }[] = []
     const shelfLayouts: { sw: Switch; layout: ResolvedFaceplate }[] = []
     const apList: Switch[] = []
 
-    const gold = goldUnit(box, { ifaces, linkGold, wanByPort })
+    const gold = routerRackUnit(box, { ifaces, linkGold, wanByPort }, routerPorts)
     if (gold) {
       const product = findProduct({
         manufacturer: 'firewalla',
@@ -91,6 +93,8 @@ export function VRack({
       })
       if (product && product.form !== 'shelf') {
         rackLayouts.push({ sw: gold, layout: resolveFaceplate(product) })
+      } else {
+        shelfLayouts.push({ sw: gold, layout: product ? resolveFaceplate(product) : resolveGenericShelf(gold, 'firewalla') })
       }
     }
 
@@ -171,11 +175,11 @@ export function VRack({
       nativeH: bottoms.length ? Math.max(...bottoms) : 0,
       wirelessY,
     }
-  }, [box, switches, devices, ifaces, linkGold, wanByPort, nativeW])
+  }, [box, switches, devices, ifaces, linkGold, wanByPort, nativeW, routerPorts])
 
   const links = useMemo(
-    () => (connections ? buildLinks(units, aps, goldMac) : []),
-    [connections, units, aps, goldMac],
+    () => (connections ? buildLinks(units, aps, goldMac, routerPorts) : []),
+    [connections, units, aps, goldMac, routerPorts],
   )
 
   const [hover, setHover] = useState<Hover | null>(null)
@@ -259,6 +263,7 @@ export function VRack({
                 <Faceplate
                   layout={layout}
                   sw={sw}
+                  portTitles={sw.kind === 'box' ? Object.fromEntries(routerPorts.map((p) => [String(p.n), p.label])) : undefined}
                   litPorts={lit.ports.get(sw.mac.toUpperCase())}
                   onPortHover={
                     connections
@@ -273,7 +278,7 @@ export function VRack({
                         return
                       }
                       const n = Number(port)
-                      if (n >= 1 && n <= 4) onSelectGold(n)
+                      if (routerPorts.some((p) => p.n === n)) onSelectGold(n)
                       return
                     }
                     onSelect(unit, port)
@@ -355,7 +360,7 @@ export function VRack({
   )
 }
 
-function buildLinks(units: PlacedUnit[], aps: PlacedAp[], goldMac?: string): Link[] {
+function buildLinks(units: PlacedUnit[], aps: PlacedAp[], goldMac: string | undefined, routerPorts: RouterPort[]): Link[] {
   const byMac = new Map(units.map((u) => [u.sw.mac.toUpperCase(), u]))
   const raw: Omit<Link, 'fan' | 'fans'>[] = []
 
@@ -372,7 +377,7 @@ function buildLinks(units: PlacedUnit[], aps: PlacedAp[], goldMac?: string): Lin
       continue
     }
 
-    const goldN = goldPort(child.sw.parent_nic ?? '').n
+    const goldN = routerPorts.find((p) => p.iface === child.sw.parent_nic?.split('.')[0])?.n ?? 0
     if (goldN > 0 && goldMac) {
       const parent = byMac.get(goldMac.toUpperCase())
       if (!parent) continue
@@ -390,7 +395,7 @@ function buildLinks(units: PlacedUnit[], aps: PlacedAp[], goldMac?: string): Lin
       continue
     }
 
-    const goldN = goldPort(ap.sw.parent_nic ?? '').n
+    const goldN = routerPorts.find((p) => p.iface === ap.sw.parent_nic?.split('.')[0])?.n ?? 0
     if (goldN > 0 && goldMac) {
       const parent = byMac.get(goldMac.toUpperCase())
       if (!parent) continue
@@ -528,34 +533,6 @@ function bendPath(l: Link, rackW: number): string {
   }
 
   return `M ${x1} ${y1} C ${apexX} ${y1}, ${apexX} ${y2}, ${x2} ${y2}`
-}
-
-function goldUnit(
-  box: BoxInfo | null | undefined,
-  opts: {
-    ifaces?: Record<string, IfaceStats>
-    linkGold: Set<number>
-    wanByPort: Map<number, NetIface>
-  },
-): Switch | undefined {
-  if (!box) return undefined
-  return {
-    mac: boxMac(box),
-    name: box.name,
-    model: box.license || box.model,
-    kind: 'box',
-    healthy: true,
-    ports: [1, 2, 3, 4].map((n) => ({
-      id: String(n),
-      up: opts.linkGold.has(n) || opts.wanByPort.has(n) || !!opts.ifaces?.[goldNic(n)]?.carrier,
-    })),
-  }
-}
-
-function boxMac(box: BoxInfo): string {
-  const first = box.macs?.[0]
-  if (!first) return '__box__'
-  return typeof first === 'string' ? first : first.mac || '__box__'
 }
 
 function vendorOf(mac: string, devices: Device[]): string | undefined {

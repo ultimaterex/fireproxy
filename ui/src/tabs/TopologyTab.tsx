@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { ChevronRight, EthernetPort, RectangleEllipsis, Wifi } from 'lucide-react'
 
 import { Breadcrumb } from '@/components/Breadcrumb'
@@ -7,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch as Toggle } from '@/components/ui/switch'
 import { fmtBytes, fmtCount, netLabel, preferredName } from '@/lib/format'
 import { makerLabel, makerLogo, switchMaker, type Maker } from '@/lib/maker'
-import { goldNic, goldPort, managerKind, portChips, speedLabel, wanTypeLabel } from '@/lib/ports'
+import { reportedRouterPorts, type RouterPort, managerKind, portChips, speedLabel, wanTypeLabel } from '@/lib/ports'
 import type { BoxInfo, Device, IfaceStats, NetIface, Switch, SwitchPort, TopoNode, TopoView } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { GoldPortChips } from '@/tabs/NetworkTab'
@@ -35,7 +36,20 @@ function DetailCrumb({
 const SECTION_HEADER = 'px-6 pt-6 pb-4'
 const SECTION_TITLE = 'text-xl font-normal leading-8 text-muted-foreground'
 
-export function TopologyTab({
+const RouterPortsContext = createContext<RouterPort[]>([])
+
+function routerPort(ifname: string, ports: RouterPort[]) {
+  const base = ifname.split('.')[0]
+  const port = ports.find((p) => p.iface === base)
+  return { n: port?.n ?? 0, ok: !!port, tagged: ifname.includes('.') }
+}
+
+export function TopologyTab(props: Parameters<typeof TopologyContent>[0]) {
+  const ports = reportedRouterPorts(props.ifaces, props.view?.box?.license || props.view?.box?.model)
+  return <RouterPortsContext.Provider value={ports}><TopologyContent {...props} /></RouterPortsContext.Provider>
+}
+
+function TopologyContent({
   view,
   network,
   ifaces,
@@ -54,22 +68,26 @@ export function TopologyTab({
   onSelectLan: (uuid: string) => void
   onSelectDevice?: (mac: string, label: string) => void
 }) {
-  const [selectedMac, setSelectedMac] = useState<string | null>(null)
-  const [selectedPort, setSelectedPort] = useState<string | null>(null)
-  const [portFromSwitch, setPortFromSwitch] = useState(false)
-  const [selectedBox, setSelectedBox] = useState(false)
-  const [selectedGoldPort, setSelectedGoldPort] = useState<number | null>(null)
-  const [goldFromBox, setGoldFromBox] = useState(false)
-  const [mode, setMode] = useState<'tree' | 'vrack'>('tree')
-  const [connections, setConnections] = useState(false)
+  const routerPorts = useContext(RouterPortsContext)
+  const [selectedMac, setSelectedMac] = useNavigationViewState<string | null>('topology.selectedMac', focusMac?.toUpperCase() ?? null)
+  const [selectedPort, setSelectedPort] = useNavigationViewState<string | null>('topology.selectedPort', null)
+  const [portFromSwitch, setPortFromSwitch] = useNavigationViewState('topology.portFromSwitch', false)
+  const [selectedBox, setSelectedBox] = useNavigationViewState('topology.selectedBox', false)
+  const [selectedGoldPort, setSelectedGoldPort] = useNavigationViewState<number | null>('topology.selectedGoldPort', null)
+  const [goldFromBox, setGoldFromBox] = useNavigationViewState('topology.goldFromBox', false)
+  const [mode, setMode] = useNavigationViewState<'tree' | 'vrack'>('topology.mode', 'tree')
+  const [connections, setConnections] = useNavigationViewState('topology.connections', false)
 
+  const previousFocusMac = useRef(focusMac)
   useEffect(() => {
+    if (previousFocusMac.current === focusMac) return
+    previousFocusMac.current = focusMac
     if (!focusMac) return
     setSelectedMac(focusMac.toUpperCase())
     setSelectedPort(null)
     setSelectedBox(false)
     setSelectedGoldPort(null)
-  }, [focusMac])
+  }, [focusMac, setSelectedMac, setSelectedPort, setSelectedBox, setSelectedGoldPort])
 
   const switchByMac = useMemo(() => {
     const m = new Map<string, Switch>()
@@ -94,9 +112,9 @@ export function TopologyTab({
   const publicIp = view.box?.public_ip ?? '—'
   const switches = switchesInOrder(view, switchByMac, devices)
   const linkGold = new Set(
-    switches.map((sw) => goldPort(sw.parent_nic ?? '').n).filter((n) => n > 0),
+    switches.map((sw) => routerPort(sw.parent_nic ?? '', routerPorts).n).filter((n) => n > 0),
   )
-  const wanByPort = wanGoldPorts(network)
+  const wanByPort = wanGoldPorts(network, routerPorts)
 
   if (namedSwitch && selectedPort) {
     const port =
@@ -107,7 +125,7 @@ export function TopologyTab({
         sw={namedSwitch}
         port={port}
         maker={switchMaker(namedSwitch, vendorOf(namedSwitch.mac, devices))}
-        uplinkTo={uplinkNextHop(namedSwitch, view.switches ?? [], devices, view.box?.name || view.host || 'Box')}
+        uplinkTo={uplinkNextHop(namedSwitch, view.switches ?? [], devices, view.box?.name || view.host || 'Box', routerPorts)}
         boxMacs={boxMacSet(view.box)}
         onPickPort={(id) => setSelectedPort(id)}
         onBack={() => {
@@ -328,7 +346,7 @@ function vendorOf(mac: string, devices: Device[]): string | undefined {
   return devices.find((d) => d.mac.toUpperCase() === mac.toUpperCase())?.vendor
 }
 
-function uplinkNextHop(sw: Switch, switches: Switch[], devices: Device[], boxName: string): string {
+function uplinkNextHop(sw: Switch, switches: Switch[], devices: Device[], boxName: string, routerPorts: RouterPort[]): string {
   if (sw.parent_mac) {
     const p = switches.find((s) => s.mac.toUpperCase() === sw.parent_mac!.toUpperCase())
     if (p) {
@@ -337,7 +355,7 @@ function uplinkNextHop(sw: Switch, switches: Switch[], devices: Device[], boxNam
     }
   }
   if (sw.parent_nic) {
-    const g = goldPort(sw.parent_nic)
+    const g = routerPort(sw.parent_nic, routerPorts)
     return g.ok ? `${boxName} · ${g.n}` : boxName
   }
   return boxName
@@ -384,9 +402,10 @@ function TopoTree({
   onSelect: (sw: Switch, port: string | null) => void
   onOpenClients: (info: { macs: string[]; switchMac: string; switchName: string }) => void
 }) {
+  const routerPorts = useContext(RouterPortsContext)
   const seen = new Set<string>()
-  const rows = walkTopo(nodes, 0, seen, byMac)
-  nestOrphans(rows, switches, seen)
+  const rows = walkTopo(nodes, 0, seen, byMac, routerPorts)
+  nestOrphans(rows, switches, seen, routerPorts)
   const kidsOf = childMap(rows.map((r) => r.sw))
   const inTree = new Set(rows.map((r) => r.sw.mac.toUpperCase()))
   const roots = rows
@@ -428,7 +447,7 @@ function TopoBranch({
   onOpenClients,
 }: {
   sw: Switch
-  gold?: ReturnType<typeof goldPort>
+  gold?: ReturnType<typeof routerPort>
   kidsOf: Map<string, Switch[]>
   devices: Device[]
   onSelect: (sw: Switch, port: string | null) => void
@@ -437,7 +456,7 @@ function TopoBranch({
   const kids = kidsOf.get(sw.mac.toUpperCase()) ?? []
   return (
     <div>
-      {gold?.ok ? <LinkStem goldPortN={gold.n} /> : gold ? <div className="h-8" /> : null}
+      {gold?.ok ? <LinkStem goldPortN={gold.n} sw={sw} devices={devices} /> : gold ? <div className="h-8" /> : null}
       <TopoNodeRow
         sw={sw}
         downlinks={new Set(kids.flatMap((k) => inferRails(sw, k, kids)))}
@@ -776,20 +795,21 @@ function walkTopo(
   depth: number,
   seen: Set<string>,
   byMac: Map<string, Switch>,
-): { sw: Switch; depth: number; gold: ReturnType<typeof goldPort> }[] {
-  const out: { sw: Switch; depth: number; gold: ReturnType<typeof goldPort> }[] = []
+  routerPorts: RouterPort[],
+): { sw: Switch; depth: number; gold: ReturnType<typeof routerPort> }[] {
+  const out: { sw: Switch; depth: number; gold: ReturnType<typeof routerPort> }[] = []
   for (const n of sortedTopo(nodes)) {
     if (n.type === 'box') {
-      out.push(...walkTopo(n.children, 0, seen, byMac))
+      out.push(...walkTopo(n.children, 0, seen, byMac, routerPorts))
       continue
     }
     const sw = byMac.get((n.mac ?? '').toUpperCase())
     if (sw && !seen.has(sw.mac.toUpperCase())) {
       seen.add(sw.mac.toUpperCase())
-      out.push({ sw, depth, gold: goldPort(sw.parent_nic ?? '') })
-      out.push(...walkTopo(n.children, depth + 1, seen, byMac))
+      out.push({ sw, depth, gold: routerPort(sw.parent_nic ?? '', routerPorts) })
+      out.push(...walkTopo(n.children, depth + 1, seen, byMac, routerPorts))
     } else {
-      out.push(...walkTopo(n.children, depth, seen, byMac))
+      out.push(...walkTopo(n.children, depth, seen, byMac, routerPorts))
     }
   }
   return out
@@ -816,9 +836,10 @@ function portRank(s?: string): { rank: number; num: number; rest: string } {
 }
 
 function nestOrphans(
-  rows: { sw: Switch; depth: number; gold: ReturnType<typeof goldPort> }[],
+  rows: { sw: Switch; depth: number; gold: ReturnType<typeof routerPort> }[],
   switches: Switch[],
   seen: Set<string>,
+  routerPorts: RouterPort[],
 ) {
   let grew = true
   while (grew) {
@@ -832,14 +853,14 @@ function nestOrphans(
       const depth = rows[idx].depth + 1
       let at = idx + 1
       while (at < rows.length && rows[at].depth >= depth) at++
-      rows.splice(at, 0, { sw, depth, gold: goldPort(sw.parent_nic ?? '') })
+      rows.splice(at, 0, { sw, depth, gold: routerPort(sw.parent_nic ?? '', routerPorts) })
       seen.add(mac)
       grew = true
     }
   }
   for (const sw of switches) {
     if (seen.has(sw.mac.toUpperCase())) continue
-    rows.push({ sw, depth: 0, gold: goldPort(sw.parent_nic ?? '') })
+    rows.push({ sw, depth: 0, gold: routerPort(sw.parent_nic ?? '', routerPorts) })
     seen.add(sw.mac.toUpperCase())
   }
 }
@@ -1298,32 +1319,32 @@ function PortJack({
   )
 }
 
-function LinkStem({ goldPortN }: { goldPortN: number }) {
+function LinkStem({ goldPortN, sw, devices }: { goldPortN: number; sw: Switch; devices: Device[] }) {
+  const routerPorts = useContext(RouterPortsContext)
+  const source = jackCenter(routerPorts.findIndex((port) => port.n === goldPortN), true)
+  const destinations = destJackXs(0, !!switchMaker(sw, vendorOf(sw.mac, devices)), portIds(sw), uplinkJacks(sw))
+  const ends = destinations.length ? destinations : [source]
+  const width = Math.max(source, ...ends) + JACK_W
   return (
-    <div className="inline-flex gap-1.5 border border-transparent px-3" aria-hidden>
-      <div className="h-8 w-9" />
-      {[1, 2, 3, 4].map((n) => (
-        <div key={n} className="flex h-8 w-9 justify-center">
-          {n === goldPortN ? <div className="w-0.5 bg-sky-500" /> : null}
-        </div>
-      ))}
-    </div>
+    <svg width={width} height={32} className="block overflow-visible" aria-hidden="true">
+      {ends.map((end, index) => <path key={index} d={`M ${source} 0 V 16 H ${end} V 32`} fill="none" stroke="currentColor" strokeWidth={2} className="text-sky-500" />)}
+    </svg>
   )
 }
 
-function wanGoldPorts(network: NetIface[]): Map<number, NetIface> {
+function wanGoldPorts(network: NetIface[], routerPorts: RouterPort[]): Map<number, NetIface> {
   const byPort = new Map<number, NetIface>()
   for (const n of network) {
     if (managerKind(n) !== 'wan') continue
-    for (const c of portChips(n.intfs?.length ? n.intfs : [n.name])) {
+    for (const c of portChips(n.intfs?.length ? n.intfs : [n.name], undefined, routerPorts)) {
       if (!c.unused) byPort.set(c.n, n)
     }
   }
   return byPort
 }
 
-function goldPortTitle(n: number, linked: boolean, wan?: NetIface, speed?: string): string {
-  const bits = [`Port ${n}`]
+function goldPortTitle(label: string, linked: boolean, wan?: NetIface, speed?: string): string {
+  const bits = [label]
   if (linked) bits.push('to switch')
   if (wan) bits.push(wan.desc || wan.name || 'WAN')
   if (speed) bits.push(speed)
@@ -1331,7 +1352,7 @@ function goldPortTitle(n: number, linked: boolean, wan?: NetIface, speed?: strin
 }
 
 function goldJackSpeed(
-  goldN: number,
+  port: RouterPort,
   opts: {
     linked: boolean
     wan?: NetIface
@@ -1340,10 +1361,10 @@ function goldJackSpeed(
   },
 ): string {
   if (opts.linked) {
-    const fromSw = goldLinkSpeed(goldN, opts.switches)
+    const fromSw = goldLinkSpeed(port, opts.switches)
     if (fromSw) return fromSw
   }
-  for (const name of [opts.wan?.name, goldNic(goldN)]) {
+  for (const name of [opts.wan?.name, port.iface]) {
     if (!name) continue
     const label = speedLabel(opts.ifaces?.[name]?.speed_mbps ?? undefined)
     if (label) return label
@@ -1351,9 +1372,9 @@ function goldJackSpeed(
   return ''
 }
 
-function goldLinkSpeed(goldN: number, switches: Switch[]): string {
+function goldLinkSpeed(port: RouterPort, switches: Switch[]): string {
   for (const sw of switches) {
-    if (goldPort(sw.parent_nic ?? '').n !== goldN) continue
+    if (sw.parent_nic?.split('.')[0] !== port.iface) continue
     const up = (sw.ports ?? []).find((p) => p.uplink || p.id === sw.uplink_port)
     return speedLabel(up?.speed_mbps)
   }
@@ -1389,12 +1410,14 @@ function GoldChassis({
   selected?: number
   onOpenPort?: (n: number) => void
 }) {
+  const routerPorts = useContext(RouterPortsContext)
   return (
     <Chassis maker="firewalla">
-      {[1, 2, 3, 4].map((n) => {
+      {routerPorts.map((port) => {
+        const { n } = port
         const linked = linkGold.has(n)
         const wan = wanByPort.get(n)
-        const speed = goldJackSpeed(n, { linked, wan, switches, ifaces })
+        const speed = goldJackSpeed(port, { linked, wan, switches, ifaces })
         const kind = linked ? 'link' : wan ? 'wan' : 'idle'
         return (
           <PortJack
@@ -1402,7 +1425,7 @@ function GoldChassis({
             id={String(n)}
             kind={kind}
             speed={speed}
-            title={goldPortTitle(n, linked, wan, speed)}
+            title={goldPortTitle(port.label, linked, wan, speed)}
             selected={selected === n}
             onClick={onOpenPort ? () => onOpenPort(n) : undefined}
           />
@@ -1526,19 +1549,22 @@ function GoldPortDetail({
   onBack: () => void
   onSelectLan: (uuid: string) => void
 }) {
-  const nic = goldNic(n)
+  const routerPorts = useContext(RouterPortsContext)
+  const port = routerPorts.find((p) => p.n === n)
+  if (!port) return <div className="space-y-4"><DetailCrumb root="Topology" leaf="Port unavailable" onRoot={onBack} /><p className="text-sm text-muted-foreground">This interface is no longer reported.</p></div>
+  const nic = port.iface
   const iface = nic ? ifaces?.[nic] : undefined
   const wan = wanByPort.get(n)
-  const linked = switches.find((sw) => goldPort(sw.parent_nic ?? '').n === n)
-  const speed = goldJackSpeed(n, { linked: !!linked, wan, switches, ifaces })
-  const nets = netsOnGoldPort(network, n)
+  const linked = switches.find((sw) => routerPort(sw.parent_nic ?? '', routerPorts).n === n)
+  const speed = goldJackSpeed(port, { linked: !!linked, wan, switches, ifaces })
+  const nets = netsOnGoldPort(network, n, routerPorts)
   const role = linked ? linked.name || 'Switch' : wan ? netLabel(wan) : iface?.carrier ? 'Up' : 'Idle'
 
   return (
     <div className="space-y-4">
       <DetailCrumb
         root="Topology"
-        leaf={`Port ${n}${linked ? ' · Uplink' : wan ? ' · WAN' : ''}`}
+        leaf={`${port.label}${linked ? ' · Uplink' : wan ? ' · WAN' : ''}`}
         onRoot={onBack}
       />
 
@@ -1606,10 +1632,10 @@ function GoldPortDetail({
   )
 }
 
-function netsOnGoldPort(network: NetIface[], n: number): NetIface[] {
+function netsOnGoldPort(network: NetIface[], n: number, routerPorts: RouterPort[]): NetIface[] {
   return network.filter((iface) => {
     if (managerKind(iface) === 'hide') return false
-    return portChips(iface.intfs?.length ? iface.intfs : [iface.name]).some((c) => c.n === n && !c.unused)
+    return portChips(iface.intfs?.length ? iface.intfs : [iface.name], undefined, routerPorts).some((c) => c.n === n && !c.unused)
   })
 }
 
@@ -1657,6 +1683,7 @@ function SwitchDetail({
   onOpenPort: (id: string) => void
   devices: Device[]
 }) {
+  const routerPorts = useContext(RouterPortsContext)
   const clients = sw.clients ?? []
   const canClients = clientsSupported(sw)
   const poePct =
@@ -1767,7 +1794,7 @@ function SwitchDetail({
           {sw.parent_nic ? (
             <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
               <div className="text-muted-foreground">Box port</div>
-              <GoldPortChips chips={portChips([sw.parent_nic])} />
+              <GoldPortChips chips={portChips([sw.parent_nic], undefined, routerPorts)} />
             </div>
           ) : null}
         </CardContent>
@@ -1802,7 +1829,7 @@ function PortDetail({
   onSelectDevice?: (mac: string, label: string) => void
   devices: Device[]
 }) {
-  const [dir, setDir] = useState<'in' | 'out'>('in')
+  const [dir, setDir] = useNavigationViewState<'in' | 'out'>('topology.dir', 'in')
   const uplink = !!(port.uplink || (sw.uplink_port != null && port.id === sw.uplink_port))
   const staticBind = uplink && !!sw.uplink_static
   const canPortClients = portClientsSupported(sw)
