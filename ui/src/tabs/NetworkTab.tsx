@@ -28,7 +28,7 @@ const SECTION_TITLE = 'text-xl font-normal leading-8 text-muted-foreground'
 const LAN_GRID =
   'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-sm sm:px-6 xl:grid-cols-[minmax(8rem,1fr)_minmax(0,12rem)_5.5rem_1.5rem_auto]'
 const WAN_GRID =
-  'grid w-full grid-cols-1 items-center gap-2 px-6 py-3 text-sm xl:grid-cols-[minmax(8rem,1fr)_minmax(0,12rem)_4.5rem_5.5rem_5.5rem_auto] xl:gap-x-3'
+  'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-sm sm:px-6 @min-[40rem]:grid-cols-[minmax(4rem,1fr)_minmax(0,12rem)_3rem_4.5rem_4.5rem_auto]'
 
 type NetworkTabProps = {
   network: NetIface[]
@@ -434,17 +434,19 @@ function WanRow({ n, routerPorts }: { n: NetIface; routerPorts: RouterPort[] }) 
   const status = n.wan_active == null ? null : n.wan_active ? 'Active' : 'Standby'
 
   return (
-    <div className={WAN_GRID}>
-      <div className="min-w-0 [overflow-wrap:anywhere] font-medium">{netLabel(n)}</div>
-      <div className="min-w-0 [overflow-wrap:anywhere] font-mono text-muted-foreground"><span className="font-sans xl:hidden">IP address: </span>{addr}</div>
-      <div className="text-muted-foreground">{mode}</div>
-      <div className="text-muted-foreground">
-        {n.wan_ready == null ? '—' : n.wan_ready ? 'Ready' : 'Not ready'}
+    <div className="@container">
+      <div className={WAN_GRID}>
+        <div className="min-w-0 space-y-1 @min-[40rem]:contents">
+          <div className="min-w-0 [overflow-wrap:anywhere] font-medium">{netLabel(n)}</div>
+          <div className="min-w-0 [overflow-wrap:anywhere] font-mono text-muted-foreground">{addr}</div>
+        </div>
+        <div className="flex max-w-40 flex-wrap items-center justify-end gap-2 @min-[40rem]:contents">
+          <div className="text-muted-foreground">{mode}</div>
+          <div className="text-muted-foreground">{n.wan_ready == null ? '—' : n.wan_ready ? 'Ready' : 'Not ready'}</div>
+          <div>{status ? <Badge variant={n.wan_active ? 'default' : 'secondary'}>{status}</Badge> : null}</div>
+          <GoldPortChips chips={chips} />
+        </div>
       </div>
-      <div>
-        {status ? <Badge variant={n.wan_active ? 'default' : 'secondary'}>{status}</Badge> : null}
-      </div>
-      <GoldPortChips chips={chips} />
     </div>
   )
 }
