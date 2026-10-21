@@ -510,18 +510,18 @@ export function DeviceDetail({
   return (
     <div className="space-y-4">
       <Card className="@container gap-0 py-0">
-        <CardContent className="flex flex-wrap items-center gap-4 px-6 py-5">
-          <div className="flex size-12 items-center justify-center rounded-xl border bg-muted/40">
+        <CardContent className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-3 px-4 py-4 @min-[32rem]:flex @min-[32rem]:flex-wrap @min-[32rem]:gap-4 @min-[32rem]:px-6 @min-[32rem]:py-5">
+          <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border bg-muted/40">
             <DeviceIcon type={device.type || (wireless ? 'phone' : undefined)} className="size-6 text-[#027BFF]" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-lg font-semibold tracking-tight">{displayName}</div>
+            <div className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{displayName}</div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-              <span className="font-mono">{device.mac}</span>
-              {device.ip ? <span className="font-mono">{device.ip}</span> : null}
+              <span className="min-w-0 font-mono [overflow-wrap:anywhere]">{device.mac}</span>
+              {device.ip ? <span className="min-w-0 font-mono [overflow-wrap:anywhere]">{device.ip}</span> : null}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-2 text-sm">
               <span className={cn('size-2 rounded-full', online ? 'bg-emerald-500' : 'bg-zinc-500')} />
               {online ? 'Online' : 'Offline'}
