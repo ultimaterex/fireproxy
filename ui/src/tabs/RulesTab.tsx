@@ -11,7 +11,7 @@ import {
   Shield,
   Users,
 } from 'lucide-react'
-import { DropdownMenu } from 'radix-ui'
+import { DropdownMenu, Dialog } from 'radix-ui'
 
 import { Breadcrumb } from '@/components/Breadcrumb'
 import { Flag } from '@/components/Flag'
@@ -273,6 +273,7 @@ function hubFromRules(rules: FwAppRule[]): FwAppRulesHub {
 
 function matchingLabel(r: FwAppRule): string {
   const kind = (r.type || '').trim()
+  if (/^dap_/i.test(r.target || '')) return r.name && !/^dap_/i.test(r.name) ? r.name : 'Active Protect category'
   const target = (r.name || r.target || '').trim() || '—'
   if (!kind) return target
   return `${kind.toUpperCase()} ${target}`
@@ -698,7 +699,7 @@ export function RulesTab({
             <div className="flex flex-wrap items-center gap-2">
               <Input
                 className="h-8 w-36 sm:w-44"
-                placeholder="Search"
+                aria-label="Search rules" placeholder="Search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -810,6 +811,8 @@ export function RulesTab({
       ) : null}
       {sheet === 'emergency' ? (
         <EmergencySheet
+          canWrite={!anon && canLoad && !!caps['rule.emergency']}
+          state={show?.emergency}
           busy={busy}
           onClose={() => setSheet(null)}
           onDone={async (enabled) => {
@@ -971,7 +974,7 @@ function RulesTable({
                         <TableCell className="max-w-[18rem]">
                           <div className="flex min-w-0 items-center gap-2">
                             <Badge variant="outline">{r.action || r.type || '—'}</Badge>
-                            <span className="truncate font-mono">{matchingLabel(r)}</span>
+                            <span title={r.target} className="min-w-0 [overflow-wrap:anywhere]">{matchingLabel(r)}</span>
                           </div>
                         </TableCell>
                         <TableCell className="max-w-[12rem] truncate text-muted-foreground">
@@ -1031,7 +1034,7 @@ function RulesCompact({
                     )}
                   >
                     <Badge variant="outline">{r.action || r.type || '—'}</Badge>
-                    <span className="min-w-0 flex-1 truncate font-mono">{matchingLabel(r)}</span>
+                    <span title={r.target} className="min-w-0 flex-1 [overflow-wrap:anywhere]">{matchingLabel(r)}</span>
                     <span className="hidden max-w-[8rem] truncate text-xs text-muted-foreground sm:inline">
                       {displayOn(r)}
                     </span>
@@ -1074,6 +1077,7 @@ function ExceptionsList({ rows }: { rows: FwAppExceptionRule[] }) {
 }
 
 function EmergencySheet({
+  canWrite, state,
   busy,
   onClose,
   onDone,
@@ -1081,19 +1085,22 @@ function EmergencySheet({
   busy: boolean
   onClose: () => void
   onDone: (enabled: boolean) => Promise<void>
+  canWrite: boolean
+  state?: { enabled?: boolean; expires_at?: number }
 }) {
+  const [minutes, setMinutes] = useState(15)
   const [err, setErr] = useState<string | null>(null)
   const [working, setWorking] = useState(false)
 
   const apply = async (enabled: boolean) => {
-    if (working || busy) return
+    if (working || busy || !canWrite) return
     setWorking(true)
     setErr(null)
     try {
       const r = await api('/v1/fw-app/rules/emergency', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled }),
+        body: JSON.stringify({ enabled, expireMinute: enabled ? minutes : 0 }),
       })
       if (!r.ok) {
         const body = (await r.json().catch(() => ({}))) as { error?: string }
@@ -1109,15 +1116,21 @@ function EmergencySheet({
 
   return (
     <SheetShell title="Emergency Access" onClose={onClose}>
+      <div className="mb-4 space-y-2 text-sm">
+        <p className="font-medium">{state?.enabled === true ? 'Enabled' : state?.enabled === false ? 'Disabled' : 'Current state unavailable'}</p>
+        <p className="text-muted-foreground">Bypasses rules for all devices.</p>
+        {state?.expires_at ? <p className="text-xs text-muted-foreground">Ends {fmtTs(state.expires_at)}</p> : null}
+        <label className="flex flex-wrap items-center gap-2">Duration<select aria-label="Emergency Access duration" className="rounded-md border bg-background px-2 py-1.5" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>{[15,30,60].map((n) => <option key={n} value={n}>{n} minutes</option>)}</select></label>
+      </div>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" disabled={working || busy} onClick={() => void apply(true)}>
-          Enable
+        <Button type="button" size="sm" disabled={working || busy || !canWrite || state?.enabled === true} onClick={() => void apply(true)}>
+          Enable for {minutes} min
         </Button>
         <Button
           type="button"
           size="sm"
           variant="outline"
-          disabled={working || busy}
+          disabled={working || busy || !canWrite || state?.enabled === false}
           onClick={() => void apply(false)}
         >
           Disable
@@ -1139,31 +1152,34 @@ function SheetShell({
   onBack?: () => void
   children: ReactNode
 }) {
+  const [returnFocus] = useState(() => typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-      onClick={onClose}
-    >
-      <div
-        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-lg border bg-popover shadow-md"
+    <Dialog.Root open onOpenChange={(open) => { if (!open) onClose() }}>
+      <Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50" />
+      <Dialog.Content
+        onCloseAutoFocus={(event) => { event.preventDefault(); if (returnFocus?.isConnected) returnFocus.focus(); else document.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')?.focus() }}
+        aria-describedby={undefined}
+        className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border bg-popover shadow-md"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b px-6 py-4">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             {onBack ? (
               <Button type="button" size="xs" variant="ghost" onClick={onBack} aria-label="Back">
                 <ChevronLeft className="size-4" />
               </Button>
             ) : null}
-            <span className="truncate text-base font-medium">{title}</span>
+            <Dialog.Title className="min-w-0 [overflow-wrap:anywhere] text-base font-medium">{title}</Dialog.Title>
           </div>
           <Button type="button" size="xs" variant="outline" onClick={onClose}>
             Close
           </Button>
         </div>
-        <div className="min-h-0 overflow-y-auto px-6 py-4">{children}</div>
-      </div>
-    </div>
+        <div className="min-h-0 overflow-y-auto px-4 py-4 sm:px-6 [overflow-wrap:anywhere]">{children}</div>
+      </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
 }
 
@@ -1300,7 +1316,7 @@ function RuleDetailSheet({
             {isTimelimit ? 'Time limit' : rule.action || '—'}
           </span>
         </Field>
-        <Field label="Matching">{matchingLabel(rule)}</Field>
+        <Field label="Matching"><span title={rule.target}>{matchingLabel(rule)}</span></Field>
         <Field label="On">{onLabel}</Field>
         {quotaLabel ? <Field label="Quota">{quotaLabel} / day</Field> : null}
         {dayWindow ? <Field label="Day window">from {dayWindow}</Field> : null}
@@ -1653,6 +1669,7 @@ function AddRuleSheet({
         value={target}
         onChange={(e) => setTarget(e.target.value)}
         disabled={!ready}
+        aria-label={`${match.label} target`}
         placeholder={matchPlaceholder}
       />
     ) : (
@@ -1710,7 +1727,7 @@ function AddRuleSheet({
       <div className="space-y-3">
         <Input
           className="h-8"
-          placeholder="Search"
+          aria-label="Search rule options" placeholder="Search"
           value={onQuery}
           onChange={(e) => setOnQuery(e.target.value)}
           autoFocus
@@ -1796,7 +1813,7 @@ function AddRuleSheet({
       <div className="space-y-3">
         <Input
           className="h-8"
-          placeholder="Search"
+          aria-label="Search rule options" placeholder="Search"
           value={pickerQuery}
           onChange={(e) => setPickerQuery(e.target.value)}
           autoFocus
@@ -1831,7 +1848,7 @@ function AddRuleSheet({
       <div className="space-y-3">
         <Input
           className="h-8"
-          placeholder="Search"
+          aria-label="Search rule options" placeholder="Search"
           value={pickerQuery}
           onChange={(e) => setPickerQuery(e.target.value)}
           autoFocus
@@ -1868,9 +1885,11 @@ function AddRuleSheet({
               type="button"
               size="sm"
               variant={action === a.id ? 'default' : 'outline'}
+              disabled={!caps[a.cap]}
+              title={!caps[a.cap] ? `${a.label} creation is unavailable` : undefined}
               onClick={() => onAction(a.id)}
             >
-              {a.label}
+              {a.label}{!caps[a.cap] ? ' · soon' : ''}
             </Button>
           ))}
         </div>
@@ -1912,7 +1931,7 @@ function AddRuleSheet({
           }}
         >
           <span className="text-muted-foreground">On</span>
-          <span className="inline-flex items-center gap-1">
+          <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
             {onLabel}
             <ChevronRight className="size-4 text-muted-foreground" />
           </span>
@@ -1923,6 +1942,7 @@ function AddRuleSheet({
             value={customMac}
             onChange={(e) => setCustomMac(e.target.value)}
             disabled={!ready}
+            aria-label="Device MAC address"
             placeholder="AA:BB:CC:DD:EE:FF"
           />
         ) : null}
@@ -2031,7 +2051,7 @@ function ScopePicker({
     <div className="space-y-4">
       <Input
         className="h-8 max-w-xs"
-        placeholder="Search"
+        aria-label="Search rule options" placeholder="Search"
         value={query}
         onChange={(e) => onQuery(e.target.value)}
       />

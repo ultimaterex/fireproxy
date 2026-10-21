@@ -439,6 +439,7 @@ export type FwAppHostPolicy = {
 }
 
 export type FwAppRulesView = {
+  emergency?: { enabled?: boolean; expires_at?: number }
   hub: FwAppRulesHub
   rules: FwAppRule[]
   dapRules?: FwAppRule[]
