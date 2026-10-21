@@ -2,6 +2,8 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { createPortal } from 'react-dom'
 import { Dialog } from 'radix-ui'
 
+import { LiveThroughput } from '@/components/LiveThroughput'
+import type { NetIface } from '@/lib/types'
 import { DeviceIcon } from '@/components/DeviceIcon'
 import { Flag } from '@/components/Flag'
 import { Donut } from '@/components/Donut'
@@ -48,7 +50,7 @@ import {
 import { cn } from '@/lib/utils'
 
 export function MetricsTab({
-  latest,
+  latest, liveInitial, liveNetwork = [],
   persist,
   dashboard,
   agentOnline,
@@ -62,6 +64,8 @@ export function MetricsTab({
   onDashboard,
 }: {
   latest: LatestView | null
+  liveInitial?: LatestView | null
+  liveNetwork?: NetIface[]
   persist: PersistInfo
   dashboard: Dashboard | null
   agentOnline: boolean
@@ -221,6 +225,8 @@ export function MetricsTab({
         <StatCard label="Alarms" value={dashboard?.alarm_count ?? 0} onClick={onOpenAlarms} />
         <StatCard label="Rules" value={dashboard?.rules ?? ruleCount} onClick={onOpenRules} />
       </div>
+
+      <LiveThroughput initial={liveInitial ?? latest} networks={liveNetwork} />
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,7fr)_minmax(22rem,5fr)] lg:items-stretch">
         <Card className="min-h-0 gap-3 py-4">

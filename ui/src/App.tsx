@@ -1240,6 +1240,8 @@ function App() {
             <>
           {tab === 'metrics' && (
             <MetricsTab
+              liveInitial={view}
+              liveNetwork={showNetwork}
               latest={showView}
               persist={persist}
               dashboard={showDash}
