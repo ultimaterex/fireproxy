@@ -157,7 +157,7 @@ export function GroupsTab({
   }
 
   const list = (
-    <Card className="min-w-0 gap-0 py-0">
+    <Card data-group-list="" className="min-w-0 gap-0 py-0 lg:h-full lg:min-h-0 lg:overflow-hidden">
       <CardHeader className="sticky top-0 z-10 border-b bg-card px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle className="text-sm">Groups</CardTitle>
@@ -183,7 +183,7 @@ export function GroupsTab({
           </div>
         </div>
       </CardHeader>
-      <CardContent className="px-0">
+      <CardContent className="px-0 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:overscroll-contain">
         {filtered.length === 0 ? (
           <p className="px-4 py-8 text-sm text-muted-foreground">{typeFilter === 'all' ? 'No groups' : <>No matching groups. <button type="button" className="underline underline-offset-4" onClick={() => setTypeFilter('all')}>Show all</button></>}</p>
         ) : (
@@ -225,7 +225,7 @@ export function GroupsTab({
   )
 
   const detail = selected ? (
-    <Card className="min-w-0 gap-0 py-0">
+    <Card key={selectedKey} data-group-detail="" className="min-w-0 gap-0 py-0 lg:h-full lg:min-h-0 lg:overflow-hidden">
       <CardHeader className="border-b px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-start gap-2">
           <Button
@@ -266,7 +266,7 @@ export function GroupsTab({
           </div>
         </div>
       </CardHeader>
-      <CardContent className="px-0">
+      <CardContent className="px-0 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:overscroll-contain">
         {mutationError ? <p role="alert" className="px-6 py-3 text-sm text-destructive">{mutationError}</p> : null}
         {writable ? (
           <div className="flex items-center gap-2 border-b px-6 py-3">
@@ -335,7 +335,7 @@ export function GroupsTab({
   return (
     <>
       {/* Wide: list | detail */}
-      <div className="hidden gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+      <div className="hidden gap-4 lg:grid lg:h-[calc(100dvh-8rem)] lg:min-h-80 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         {list}
         {detail}
       </div>
