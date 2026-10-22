@@ -4,6 +4,7 @@ import { Dialog } from 'radix-ui'
 import { EthernetPort, MonitorSmartphone, Network, Server, Shield, Wifi } from 'lucide-react'
 
 import { CopyText } from '@/components/CopyText'
+import { AccessPane } from './AccessPane'
 import { SourceBadge } from '@/components/SourceBadge'
 
 import { Flag } from '@/components/Flag'
@@ -15,11 +16,12 @@ import { managerKind, wanTypeLabel } from '@/lib/ports'
 import type { BoxInfo, BoxMAC, Device, ModuleInfo, NetIface, Policy, Switch, UnifiConsole } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-type Mode = 'firewalla' | 'unifi'
+type Mode = 'firewalla' | 'unifi' | 'access'
 
-const MODES: { id: Mode; maker: 'firewalla' | 'unifi'; label: string }[] = [
+const MODES: { id: Mode; maker?: 'firewalla' | 'unifi'; label: string }[] = [
   { id: 'firewalla', maker: 'firewalla', label: 'Firewalla' },
   { id: 'unifi', maker: 'unifi', label: 'UniFi' },
+  { id: 'access', label: 'Access' },
 ]
 
 export function InventoryTab({
@@ -47,22 +49,15 @@ export function InventoryTab({
 }) {
   const [mode, setMode] = useNavigationViewState<Mode>('inventory.mode', 'firewalla')
   const unifiOn = !!unifi?.enabled
-  const active: Mode = unifiOn && mode === 'unifi' ? 'unifi' : 'firewalla'
-  const modes = unifiOn ? MODES : MODES.filter((m) => m.id === 'firewalla')
+  const active: Mode = mode === 'access' ? 'access' : unifiOn && mode === 'unifi' ? 'unifi' : 'firewalla'
+  const modes = unifiOn ? MODES : MODES.filter((m) => m.id !== 'unifi')
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-lg font-semibold tracking-tight">Inventory</h1>
         {modes.length > 1 ? (
-          <div className="relative inline-grid grid-cols-2 rounded-md border p-0.5">
-            <span
-              aria-hidden
-              className={cn(
-                'pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-md bg-accent transition-transform duration-250 ease-out',
-                active === 'unifi' && 'translate-x-full',
-              )}
-            />
+          <div className="flex flex-wrap rounded-md border p-0.5">
             {modes.map((m) => (
               <Button
                 key={m.id}
@@ -71,18 +66,19 @@ export function InventoryTab({
                 variant="ghost"
                 className={cn(
                   'relative z-10 hover:bg-transparent dark:hover:bg-transparent',
-                  active === m.id ? 'text-foreground' : 'text-muted-foreground',
+                  active === m.id ? 'bg-accent text-foreground' : 'text-muted-foreground',
                 )}
                 onClick={() => setMode(m.id)}
+                aria-pressed={active === m.id}
               >
-                <img src={makerLogo(m.maker)} alt="" className="size-4 rounded-sm object-contain" />
+                {m.maker ? <img src={makerLogo(m.maker)} alt="" className="size-4 rounded-sm object-contain" /> : null}
                 {m.label}
               </Button>
             ))}
           </div>
         ) : null}
       </div>
-      {active === 'firewalla' ? (
+      {active === 'access' ? <AccessPane /> : active === 'firewalla' ? (
         <FirewallaPane
           box={box}
           source={source}
