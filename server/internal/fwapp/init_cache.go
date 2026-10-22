@@ -58,6 +58,11 @@ func (c *ObservatoryCache) Clear() {
 
 func cloneObservatorySnapshot(in ObservatorySnapshot) ObservatorySnapshot {
 	out := in
+	if in.Access != nil {
+		access := *in.Access
+		access.Clients = append([]AccessClient{}, in.Access.Clients...)
+		out.Access = &access
+	}
 	out.WGPeers = append([]InitWGPeer(nil), in.WGPeers...)
 	out.AWGPeers = append([]InitWGPeer(nil), in.AWGPeers...)
 	out.WGClients = append([]InitWGClient(nil), in.WGClients...)
