@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode }
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { ChevronRight, EthernetPort, RectangleEllipsis, Wifi } from 'lucide-react'
 
+import { SwitchWorkspace } from '@/components/SwitchWorkspace'
 import { Breadcrumb } from '@/components/Breadcrumb'
 import { Flag } from '@/components/Flag'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -11,7 +12,6 @@ import { makerLabel, makerLogo, switchMaker, type Maker } from '@/lib/maker'
 import { reportedRouterPorts, type RouterPort, managerKind, portChips, speedLabel, wanTypeLabel } from '@/lib/ports'
 import type { BoxInfo, Device, IfaceStats, NetIface, Switch, SwitchPort, TopoNode, TopoView } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { GoldPortChips } from '@/tabs/NetworkTab'
 import { VRack } from '@/vrack/VRack'
 
 function DetailCrumb({
@@ -239,7 +239,7 @@ function TopologyContent({
       </div>
 
       <Card className="gap-0 py-0">
-        <CardContent className="px-6 py-6">
+        <CardContent className="overflow-x-auto px-6 py-6">
           {mode === 'vrack' ? (
             <VRack
               box={view.box}
@@ -1664,16 +1664,7 @@ function modeLabel(mode?: string): string {
   }
 }
 
-function SwitchDetail({
-  sw,
-  maker,
-  onBack,
-  hideCrumb,
-  onOpenClients,
-  onSelectDevice,
-  onOpenPort,
-  devices,
-}: {
+function SwitchDetail({ sw, onBack, hideCrumb, onOpenClients, onSelectDevice, onOpenPort, devices }: {
   sw: Switch
   maker?: Maker
   onBack: () => void
@@ -1683,126 +1674,10 @@ function SwitchDetail({
   onOpenPort: (id: string) => void
   devices: Device[]
 }) {
-  const routerPorts = useContext(RouterPortsContext)
-  const clients = sw.clients ?? []
-  const canClients = clientsSupported(sw)
-  const poePct =
-    sw.poe && sw.poe.budget_w > 0 ? Math.min(100, (sw.poe.draw_w / sw.poe.budget_w) * 100) : 0
-
-  const meta: { label: string; value: string }[] = [
-    { label: 'Name', value: sw.name ?? '—' },
-    { label: 'IP', value: sw.ip ?? '—' },
-    { label: 'MAC', value: sw.mac },
-    { label: 'Model', value: switchModelSKU(sw.model) || '—' },
-    {
-      label: 'Firmware',
-      value: [sw.firmware, sw.version].filter(Boolean).join(' · ') || '—',
-    },
-    { label: 'Status', value: sw.healthy ? 'Online' : 'Offline' },
-  ]
-
-  return (
-    <div className="space-y-4">
-      {hideCrumb ? null : (
-      <DetailCrumb
-        root="Topology"
-        leaf={sw.name ?? sw.mac}
-        onRoot={onBack}
-        trailing={
-          canClients ? (
-            <DeviceCount n={clients.length} onClick={() => openSwitchClients(onOpenClients, sw, clients)} />
-          ) : (
-            <span className="text-xs text-muted-foreground/60">Clients unsupported</span>
-          )
-        }
-      />
-      )}
-
-      <Card className="gap-0 py-0">
-        <CardContent className="overflow-x-auto px-6 py-6">
-          <div className="flex items-center gap-4">
-            <Chassis maker={maker}>
-              <ChassisPorts
-                sw={sw}
-                ports={[...(sw.ports ?? [])].sort((a, b) => Number(a.id) - Number(b.id) || a.id.localeCompare(b.id))}
-                onSelect={onOpenPort}
-              />
-            </Chassis>
-            <DeviceHead
-              name={sw.name ?? sw.mac}
-              ip={sw.ip ?? '—'}
-              model={switchModelSKU(sw.model)}
-              devices={canClients ? clients.length : undefined}
-              clientsUnsupported={!canClients}
-              onDevices={canClients ? () => openSwitchClients(onOpenClients, sw, clients) : undefined}
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      {sw.poe ? (
-        <Card className="gap-0 py-0">
-          <CardHeader className={SECTION_HEADER}>
-            <CardTitle className={SECTION_TITLE}>PoE</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 px-6 pb-6 text-sm">
-            <div className="flex justify-between">
-              <span>
-                {sw.poe.draw_w.toFixed(1)} / {sw.poe.budget_w.toFixed(0)} W
-              </span>
-              <span className="text-muted-foreground">{sw.poe.active_ports} active</span>
-            </div>
-            <div className="h-2 overflow-hidden rounded-full bg-muted">
-              <div className="h-full bg-[#027BFF]" style={{ width: `${poePct}%` }} />
-            </div>
-            {sw.poe.peak_port ? (
-              <p className="text-muted-foreground">Peak port {sw.poe.peak_port}</p>
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {sw.acl ? (
-        <Card className="gap-0 py-0">
-          <CardHeader className={SECTION_HEADER}>
-            <CardTitle className={SECTION_TITLE}>ACL</CardTitle>
-          </CardHeader>
-          <CardContent className="grid grid-cols-2 gap-3 px-6 pb-6 text-sm sm:grid-cols-4">
-            {sw.acl.max > 0 && sw.acl.used > sw.acl.max ? <p className="col-span-full text-amber-400">Over reported ACL capacity</p> : null}
-            <Kv label="Used" value={`${sw.acl.used} / ${sw.acl.max}`} />
-            <Kv label="Control" value={String(sw.acl.control)} />
-            <Kv label="Tracking" value={String(sw.acl.tracking)} />
-          </CardContent>
-        </Card>
-      ) : null}
-
-      <Card className="gap-0 py-0">
-        <CardHeader className={SECTION_HEADER}>
-          <CardTitle className={SECTION_TITLE}>Details</CardTitle>
-        </CardHeader>
-        <CardContent className="divide-y px-0">
-          {meta.map((r) => (
-            <MetaRow key={r.label} label={r.label} value={r.value} />
-          ))}
-          <ClientsMetaRow
-            macs={clients}
-            devices={devices}
-            supported={canClients}
-            sw={sw}
-            onOpenClients={onOpenClients}
-            onSelectDevice={onSelectDevice}
-          />
-          {sw.parent_nic ? (
-            <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
-              <div className="text-muted-foreground">Box port</div>
-              <GoldPortChips chips={portChips([sw.parent_nic], undefined, routerPorts)} />
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
-
-    </div>
-  )
+  return <div className="min-w-0 space-y-4">
+    {hideCrumb ? null : <DetailCrumb root="Topology" leaf={sw.name || sw.mac} onRoot={onBack} />}
+    <SwitchWorkspace sw={sw} model={switchModelSKU(sw.model)} devices={devices} onPortDetails={onOpenPort} onOpenClients={onOpenClients} onSelectDevice={onSelectDevice} />
+  </div>
 }
 
 function PortDetail({
@@ -2015,13 +1890,4 @@ function portStats(port: SwitchPort, dir: 'in' | 'out'): { label: string; value:
     { label: 'Dropped', value: fmtCount(drop ?? 0) },
     { label: 'Error', value: fmtCount(err ?? 0) },
   ]
-}
-
-function Kv({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <div className="text-muted-foreground">{label}</div>
-      <div className="font-medium tabular-nums">{value}</div>
-    </div>
-  )
 }

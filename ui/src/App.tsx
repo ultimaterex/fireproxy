@@ -1115,7 +1115,7 @@ function App() {
         <main
           className={cn(
             'mx-auto w-full px-5 py-5',
-            tab === 'topology' ? 'w-max min-w-full' : 'max-w-[1480px]',
+            tab === 'topology' ? 'min-w-full' : 'max-w-[1480px]',
           )}
         >
           <NavigationViewStateContext.Provider key={navigationViewKey} value={navigationViewState}>
