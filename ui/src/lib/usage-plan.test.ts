@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest'
+import { initialUsagePlanDraft, usagePlanChanges, type UsagePlanView } from './usage-plan'
+const view: UsagePlanView = { total_bytes: 1000000000000, reset_day: 15, wans: [{ id: 'wan-a', total_bytes: 500000000000 }, { id: 'wan-b' }], revision: 'a'.repeat(64), writable: true }
+describe('WAN billing plan drafts', () => {
+  it('keeps absent override values unspecified and patches exact changed scope', () => {
+    const draft = initialUsagePlanDraft(view)
+    expect(draft.wans[1]).toEqual({ id: 'wan-b', total: '', day: '' })
+    expect(usagePlanChanges(view, draft).changed).toBe(false)
+    draft.wans[0]!.total = '750000000000'
+    const changes = usagePlanChanges(view, draft)
+    expect(changes.valid).toBe(true)
+    expect(changes.patch).toEqual({ revision: view.revision, wans: [{ id: 'wan-a', total_bytes: 750000000000 }] })
+    expect(changes.rows[0]?.label).toBe('wan-a · limit (bytes)')
+  })
+  it('validates exact positive safe integer bytes and reset days', () => {
+    for (const total of ['', '0', '-1', '1.5', '1e9', '9007199254740992']) expect(usagePlanChanges(view, { ...initialUsagePlanDraft(view), total }).valid).toBe(false)
+    for (const day of ['', '0', '32', '1.5']) expect(usagePlanChanges(view, { ...initialUsagePlanDraft(view), day }).valid).toBe(false)
+    expect(usagePlanChanges(view, { ...initialUsagePlanDraft(view), total: '9007199254740991', day: '31' }).valid).toBe(true)
+  })
+  it('blocks unsupported source shapes and unknown or repeated WAN identities', () => {
+    expect(usagePlanChanges({ ...view, writable: false }, { ...initialUsagePlanDraft(view), day: '1' }).valid).toBe(false)
+    const draft = initialUsagePlanDraft(view)
+    draft.wans.push({ id: 'wan-a', total: '5', day: '1' })
+    expect(usagePlanChanges(view, draft).valid).toBe(false)
+    draft.wans = [{ id: 'new-wan', total: '5', day: '1' }]
+    expect(usagePlanChanges(view, draft).valid).toBe(false)
+  })
+})

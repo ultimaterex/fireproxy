@@ -8,6 +8,7 @@ export type NavFrame =
   | { kind: 'settings-module'; module: 'unifi-sync'; label: string }
   | { kind: 'alarm'; aid: number; label: string }
   | { kind: 'usage'; label: string }
+  | { kind: 'usage-plan'; label: string }
   | { kind: 'network-detail'; section: 'services' | 'ddns' | 'queue' | 'doh-resolvers' | 'queue-editor' | 'safe-search-editor' | 'adblock-editor' | 'ddns-editor'; label: string }
   | { kind: 'upstream-event'; id: string; source: 'system' | 'activity'; begin: number; end: number; label: string }
   | ({ kind: 'flow'; label: string } & FlowSelection)
@@ -59,6 +60,7 @@ export function crumbLabel(f: NavFrame, tabLabel: (t: Tab) => string): string {
       return tabLabel(f.tab)
     case 'alarm':
     case 'usage':
+    case 'usage-plan':
     case 'network-detail':
     case 'upstream-event':
     case 'flow':

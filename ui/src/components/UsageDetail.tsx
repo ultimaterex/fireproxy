@@ -8,7 +8,7 @@ import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { eventDate } from '@/lib/upstream-events'
 import { displayedUsage, usageCoverage, usageCSV, type UsageView, type UsageWAN, type UsageHistoryView } from '@/lib/usage'
 
-export function UsageDetail({ anon, timeZone }: { anon: Anon | null; timeZone?: string }) {
+export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; timeZone?: string; onPlan?: () => void }) {
   const [view, setView] = useState<UsageView | null>(null)
   const [history, setHistory] = useState<UsageHistoryView | null>(null)
   const [historyFailed, setHistoryFailed] = useState(false)
@@ -60,6 +60,7 @@ export function UsageDetail({ anon, timeZone }: { anon: Anon | null; timeZone?: 
   const zone = timeZone || view?.timezone || history?.timezone || 'UTC'
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">WAN data usage</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Refresh</Button></div>
+    {onPlan ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onPlan}>Billing plan</Button> : null}
     {failed ? <p role="status" className="text-sm text-destructive">WAN usage could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
     {historyFailed ? <p role="status" className="text-sm text-muted-foreground">Stored cycles could not be refreshed{history ? '; showing the previous response.' : '.'}</p> : null}
     {historyUnavailable ? <p className="text-xs text-muted-foreground">Stored billing cycles are unavailable on this server.</p> : null}

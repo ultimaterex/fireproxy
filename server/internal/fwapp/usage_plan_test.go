@@ -1,0 +1,135 @@
+package fwapp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+)
+
+func usagePlanTestService(t *testing.T) (*Service, *map[string]any, *int) {
+	t.Helper()
+	svc, _ := pairedMutateService(t)
+	config := map[string]any{"total": json.Number("1000000000000"), "date": json.Number("15"), "wanConfs": map[string]any{"wan-a": map[string]any{"total": json.Number("500000000000"), "date": json.Number("20"), "enable": true, "opaque": map[string]any{"counter": json.Number("9007199254740993")}}, "wan-b": map[string]any{"enable": false}}}
+	writes := new(int)
+	svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		if data["item"] != "dataPlan" {
+			t.Fatal("unexpected item")
+		}
+		if mtype == MTypeGet {
+			raw, _ := json.Marshal(map[string]any{"code": 200, "data": map[string]any{"dataPlan": config, "enable": false}})
+			return raw, nil
+		}
+		if mtype != MTypeSet || target != "0.0.0.0" {
+			t.Fatal("unexpected operation")
+		}
+		value := data["value"].(map[string]any)
+		for key := range value {
+			if key != "total" && key != "date" && key != "wanConfs" {
+				t.Fatal("unsupported top-level passed")
+			}
+		}
+		config = value
+		*writes++
+		return json.RawMessage(`{"code":200}`), nil
+	})
+	return svc, &config, writes
+}
+func TestUsagePlanPreservesNestedFieldsAndExactScopes(t *testing.T) {
+	svc, config, writes := usagePlanTestService(t)
+	view, err := svc.GetUsagePlan(context.Background())
+	if err != nil || !view.Writable || view.FeatureEnabled == nil || *view.FeatureEnabled || len(view.WANs) != 2 {
+		t.Fatal("plan read")
+	}
+	total := int64(750000000000)
+	day := 21
+	patch := UsagePlanPatch{Revision: view.Revision, WANs: []UsagePlanWANPatch{{ID: "wan-a", UsagePlanScope: UsagePlanScope{TotalBytes: &total, ResetDay: &day}}}}
+	result, err := svc.UpdateUsagePlan(context.Background(), patch)
+	if err != nil || !result.Changed || *writes != 1 {
+		t.Fatalf("update %v %+v", err, result)
+	}
+	if (*config)["total"] != json.Number("1000000000000") || (*config)["date"] != json.Number("15") {
+		t.Fatal("global plan changed")
+	}
+	wans := (*config)["wanConfs"].(map[string]any)
+	wan := wans["wan-a"].(map[string]any)
+	if wan["enable"] != true || wans["wan-b"] == nil || wan["opaque"].(map[string]any)["counter"] != json.Number("9007199254740993") {
+		t.Fatal("nested configuration lost")
+	}
+	raw, _ := json.Marshal(result)
+	if strings.Contains(string(raw), "opaque") || strings.Contains(string(raw), "9007199254740993") {
+		t.Fatal("private plan leaked")
+	}
+	history, _ := json.Marshal(UsagePlanHistory(result.View, patch))
+	if strings.Contains(string(history), "wan-a") || strings.Contains(string(history), "enable") || strings.Contains(string(history), "opaque") {
+		t.Fatal("history overexposed")
+	}
+	patch.Revision = result.View.Revision
+	result, err = svc.UpdateUsagePlan(context.Background(), patch)
+	if err != nil || result.Changed || *writes != 1 {
+		t.Fatal("no-op wrote")
+	}
+}
+func TestUsagePlanBlocksLossyAndUnsupportedSourceShapes(t *testing.T) {
+	for _, raw := range []string{`{"dataPlan":{"enable":true,"total":1}}`, `{"dataPlan":{"future":"SECRET","date":2}}`, `{"dataPlan":{"date":0}}`, `{"dataPlan":{"date":32}}`, `{"dataPlan":{"total":9007199254740992}}`, `{"dataPlan":{"total":"10"}}`, `{"dataPlan":{"wanConfs":null}}`, `{"dataPlan":{"wanConfs":{"wan":false}}}`, `{"dataPlan":null}`} {
+		state, err := parseUsagePlan(json.RawMessage(`{"code":200,"data":` + raw + `}`))
+		if err != nil || state.view.Writable || state.view.BlockedReason == "" {
+			t.Fatal("unsafe shape became writable")
+		}
+		encoded, _ := json.Marshal(state.view)
+		if strings.Contains(string(encoded), "SECRET") {
+			t.Fatal("blocked shape leaked")
+		}
+	}
+	svc, config, writes := usagePlanTestService(t)
+	(*config)["future"] = "SECRET"
+	view, _ := svc.GetUsagePlan(context.Background())
+	day := 1
+	if _, err := svc.UpdateUsagePlan(context.Background(), UsagePlanPatch{Revision: view.Revision, UsagePlanScope: UsagePlanScope{ResetDay: &day}}); !errors.Is(err, ErrUsagePlanBlocked) || *writes != 0 {
+		t.Fatal("lossy setter accepted")
+	}
+	state, err := parseUsagePlan(json.RawMessage(`{"code":200,"data":{"dataPlan":{"date":null,"total":0,"wanConfs":{"wan-a":{"enable":true}}}}}`))
+	if err != nil || !state.view.Writable || state.view.ResetDay != nil || state.view.TotalBytes == nil || *state.view.TotalBytes != 0 || state.view.WANs[0].TotalBytes != nil {
+		t.Fatal("missing values inferred")
+	}
+}
+func TestUsagePlanValidationAndConflictNeverWrite(t *testing.T) {
+	svc, config, writes := usagePlanTestService(t)
+	view, _ := svc.GetUsagePlan(context.Background())
+	zero := int64(0)
+	huge := maxPlanBytes + 1
+	badDay := 32
+	day := 1
+	for _, patch := range []UsagePlanPatch{{Revision: view.Revision, UsagePlanScope: UsagePlanScope{TotalBytes: &zero}}, {Revision: view.Revision, UsagePlanScope: UsagePlanScope{TotalBytes: &huge}}, {Revision: view.Revision, UsagePlanScope: UsagePlanScope{ResetDay: &badDay}}, {Revision: view.Revision, WANs: []UsagePlanWANPatch{{ID: "new-wan", UsagePlanScope: UsagePlanScope{ResetDay: &day}}}}, {Revision: view.Revision, WANs: []UsagePlanWANPatch{{ID: "wan-a"}, {ID: "wan-a"}}}} {
+		if _, err := svc.UpdateUsagePlan(context.Background(), patch); !errors.Is(err, ErrUsagePlanInvalid) || *writes != 0 {
+			t.Fatalf("invalid patch wrote: %v", err)
+		}
+	}
+	(*config)["date"] = json.Number("16")
+	if _, err := svc.UpdateUsagePlan(context.Background(), UsagePlanPatch{Revision: view.Revision, UsagePlanScope: UsagePlanScope{ResetDay: &day}}); !errors.Is(err, ErrUsagePlanConflict) || *writes != 0 {
+		t.Fatal("stale plan wrote")
+	}
+}
+func TestUsagePlanReadbackRequiredAndNoRetry(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		svc, config, writes := usagePlanTestService(t)
+		view, _ := svc.GetUsagePlan(context.Background())
+		day := 1
+		svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, _ map[string]any, _ string) (json.RawMessage, error) {
+			if mtype == MTypeGet {
+				raw, _ := json.Marshal(map[string]any{"code": 200, "data": map[string]any{"dataPlan": *config}})
+				return raw, nil
+			}
+			*writes++
+			if fail {
+				return nil, errors.New("SECRET")
+			}
+			return json.RawMessage(`{"code":200}`), nil
+		})
+		result, err := svc.UpdateUsagePlan(context.Background(), UsagePlanPatch{Revision: view.Revision, UsagePlanScope: UsagePlanScope{ResetDay: &day}})
+		if !errors.Is(err, ErrUsagePlanUncertain) || result.Changed || *writes != 1 || strings.Contains(err.Error(), "SECRET") {
+			t.Fatal("uncertain outcome accepted/retried")
+		}
+	}
+}

@@ -101,6 +101,7 @@ import { alarmTypeLabel } from '@/lib/alarm-presentation'
 import { AlarmsTab } from '@/tabs/AlarmsTab'
 import { MetricsTab } from '@/tabs/MetricsTab'
 import { UsageDetail } from '@/components/UsageDetail'
+import { UsagePlanEditor } from '@/tabs/UsagePlanEditor'
 import { NetworkTab } from '@/tabs/NetworkTab'
 import { NetworkServicesDetail } from '@/tabs/NetworkServicesDetail'
 import { DDNSDetail } from '@/tabs/DDNSDetail'
@@ -1257,7 +1258,8 @@ function App() {
             />
           ) : (
             <>
-          {tab === 'metrics' && findLast(stack, 'usage') && <UsageDetail anon={anon} timeZone={showBox?.timezone} />}
+          {tab === 'metrics' && findLast(stack, 'usage-plan') && <UsagePlanEditor anon={anon} />}
+          {tab === 'metrics' && findLast(stack, 'usage') && !findLast(stack, 'usage-plan') && <UsageDetail anon={anon} timeZone={showBox?.timezone} onPlan={() => setStack(frames => pushFrame(frames, { kind: 'usage-plan', label: 'Billing plan' }))} />}
           {tab === 'metrics' && !findLast(stack, 'usage') && (
             <MetricsTab
               liveInitial={view}
