@@ -61,6 +61,33 @@ func TestProtectionUnknownIsNotOffOrZero(t *testing.T) {
 	}
 }
 
+func TestProtectionSafeSearchObjectSystemPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		policy string
+		known  bool
+		on     bool
+	}{
+		{"object on", `{"state":true}`, true, true},
+		{"object off", `{"state":false}`, true, false},
+		{"object null", `{"state":null}`, false, false},
+		{"object absent state", `{}`, false, false},
+		{"object invalid state", `{"state":"true"}`, false, false},
+		{"scalar compatibility", `true`, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			view := parseProtectionInit([]byte(`{"policy":{"safeSearch":` + tc.policy + `},"runtimeFeatures":{"safe_search":false}}`))
+			control := view.Controls[1]
+			if control.ID != "safe_search" || control.RuntimeEnabled == nil || *control.RuntimeEnabled {
+				t.Fatal("runtime state changed by policy parsing")
+			}
+			if (control.SystemPolicy != nil) != tc.known || tc.known && *control.SystemPolicy != tc.on {
+				t.Fatalf("system policy = %v, want known=%v on=%v", control.SystemPolicy, tc.known, tc.on)
+			}
+		})
+	}
+}
+
 func TestProtectionCacheCloneIsolationAndUnpaired(t *testing.T) {
 	svc, _ := pairedMutateService(t)
 	original := parseProtectionInit([]byte(protectionFixture))

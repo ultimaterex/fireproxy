@@ -131,7 +131,15 @@ func parseProtectionInit(data []byte) *ProtectionView {
 				}
 			}
 		}
-		out.Controls = append(out.Controls, ControlPosture{ID: meta.id, Label: meta.label, RuntimeEnabled: enabled, SystemPolicy: protectionBool(policy[meta.policy])})
+		systemPolicy := policy[meta.policy]
+		if meta.id == "safe_search" {
+			// SafeSearchPlugin stores its policy as {state: ...}; the runtime
+			// feature flag is independent of this explicit system setting.
+			if config := protectionObject(systemPolicy); config != nil {
+				systemPolicy = config["state"]
+			}
+		}
+		out.Controls = append(out.Controls, ControlPosture{ID: meta.id, Label: meta.label, RuntimeEnabled: enabled, SystemPolicy: protectionBool(systemPolicy)})
 	}
 	if raw, ok := policy["qos"]; ok && string(raw) != "null" {
 		q := protectionObject(raw)
