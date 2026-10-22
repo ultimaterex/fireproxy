@@ -1,5 +1,6 @@
 import type { Tab } from '@/lib/types'
 import type { FlowSelection } from '@/lib/flows'
+import type { ProtectionScopeSelection, ProtectionService } from '@/lib/protection-scopes'
 
 export type WirelessMode = 'radios' | 'networks' | 'clients'
 
@@ -11,6 +12,8 @@ export type NavFrame =
   | { kind: 'usage-plan'; label: string }
   | { kind: 'queue-rule'; id: string; label: string }
   | { kind: 'dns-record'; id: string; label: string }
+  | { kind: 'protection-scopes'; service: ProtectionService; label: string }
+  | ({ kind: 'protection-scope'; label: string } & ProtectionScopeSelection)
   | { kind: 'network-detail'; section: 'services' | 'ddns' | 'queue' | 'doh-resolvers' | 'queue-editor' | 'safe-search-editor' | 'adblock-editor' | 'ddns-editor' | 'dns-records'; label: string }
   | { kind: 'upstream-event'; id: string; source: 'system' | 'activity'; begin: number; end: number; label: string }
   | ({ kind: 'flow'; label: string } & FlowSelection)
@@ -65,6 +68,8 @@ export function crumbLabel(f: NavFrame, tabLabel: (t: Tab) => string): string {
     case 'usage-plan':
     case 'queue-rule':
     case 'dns-record':
+    case 'protection-scopes':
+    case 'protection-scope':
     case 'network-detail':
     case 'upstream-event':
     case 'flow':

@@ -81,7 +81,7 @@ func TestControlHistoryListAndPagination(t *testing.T) {
 		t.Fatalf("before/after: %+v %+v", ev.Before, ev.After)
 	}
 	fwActions := page1.Actions["firewalla"]
-	if len(fwActions) != 20 || fwActions[0] != "host.rename" ||
+	if len(fwActions) != 21 || fwActions[0] != "host.rename" ||
 		fwActions[3] != "feature.toggle" || fwActions[5] != "rule.create" {
 		t.Fatalf("actions firewalla: %+v", page1.Actions)
 	}

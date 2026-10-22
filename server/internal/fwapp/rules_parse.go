@@ -597,7 +597,7 @@ func parseHostPolicies(hosts []rawHost, labels map[string]string) []HostPolicy {
 		if mac == "" {
 			continue
 		}
-		hp := HostPolicy{MAC: mac, Monitor: true}
+		hp := HostPolicy{MAC: mac, Monitor: true, AdblockState: "unknown"}
 		if label := labels[mac]; label != "" {
 			hp.Label = label
 		} else {
@@ -625,6 +625,11 @@ type rawHostPolicy struct {
 func applyRawHostPolicy(hp *HostPolicy, raw json.RawMessage) {
 	if hp == nil || len(raw) == 0 || string(raw) == "null" {
 		return
+	}
+	var fields map[string]any
+	if json.Unmarshal(raw, &fields) == nil && fields != nil {
+		value, present := fields["adblock"]
+		hp.AdblockState, _ = scopePolicyState("adblock", "device", value, present)
 	}
 	var p rawHostPolicy
 	if err := json.Unmarshal(raw, &p); err != nil {

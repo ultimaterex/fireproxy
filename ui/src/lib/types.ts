@@ -448,6 +448,7 @@ export type FwAppHostPolicy = {
   isolated: boolean
   emergency?: boolean
   adblock?: boolean
+  adblock_state?: string
   family?: boolean
   note?: string
   tags?: string[]

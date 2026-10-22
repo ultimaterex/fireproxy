@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 
 import { DeviceTrafficCard, DeviceProtectionSummary } from '@/components/DeviceActivity'
 import { ReportedDevicePorts } from '@/components/ReportedDevicePorts'
+import { protectionOverrideLabel, type ProtectionService } from '@/lib/protection-scopes'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { DeviceIcon } from '@/components/DeviceIcon'
 import { Flag } from '@/components/Flag'
@@ -184,6 +185,7 @@ export function DeviceDetail({
   onDNSUpdated,
   onGroupUpdated,
   onOpenFlows,
+  onOpenProtectionScope,
 }: {
   device: DeviceDetailModel
   nowMs: number
@@ -200,6 +202,7 @@ export function DeviceDetail({
   onDNSUpdated?: (mac: string, hostname: string) => void
   onGroupUpdated?: (mac: string, tagIds: string[]) => void
   onOpenFlows?: () => void
+  onOpenProtectionScope?: (service: ProtectionService) => void
 }) {
   const [sectionValue, setSection] = useNavigationViewState('device.section', 'activity')
   const section = ['protection', 'details'].includes(sectionValue) ? sectionValue : 'activity'
@@ -661,14 +664,14 @@ export function DeviceDetail({
                 </div>
               </div>
               <div className={ROW}>
-                <div className="text-muted-foreground">Adblock device override<div className="text-xs">{hostPol.adblock ? 'Enabled on this device' : 'Inherited or excluded; effective protection may differ'}</div></div>
+                <div className="text-muted-foreground">Ad Block device override<div className="text-xs">{protectionOverrideLabel(hostPol.adblock_state || (hostPol.adblock ? 'on' : 'unknown'))}</div></div>
                 <div className="flex justify-end">
-                  <Toggle
+                  {onOpenProtectionScope ? <Button size="sm" variant="secondary" disabled={polBusy} onClick={() => onOpenProtectionScope('adblock')}>Edit scope</Button> : <Toggle
                     aria-label={hostPol.adblock ? 'Adblock: use inherited policy' : 'Adblock: enable device override'}
                     checked={!!hostPol.adblock}
                     disabled={polBusy}
                     onCheckedChange={(v) => void setPolicy({ adblock: v })}
-                  />
+                  />}
                 </div>
               </div>
               <div className={ROW}>
@@ -838,6 +841,7 @@ export function DeviceDetail({
           </div>
         </> : null}
         {section === 'protection' ? <>
+          {onOpenProtectionScope ? <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" disabled={!writesAllowed} onClick={() => onOpenProtectionScope('adblock')}>Ad Block scope</Button><Button size="sm" variant="secondary" disabled={!writesAllowed} onClick={() => onOpenProtectionScope('safe_search')}>Safe Search scope</Button></div> : null}
           <ReportedDevicePorts value={device.ports} />
           {!device.dap && !device.ports && !(controlReady && hostPol) ? <p className="py-2 text-sm text-muted-foreground">No protection details reported.</p> : null}
         </> : null}
@@ -877,6 +881,7 @@ function applyPolicyPatchOptimistic(cur: FwAppHostPolicy, patch: HostPolicyPatch
     emergency,
     isolated: patch.isolation ?? cur.isolated,
     adblock: patch.adblock ?? cur.adblock,
+    adblock_state: patch.adblock == null ? cur.adblock_state : patch.adblock ? 'on' : 'inherit',
     family: patch.family ?? cur.family,
     note: patch.note ?? cur.note,
     tags: patch.tags ?? cur.tags,

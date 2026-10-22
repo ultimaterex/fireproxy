@@ -113,6 +113,7 @@ import { QueueRuleEditor } from '@/tabs/QueueRuleEditor'
 import { SafeSearchConfigEditor } from '@/tabs/SafeSearchConfigEditor'
 import { AdBlockConfigEditor } from '@/tabs/AdBlockConfigEditor'
 import { ProtectionWorkspace } from '@/tabs/ProtectionWorkspace'
+import { ProtectionScopesEditor } from '@/tabs/ProtectionScopesEditor'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { RulesTab } from '@/tabs/RulesTab'
 import { SettingsTab } from '@/tabs/SettingsTab'
@@ -1145,6 +1146,11 @@ function App() {
             <ContentSkeleton label="Loading…" variant={['metrics', 'inventory', 'topology'].includes(tab) ? 'cards' : 'rows'} />
           ) : findLast(stack, 'settings-module') ? (
             <SettingsTab openModule="unifi-sync" onOpenModule={(id) => { if (id == null) setStack((frames) => frames.slice(0, -1)) }} />
+          ) : stack[stack.length - 1]!.kind === 'protection-scopes' || stack[stack.length - 1]!.kind === 'protection-scope' ? (
+            <ProtectionScopesEditor anon={anon} service={stack[stack.length - 1]!.kind === 'protection-scopes' ? findLast(stack, 'protection-scopes')!.service : findLast(stack, 'protection-scope')!.service}
+              selected={stack[stack.length - 1]!.kind === 'protection-scope' ? findLast(stack, 'protection-scope') : undefined}
+              onSelect={selection => setStack(frames => pushFrame(frames, { kind: 'protection-scope', ...selection, label: 'Scope override' }))}
+              onBack={() => setStack(frames => frames.slice(0, -1))} />
           ) : findLast(stack, 'device-flows') && ['device-flows', 'flow'].includes(stack[stack.length - 1]!.kind) ? (
             <FlowsTab anon={anon} timeZone={showBox?.timezone} devices={devices}
               initialDevice={findLast(stack, 'device-flows')!.mac}
@@ -1156,6 +1162,7 @@ function App() {
               writesAllowed={!anonOn}
               device={selectedDevice}
               onOpenFlows={() => setStack(frames => pushFrame(frames, { kind: 'device-flows', mac: selectedDeviceMac!, label: 'Device flows' }))}
+              onOpenProtectionScope={service => setStack(frames => pushFrame(frames, { kind: 'protection-scope', service, scopeKind: 'device', id: selectedDeviceMac!.toUpperCase(), label: service === 'adblock' ? 'Ad Block override' : 'Safe Search override' }))}
               nowMs={showNowMs}
               lan={
                 selectedDevice.intf_uuid
@@ -1455,7 +1462,7 @@ function App() {
           )}
 
           {tab === 'history' && <HistoryTab />}
-          {tab === 'protection' && (findLast(stack, 'network-detail')?.section === 'safe-search-editor' ? <SafeSearchConfigEditor anon={anon} /> : findLast(stack, 'network-detail')?.section === 'adblock-editor' ? <AdBlockConfigEditor anon={anon} /> : <ProtectionWorkspace anon={anon} timeZone={showBox?.timezone} onRules={() => selectTab('rules')} onEditSafeSearch={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'safe-search-editor', label: 'Safe Search preferences' }))} onEditAdBlock={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'adblock-editor', label: 'Ad Block filter mode' }))} />)}
+          {tab === 'protection' && (findLast(stack, 'network-detail')?.section === 'safe-search-editor' ? <SafeSearchConfigEditor anon={anon} /> : findLast(stack, 'network-detail')?.section === 'adblock-editor' ? <AdBlockConfigEditor anon={anon} /> : <ProtectionWorkspace anon={anon} timeZone={showBox?.timezone} onRules={() => selectTab('rules')} onEditSafeSearch={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'safe-search-editor', label: 'Safe Search preferences' }))} onEditAdBlock={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'adblock-editor', label: 'Ad Block filter mode' }))} onScopes={service => setStack(frames => pushFrame(frames, { kind: 'protection-scopes', service, label: service === 'adblock' ? 'Ad Block scopes' : 'Safe Search scopes' }))} />)}
           {tab === 'flows' && <FlowsTab anon={anon} timeZone={showBox?.timezone} devices={devices} selected={findLast(stack, 'flow')}
             onOpen={selection => setStack(frames => pushFrame(frames, { kind: 'flow', ...selection, label: 'Flow observation' }))}
             onDevice={openDevice} />}
