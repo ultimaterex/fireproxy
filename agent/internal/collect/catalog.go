@@ -107,6 +107,7 @@ func (c *Collector) collectDevices(now time.Time) ([]inventory.Device, error) {
 			DeviceTagIDs: parseTagField(src, "deviceTags"),
 			UserTagIDs:   parseTagField(src, "userTags"),
 			DAP:          dap,
+			Ports:        inventory.ParseDevicePorts([]byte(h["openports"])),
 		}
 		out = append(out, d)
 	}

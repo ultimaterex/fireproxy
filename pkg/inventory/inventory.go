@@ -61,6 +61,7 @@ type Device struct {
 	TopDests     []RankedFlow   `json:"top_dests,omitempty"`      // sumflow sample destinations
 	Traffic24h   *DeviceTraffic `json:"traffic_24h,omitempty"`    // observed device-scoped hourly buckets; nil values are gaps
 	DAP          *DAP           `json:"dap,omitempty"`            // policy:mac dap JSON
+	Ports        *DevicePorts   `json:"ports,omitempty"`          // saved host.openports metadata; no active scan
 	Hostname     string         `json:"hostname,omitempty"`       // UniFi sta overlay
 	OS           string         `json:"os,omitempty"`
 	TxKbps       int            `json:"tx_kbps,omitempty"`

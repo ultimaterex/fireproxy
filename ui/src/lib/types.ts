@@ -132,6 +132,7 @@ export type Device = {
   traffic_24h?: DeviceTraffic
   top_dests?: RankedFlow[]
   dap?: DAP
+  ports?: DevicePorts
   hostname?: string
   os?: string
   tx_kbps?: number
@@ -150,6 +151,8 @@ export type DAP = {
   trusted: number
   blocked: number
 }
+
+export type DevicePorts = { observed_at?: number; protocols: { protocol: 'tcp' | 'udp'; ports: number[]; omitted?: number; invalid?: number }[]; invalid_protocols?: number }
 
 export type DeviceTrafficPoint = { ts: number; upload?: number; download?: number }
 export type DeviceTraffic = { begin: number; end: number; upload?: number; download?: number; points: DeviceTrafficPoint[] }

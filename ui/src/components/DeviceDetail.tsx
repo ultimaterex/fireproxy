@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import { DeviceTrafficCard, DeviceProtectionSummary } from '@/components/DeviceActivity'
+import { ReportedDevicePorts } from '@/components/ReportedDevicePorts'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { DeviceIcon } from '@/components/DeviceIcon'
 import { Flag } from '@/components/Flag'
@@ -91,6 +92,7 @@ export type DeviceDetailModel = {
   intf_uuid?: string
   tag_ids?: string[]
   dap?: Device['dap']
+  ports?: Device['ports']
 }
 
 export function deviceFromCatalog(
@@ -139,6 +141,7 @@ export function deviceFromCatalog(
     intf_uuid: cat.intf_uuid,
     tag_ids: cat.tag_ids,
     dap: cat.dap,
+    ports: cat.ports,
   }
 }
 
@@ -835,7 +838,8 @@ export function DeviceDetail({
           </div>
         </> : null}
         {section === 'protection' ? <>
-          {!device.dap && !(controlReady && hostPol) ? <p className="py-2 text-sm text-muted-foreground">No protection details reported.</p> : null}
+          <ReportedDevicePorts value={device.ports} />
+          {!device.dap && !device.ports && !(controlReady && hostPol) ? <p className="py-2 text-sm text-muted-foreground">No protection details reported.</p> : null}
         </> : null}
       </div>
     </div>

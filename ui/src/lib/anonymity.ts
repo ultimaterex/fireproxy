@@ -948,6 +948,7 @@ export function anonymizeDevices(anon: Anon, devs: Device[], cidrs: CidrMap[] = 
     ap_mac: d.ap_mac ? anon.fakeMAC(d.ap_mac) : d.ap_mac,
     ap_name: d.ap_name ? anon.entityName(d.ap_mac, 'ap', d.ap_name) : d.ap_name,
     last_active_ts: d.last_active_ts ? anon.shiftTS(d.last_active_ts) : d.last_active_ts,
+    ports: d.ports ? { ...d.ports, observed_at: d.ports.observed_at == null ? undefined : anon.shiftTS(d.ports.observed_at) } : undefined,
     traffic_24h: d.traffic_24h ? {
       ...d.traffic_24h,
       begin: anon.shiftTS(d.traffic_24h.begin),
