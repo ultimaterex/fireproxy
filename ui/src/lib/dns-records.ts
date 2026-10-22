@@ -16,5 +16,5 @@ export function dnsRecordChanges(record: DNSRecord, draft: DNSRecordDraft) {
  for (const key of ['domain','answer','notes'] as const) { if (draft[key] !== original[key]) { patch[key] = draft[key];rows.push({label:{domain:'Domain / pattern',answer:'Literal IP answer',notes:'Notes'}[key],before:original[key] || 'None',after:draft[key] || 'None'}) } }
  const domain = draft.domain.trim().toLowerCase().replace(/^\*\./, '')
  const domainValid = domain.length > 0 && domain.length <= 253 && !isDNSLiteralIP(domain) && domain.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
- return {patch,rows,changed:rows.length>0,valid:domainValid && isDNSLiteralIP(draft.answer) && new TextEncoder().encode(draft.notes).length <= 200 && !/[\x00\r]/.test(draft.notes)}
+ return {patch,rows,changed:rows.length>0,valid:domainValid && isDNSLiteralIP(draft.answer) && new TextEncoder().encode(draft.notes).length <= 200 && !draft.notes.includes('\0') && !draft.notes.includes('\r')}
 }
