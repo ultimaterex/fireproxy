@@ -191,6 +191,10 @@ func cloneObservatoryDevice(d inventory.Device) inventory.Device {
 	}
 	if d.DAP != nil {
 		dap := *d.DAP
+		if d.DAP.UpdatedAt != nil {
+			value := *d.DAP.UpdatedAt
+			dap.UpdatedAt = &value
+		}
 		if dap.CountCoverage != nil {
 			dap.CountCoverage = map[string]bool{}
 			for key, value := range d.DAP.CountCoverage {

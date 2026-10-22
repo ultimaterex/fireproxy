@@ -144,6 +144,7 @@ export type Device = {
 }
 
 export type DAP = {
+  updated_at?: number
   count_coverage?: Partial<Record<'learned' | 'trusted' | 'blocked', boolean>>
   status: string
   reason?: string

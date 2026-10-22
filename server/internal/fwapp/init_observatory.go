@@ -245,6 +245,7 @@ type rawObsHost struct {
 	FlowSummary *rawFlowSummary `json:"flowsummary"`
 	Detect      json.RawMessage `json:"detect"`
 	OpenPorts   json.RawMessage `json:"openports"`
+	Policy      json.RawMessage `json:"policy"`
 }
 
 type rawFlowSummary struct {
@@ -589,6 +590,9 @@ func parseInitDevices(hosts []rawObsHost) []inventory.Device {
 		dev.DeviceTagIDs = flexIDList(h.DeviceTags)
 		dev.UserTagIDs = flexIDList(h.UserTags)
 		dev.Ports = inventory.ParseDevicePorts(h.OpenPorts)
+		if policy := protectionObject(h.Policy); policy != nil {
+			dev.DAP = inventory.ParseDAP(policy["dap"])
+		}
 		if h.FlowSummary != nil {
 			// inbytes = download into the host; outbytes = upload from the host.
 			dev.Download = int64(h.FlowSummary.InBytes)

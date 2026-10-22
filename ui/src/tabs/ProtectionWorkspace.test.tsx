@@ -5,6 +5,14 @@ import { ProtectionContent, type ProtectionView } from './ProtectionWorkspace'
 
 const view: ProtectionView = { controls: [{ id: 'adblock', label: 'Ad block', runtime_enabled: true, system_policy: false }], queue: { enabled: false, mode: 'adaptive', upload_mbps: 0, wans: [{ id: 'private-wan-id', upload_mbps: 200 }] }, scan: { latest: { state: 'complete', findings: 0, truncated: true } }, country_rules: [{ country: 'GB', rule_id: 'private-rule-id' }] }
 describe('read-only queue and protection posture', () => {
+  it('keeps global DAP runtime separate from engine mode and device counts', () => {
+    const html = renderToStaticMarkup(<ProtectionContent view={{ ...view, dap_runtime_enabled: false }} section="protect" />)
+    expect(html).toContain('Global DAP feature')
+    expect(html).toContain('>Off<')
+    expect(html).toContain('Engine mode')
+    expect(html).toContain('does not establish enforcement')
+    expect(html).not.toContain('Strict mode')
+  })
   it('distinguishes configured zero from unknown settings and measured throughput', () => {
     const html = renderToStaticMarkup(<ProtectionContent view={view} section="queue" />)
     expect(html).toContain('0 Mbps')

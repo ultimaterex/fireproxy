@@ -4,6 +4,8 @@ import { Card, CardContent } from '@/components/ui/card'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { PassiveExternalScan, type ExternalScanView } from '@/components/PassiveExternalScan'
 import { QueueRulesPanel } from '@/components/QueueRulesPanel'
+import { DAPCatalogSummary } from '@/components/DAPCatalogSummary'
+import type { Device } from '@/lib/types'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
@@ -12,6 +14,7 @@ import type { ProtectionService } from '@/lib/protection-scopes'
 
 export type ProtectionSection = 'queue' | 'controls' | 'adblock' | 'protect' | 'scan'
 export type ProtectionView = {
+  dap_runtime_enabled?: boolean
   external_scan?: ExternalScanView
   queue?: { enabled?: boolean; mode?: string; discipline?: string; default_rules?: boolean; dscp_override?: boolean; upload_mbps?: number; download_mbps?: number; reported_rules?: number; wans?: QueueWAN[]; wans_omitted?: number }
   controls: { id: string; label: string; runtime_enabled?: boolean; system_policy?: boolean }[]
@@ -30,7 +33,7 @@ const count = (value?: number) => value == null ? '—' : value.toLocaleString()
 const rate = (value?: number) => value == null ? '—' : `${value.toLocaleString()} Mbps`
 const mode = (value?: string) => value ? ({ adaptive: 'Adaptive', static: 'Static', fq_codel: 'FQ-CoDel', cake: 'CAKE', native: 'Native', cloud: 'Cloud', on: 'On', off: 'Off', strict: 'Strict', default: 'Default', moderate: 'Moderate', queued: 'Queued', scanning: 'Scanning', complete: 'Complete', stopped: 'Stopped' }[value] ?? 'Unknown') : 'Unknown'
 
-export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZone, onRules, onEditQueue, onEditSafeSearch, onEditAdBlock, onEditQueueRule, onScopes }: { section?: ProtectionSection; anon?: Anon | null; timeZone?: string; onRules?: () => void; onEditQueue?: () => void; onEditSafeSearch?: () => void; onEditAdBlock?: () => void; onEditQueueRule?: (id: string) => void; onScopes?: (service: ProtectionService) => void }) {
+export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZone, onRules, onEditQueue, onEditSafeSearch, onEditAdBlock, onEditQueueRule, onScopes, devices = [], deviceCatalogAvailable = false, deviceCatalogStale = false, onDevice }: { section?: ProtectionSection; anon?: Anon | null; timeZone?: string; onRules?: () => void; onEditQueue?: () => void; onEditSafeSearch?: () => void; onEditAdBlock?: () => void; onEditQueueRule?: (id: string) => void; onScopes?: (service: ProtectionService) => void; devices?: Device[]; deviceCatalogAvailable?: boolean; deviceCatalogStale?: boolean; onDevice?: (mac: string, label: string) => void }) {
   const [storedSection, setSection] = useNavigationViewState<ProtectionSection>('protection.section', 'controls')
   const section = fixedSection ?? (SECTIONS.some(item => item.id === storedSection) ? storedSection : 'controls')
   const [view, setView] = useState<ProtectionEnvelope | null>(null)
@@ -64,6 +67,7 @@ export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZo
     {failed ? <p role="status" className="text-sm text-destructive">Settings could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
     {view?.refreshed_at ? <p className="text-xs text-muted-foreground">Control snapshot · {eventDate(shownTime && anon ? anon.shiftTS(shownTime) : shownTime, timeZone)}</p> : null}
     {busy && !view ? <ContentSkeleton label="Loading reported settings" /> : unsupported ? <p className="text-sm text-muted-foreground">These read-only settings are unavailable on this server.</p> : view?.snapshot ? <ProtectionContent view={view.snapshot} section={section} anon={anon} timeZone={timeZone} onRules={onRules} /> : <p className="text-sm text-muted-foreground">{view && !view.status.paired ? 'Pairing is unavailable for this connector.' : 'Reported settings are unavailable from the current source.'}</p>}
+    {section === 'protect' ? <DAPCatalogSummary devices={devices} available={deviceCatalogAvailable} stale={deviceCatalogStale} anon={anon} timeZone={timeZone} onDevice={onDevice} /> : null}
     {section === 'queue' ? <QueueRulesPanel anon={anon} onEdit={onEditQueueRule} /> : null}
   </div>
 }
@@ -86,7 +90,7 @@ export function ProtectionContent({ view, section, anon = null, timeZone, onRule
   ]} /><p className="text-xs text-muted-foreground">Global service and system policy are separate. Effective device, group and network scope is unavailable here; a global On state does not establish protection for a device.</p>{onRules ? <Button size="sm" variant="ghost" onClick={onRules}>Open Rules</Button> : null}</div>
   if (section === 'protect') return <div className="space-y-3"><Facts title="Router engine" rows={[
     ['Reported Active Protect rules', count(view.active_protect_rules)], ['Effective enforcement', 'Unavailable'], ['Engine mode', 'Unavailable'],
-  ]} /><p className="text-xs text-muted-foreground">Reported rule count includes configured rules and does not establish active enforcement. Device Active Protect remains a separate device-level view. Global DAP mode, MSP engine, optimizer and Firewalla AI state are unavailable from this source.</p></div>
+  ]} /><Facts title="Device Active Protect runtime" rows={[["Global DAP feature", status(view.dap_runtime_enabled)]]} /><p className="text-xs text-muted-foreground">Reported rule count includes configured rules and does not establish active enforcement. The global DAP runtime feature is separate from device state and does not establish enforcement. Global DAP mode, MSP engine, optimizer and Firewalla AI state are unavailable from this source.</p></div>
   if (section === 'scan') return <div className="space-y-3"><Facts title="Latest reported weak-password scan" rows={[
     ['Last completed scan', at(view.scan?.last_completed)], ['Task state', mode(view.scan?.latest?.state)], ['Started', at(view.scan?.latest?.started)], ['Ended', at(view.scan?.latest?.ended)], ['Reported device results', count(view.scan?.latest?.reported_hosts)], ['Pending device results', count(view.scan?.latest?.pending_hosts)], ['Reported finding records', count(view.scan?.latest?.findings)], ['Source truncated', status(view.scan?.latest?.truncated)],
   ]} /><p className="text-xs text-muted-foreground">Passive init metadata only; latest task and findings can be limited. Complete or zero finding records does not establish a clean vulnerability scan. Finding credentials are excluded. Device-port results are unavailable here.</p><PassiveExternalScan view={view.external_scan} anon={anon} timeZone={timeZone} /></div>

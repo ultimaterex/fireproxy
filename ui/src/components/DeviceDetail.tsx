@@ -842,7 +842,7 @@ export function DeviceDetail({
         </> : null}
         {section === 'protection' ? <>
           {onOpenProtectionScope ? <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" disabled={!writesAllowed} onClick={() => onOpenProtectionScope('adblock')}>Ad Block scope</Button><Button size="sm" variant="secondary" disabled={!writesAllowed} onClick={() => onOpenProtectionScope('safe_search')}>Safe Search scope</Button></div> : null}
-          <ReportedDevicePorts value={device.ports} />
+          {device.ports ? <ReportedDevicePorts value={device.ports} /> : null}
           {!device.dap && !device.ports && !(controlReady && hostPol) ? <p className="py-2 text-sm text-muted-foreground">No protection details reported.</p> : null}
         </> : null}
       </div>

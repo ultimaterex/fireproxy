@@ -13,6 +13,7 @@ import (
 // ProtectionView contains allowlisted configuration and passive scan metadata from init.
 // It does not assert effective protection, enforcement, MSP entitlement or scan coverage.
 type ProtectionView struct {
+	DAPRuntimeEnabled  *bool             `json:"dap_runtime_enabled,omitempty"`
 	ExternalScan       *ExternalScanView `json:"external_scan,omitempty"`
 	Queue              *QueuePosture     `json:"queue,omitempty"`
 	Controls           []ControlPosture  `json:"controls"`
@@ -118,21 +119,9 @@ func parseProtectionInit(data []byte) *ProtectionView {
 	policy := protectionObject(root["policy"])
 	runtime := protectionObject(root["runtimeFeatures"])
 	dynamic := protectionObject(root["runtimeDynamicFeatures"])
-	out := &ProtectionView{Controls: []ControlPosture{}, ExternalScan: parseExternalScan(root["extScan"])}
+	out := &ProtectionView{Controls: []ControlPosture{}, ExternalScan: parseExternalScan(root["extScan"]), DAPRuntimeEnabled: protectionRuntimeFeature(runtime, dynamic, "dap")}
 	for _, meta := range []struct{ id, label, policy string }{{"adblock", "Ad block", "adblock"}, {"safe_search", "Safe search", "safeSearch"}, {"family_protect", "Family protect", "family"}} {
-		enabled := protectionBool(runtime[meta.id])
-		if enabled == nil {
-			var mode string
-			if json.Unmarshal(dynamic[meta.id], &mode) == nil {
-				if mode == "1" {
-					v := true
-					enabled = &v
-				} else if mode == "0" {
-					v := false
-					enabled = &v
-				}
-			}
-		}
+		enabled := protectionRuntimeFeature(runtime, dynamic, meta.id)
 		systemPolicy := policy[meta.policy]
 		if meta.id == "safe_search" {
 			// SafeSearchPlugin stores its policy as {state: ...}; the runtime
@@ -320,6 +309,18 @@ func protectionBool(raw json.RawMessage) *bool {
 		return nil
 	}
 	return &value
+}
+
+func protectionRuntimeFeature(runtime, dynamic map[string]json.RawMessage, id string) *bool {
+	if enabled := protectionBool(runtime[id]); enabled != nil {
+		return enabled
+	}
+	var mode string
+	if json.Unmarshal(dynamic[id], &mode) == nil && (mode == "0" || mode == "1") {
+		value := mode == "1"
+		return &value
+	}
+	return nil
 }
 func protectionNumber(raw json.RawMessage) *float64 {
 	var value float64

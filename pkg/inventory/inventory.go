@@ -74,6 +74,7 @@ type Device struct {
 
 // DAP is Device Active Protect state from policy:mac:<MAC> field "dap".
 type DAP struct {
+	UpdatedAt     *float64        `json:"updated_at,omitempty"`
 	CountCoverage map[string]bool `json:"count_coverage,omitempty"`
 	Status        string          `json:"status"`
 	Reason        string          `json:"reason,omitempty"`

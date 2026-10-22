@@ -1,16 +1,15 @@
 import { Card, CardContent } from '@/components/ui/card'
 import { dapLabel, fmtBytes, fmtCount } from '@/lib/format'
 import type { DAP, DeviceTraffic } from '@/lib/types'
+import { eventDate } from '@/lib/upstream-events'
+import { reportedDAPCounts as dapCounts } from '@/lib/device-dap'
+export { reportedDAPCounts as dapCounts } from '@/lib/device-dap'
 
 const known = (n?: number) => n != null && Number.isFinite(n) && n >= 0 ? n : undefined
 
 export function deviceTrafficPoints(history?: DeviceTraffic) {
   return (history?.points ?? []).filter((p) => Number.isFinite(p.ts) && p.ts > 0).slice(-96)
     .map((p) => ({ ts: p.ts, upload: known(p.upload), download: known(p.download) })).sort((a, b) => a.ts - b.ts)
-}
-
-export function dapCounts(dap: DAP) {
-  return (['trusted', 'learned', 'blocked'] as const).map((key) => ({ key, value: dap.count_coverage?.[key] === false ? undefined : known(dap[key]) }))
 }
 
 const time = (ts: number) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -49,5 +48,6 @@ export function DeviceProtectionSummary({ dap }: { dap: DAP }) {
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-medium">Device Active Protect</h2><span className="text-xs text-muted-foreground" title={dap.reason}>{dapLabel(dap.status)}</span></div>
     {complete && total > 0 ? <div className="flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden>{counts.map((c) => <span key={c.key} className={colors[c.key]} style={{ width: `${(c.value! / total) * 100}%` }} />)}</div> : null}
     <dl className="grid grid-cols-3 gap-2">{counts.map((c) => <div key={c.key}><dt className="text-xs capitalize text-muted-foreground">{c.key}</dt><dd className="mt-1 font-mono text-base tabular-nums">{fmtCount(c.value)}</dd></div>)}</dl>
+    {dap.updated_at != null ? <p className="text-xs text-muted-foreground">Policy updated {eventDate(dap.updated_at, 'UTC')} · UTC</p> : null}
   </CardContent></Card>
 }
