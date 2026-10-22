@@ -272,12 +272,14 @@ export function RulesTab({
   tags = [],
   labelTag,
   onOpenControl,
+  onEditQueueRule,
 }: {
   mode: ViewMode
   devices?: Device[]
   tags?: Tag[]
   labelTag?: (id: string, preferType?: string) => string
   onOpenControl: () => void
+  onEditQueueRule?: (id: string) => void
 }) {
   const [anonOn, setAnonOn] = useState(isAnonymityOn)
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
@@ -289,9 +291,13 @@ export function RulesTab({
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(true)
   const [scopeId, setScopeId] = useNavigationViewState<string | null>('rules.scopeId', null)
-  const [query, setQuery] = useNavigationViewState('rules.query', '')
+  const [privateQuery, setPrivateQuery] = useNavigationViewState('rules.query', '')
+  const [anonymousQuery, setAnonymousQuery] = useNavigationViewState('rules.anonymousQuery', '')
+  const query = anon ? anonymousQuery : privateQuery
+  const setQuery = anon ? setAnonymousQuery : setPrivateQuery
   const [sheet, setSheet] = useState<Sheet>(null)
-  const [selectedRule, setSelectedRule] = useState<FwAppRule | null>(null)
+  const [selectedRuleId, setSelectedRuleId] = useNavigationViewState('rules.selectedRuleId', '')
+  const setSelectedRule = (rule: FwAppRule | null) => setSelectedRuleId(rule?.id || '')
   const [addAction, setAddAction] = useState<(typeof CREATE_ACTIONS)[number]['id']>('allow')
   const noticeTimer = useRef<number | null>(null)
 
@@ -392,6 +398,7 @@ export function RulesTab({
     if (!data) return null
     return anon ? anonymizeFwAppRules(anon, data) : data
   }, [anon, data])
+  const selectedRule = [...(show?.rules ?? []), ...(show?.dapRules ?? [])].find(rule => rule.id === selectedRuleId) ?? null
 
   const devicesByMac = useMemo(() => {
     const m = new Map<string, Device>()
@@ -814,6 +821,7 @@ export function RulesTab({
           onLabel={displayOn(selectedRule)}
           caps={caps}
           busy={busy}
+          onEditQueue={onEditQueueRule && !anon ? () => onEditQueueRule(selectedRule.id) : undefined}
           onClose={() => setSelectedRule(null)}
           onMutated={async () => {
             setSelectedRule(null)
@@ -1224,6 +1232,7 @@ function RuleDetailSheet({
   busy,
   onClose,
   onMutated,
+  onEditQueue,
 }: {
   rule: FwAppRule
   onLabel: string
@@ -1231,6 +1240,7 @@ function RuleDetailSheet({
   busy: boolean
   onClose: () => void
   onMutated: () => Promise<void>
+  onEditQueue?: () => void
 }) {
   const created = fmtTs(rule.timestamp)
   const activated = fmtTs(rule.activatedTime)
@@ -1321,6 +1331,7 @@ function RuleDetailSheet({
         </div>
         {err ? <p className="text-sm text-destructive">{err}</p> : null}
         <div className="flex flex-wrap justify-between gap-2 pt-1">
+          {rule.action === 'qos' && onEditQueue ? <Button type="button" size="sm" variant="secondary" disabled={working || busy || rule.readOnly} onClick={onEditQueue}>Edit queue settings</Button> : null}
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"

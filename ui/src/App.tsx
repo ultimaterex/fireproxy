@@ -108,6 +108,7 @@ import { DDNSDetail } from '@/tabs/DDNSDetail'
 import { DDNSConfigEditor } from '@/tabs/DDNSConfigEditor'
 import { DoHResolverEditor } from '@/tabs/DoHResolverEditor'
 import { QueueConfigEditor } from '@/tabs/QueueConfigEditor'
+import { QueueRuleEditor } from '@/tabs/QueueRuleEditor'
 import { SafeSearchConfigEditor } from '@/tabs/SafeSearchConfigEditor'
 import { AdBlockConfigEditor } from '@/tabs/AdBlockConfigEditor'
 import { ProtectionWorkspace } from '@/tabs/ProtectionWorkspace'
@@ -1313,7 +1314,8 @@ function App() {
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'doh-resolvers' && <DoHResolverEditor anon={anon} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns' && <DDNSDetail anon={anon} onEdit={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'ddns-editor', label: 'DDNS configuration' }))} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns-editor' && <DDNSConfigEditor anon={anon} />}
-          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'queue' && <ProtectionWorkspace section="queue" anon={anon} timeZone={showBox?.timezone} onRules={() => selectTab('rules')} onEditQueue={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'queue-editor', label: 'Queue configuration' }))} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'queue' && !findLast(stack, 'queue-rule') && <ProtectionWorkspace section="queue" anon={anon} timeZone={showBox?.timezone} onRules={() => selectTab('rules')} onEditQueue={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'queue-editor', label: 'Queue configuration' }))} onEditQueueRule={id => setStack(frames => pushFrame(frames, { kind: 'queue-rule', id, label: 'Queue rule' }))} />}
+          {findLast(stack, 'queue-rule') && <QueueRuleEditor id={findLast(stack, 'queue-rule')!.id} anon={anon} timeZone={showBox?.timezone} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'queue-editor' && <QueueConfigEditor anon={anon} />}
           {tab === 'network' && !findLast(stack, 'network-detail') && (
             <NetworkTab
@@ -1525,12 +1527,13 @@ function App() {
             />
           )}
 
-          {tab === 'rules' && (
+          {tab === 'rules' && !findLast(stack, 'queue-rule') && (
             <RulesTab
               mode={modes.rules}
               devices={showDevices}
               tags={showTags}
               labelTag={labelTag}
+              onEditQueueRule={id => setStack(frames => pushFrame(frames, { kind: 'queue-rule', id, label: 'Queue rule' }))}
               onOpenControl={() => {
                 setSettingsOpen('fw-app')
                 selectTab('settings')

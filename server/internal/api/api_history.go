@@ -129,6 +129,7 @@ func (s *Server) getControlHistory(w http.ResponseWriter, r *http.Request) {
 				controlhist.ActionAdBlockConfig,
 				controlhist.ActionDDNSConfig,
 				controlhist.ActionUsagePlan,
+				controlhist.ActionQueueRuleConfig,
 			},
 			controlhist.SchemeUnifi: {
 				controlhist.ActionClientRename,
