@@ -1260,6 +1260,8 @@ function App() {
 
           {tab === 'alarms' && (
             <AlarmsTab
+              timeZone={showBox?.timezone}
+              nowMs={showNowMs}
               selectedAid={findLast(stack, 'alarm')?.aid}
               onSelectAlarm={(alarm) => setStack((frames) => pushFrame(frames, { kind: 'alarm', aid: alarm.aid, label: alarmTypeLabel(alarm.type) }))}
               onSelectDevice={openDevice}

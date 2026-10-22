@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { alarmTime, alarmTypeLabel } from '@/lib/alarm-presentation'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import type { AlarmSample } from '@/lib/types'
+import { alarmDay, alarmDays, alarmDayLabel, alarmZone, summarizeAlarms } from '@/lib/alarm-summary'
 import { cn } from '@/lib/utils'
 
 function AlarmIcon({ type }: { type?: string }) {
@@ -15,17 +16,30 @@ function AlarmIcon({ type }: { type?: string }) {
   return <Icon aria-hidden className={cn('size-4 shrink-0', label.startsWith('Security') ? 'text-red-400' : 'text-sky-400')} />
 }
 
-export function AlarmBrowser({ alarms, activeCount, onOpen }: {
-  alarms: AlarmSample[]; activeCount: number; onOpen: (alarm: AlarmSample) => void
+export function AlarmBrowser({ alarms, activeCount, onOpen, timeZone, nowMs = Date.now() }: {
+  alarms: AlarmSample[]; activeCount: number; onOpen: (alarm: AlarmSample) => void; timeZone?: string; nowMs?: number
 }) {
   const [query, setQuery] = useNavigationViewState('alarms.query', '')
   const [type, setType] = useNavigationViewState('alarms.type', '')
   const [newest, setNewest] = useNavigationViewState('alarms.newest', true)
   const [savedSize, setSize] = useNavigationViewState('alarms.pageSize', 25)
   const [savedPage, setPage] = useNavigationViewState('alarms.page', 0)
+  const [rangeValue, setRange] = useNavigationViewState('alarms.range', 'loaded')
+  const range = ['7', '30'].includes(rangeValue) ? rangeValue : 'loaded'
+  const [selectedDay, setDay] = useNavigationViewState('alarms.day', '')
+  const zone = alarmZone(timeZone)
   const listRef = useRef<HTMLDivElement>(null)
-  const types = useMemo(() => [...new Set(alarms.map((a) => a.type || ''))].filter(Boolean).sort((a, b) => alarmTypeLabel(a).localeCompare(alarmTypeLabel(b))), [alarms])
-  const rows = useMemo(() => alarms.filter((a) => (!type || a.type === type) && [alarmTypeLabel(a.type), a.message, a.device_name, a.device_ip, a.device_mac].some((field) => field?.toLowerCase().includes(query.trim().toLowerCase()))).sort((a, b) => (newest ? -1 : 1) * ((a.timestamp || 0) - (b.timestamp || 0))), [alarms, query, type, newest])
+  const typeLabel = (key: string) => alarmTypeLabel(key === '__unknown' ? undefined : key)
+  const types = useMemo(() => [...new Set(alarms.map((a) => a.type || '__unknown'))].sort((a, b) => alarmTypeLabel(a).localeCompare(alarmTypeLabel(b))), [alarms])
+  const matches = useMemo(() => alarms.filter((a) => (!type || (type === '__unknown' ? !a.type : a.type === type)) && [alarmTypeLabel(a.type), a.message, a.device_name, a.device_ip, a.device_mac].some((field) => field?.toLowerCase().includes(query.trim().toLowerCase()))), [alarms, query, type])
+  const days = range === 'loaded' ? [...new Set(alarms.map((a) => alarmDay(a.timestamp, zone)).filter((d): d is string => !!d))].sort().slice(-30) : alarmDays(nowMs, Number(range), zone)
+  const summary = summarizeAlarms(matches, days, zone)
+  const periodRows = range === 'loaded' ? matches : summary.rows
+  const day = days.includes(selectedDay) ? selectedDay : ''
+  const rows = periodRows.filter((a) => !day || alarmDay(a.timestamp, zone) === day).sort((a, b) => (newest ? -1 : 1) * ((a.timestamp || 0) - (b.timestamp || 0)))
+  const breakdown = [...periodRows.reduce((map, a) => map.set(a.type || '__unknown', (map.get(a.type || '__unknown') || 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1])
+  const peak = Math.max(1, ...summary.bins.map((bin) => bin.count))
+  const reset = () => { setQuery(''); setType(''); setDay(''); setPage(0) }
   const size = [10, 25, 50, 100].includes(savedSize) ? savedSize : 25
   const pages = Math.max(1, Math.ceil(rows.length / size))
   const page = Math.min(pages - 1, Math.max(0, Number.isInteger(savedPage) ? savedPage : 0))
@@ -34,24 +48,37 @@ export function AlarmBrowser({ alarms, activeCount, onOpen }: {
     setPage(Math.max(0, Math.min(pages - 1, next)))
     listRef.current?.scrollIntoView({ block: 'start' })
   }
-  return <div ref={listRef} className="min-w-0 scroll-mt-20 space-y-3">
+  return <div className="min-w-0 space-y-3">
+    <Card className="min-w-0 gap-0 py-0"><CardContent className="space-y-3 px-4 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><h2 className="text-sm font-medium">Loaded alarms <span className="ml-2 font-mono text-xl tabular-nums" data-alarm-total="">{periodRows.length}</span></h2><p className="text-xs text-muted-foreground">Loaded records only · {zone}</p></div>
+        <select aria-label="Alarm summary period" className="max-w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={range} onChange={(e) => { setRange(e.target.value); setDay(''); setPage(0) }}><option value="loaded">All loaded</option><option value="7">7 days</option><option value="30">30 days</option></select>
+      </div>
+      {summary.bins.length ? <div>
+        <p className="mb-2 text-xs text-muted-foreground">{range === 'loaded' ? 'Recent days with loaded alarms' : 'Daily loaded alarms'}</p>
+        <div className="overflow-x-auto pb-1"><div className="flex h-24 min-w-full items-stretch gap-1" role="group" aria-label="Alarm daily trend">{summary.bins.map((bin) => <button key={bin.day} type="button" aria-pressed={day === bin.day} aria-label={`${alarmDayLabel(bin.day)}, ${bin.day}: ${bin.count} loaded alarms`} title={`${bin.day}: ${bin.count} loaded alarms`} onClick={() => { setDay(day === bin.day ? '' : bin.day); setPage(0) }} className={cn('flex min-w-8 flex-1 flex-col items-center justify-end gap-1 rounded px-1 pb-1 text-[10px] tabular-nums hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring', day === bin.day && 'bg-accent ring-1 ring-ring')}><span className="text-muted-foreground">{bin.count}</span><span aria-hidden className={cn('block w-full max-w-8 rounded-t bg-sky-400/70', day === bin.day && 'bg-sky-400')} style={{ height: `${Math.max(2, bin.count / peak * 52)}px` }} /><span className="whitespace-nowrap text-muted-foreground">{alarmDayLabel(bin.day)}</span></button>)}</div></div>
+      </div> : <p className="text-xs text-muted-foreground">No dated alarms in this selection.</p>}
+      {breakdown.length ? <div className="flex flex-wrap gap-1.5" role="group" aria-label="Alarm type breakdown">{breakdown.map(([key, count]) => <button key={key} type="button" aria-pressed={type === key && !!type} onClick={() => { setType(type === key ? '' : key); setDay(''); setPage(0) }} className="rounded-md border px-2 py-1 text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">{typeLabel(key)} <span className="ml-1 font-mono text-muted-foreground">{count}</span></button>)}</div> : null}
+      {range === 'loaded' && matches.some((a) => !alarmDay(a.timestamp, zone)) ? <p className="text-xs text-muted-foreground">{matches.filter((a) => !alarmDay(a.timestamp, zone)).length} without a recorded date</p> : null}
+    </CardContent></Card>
     <div className="sticky top-0 z-10 flex flex-wrap gap-2 bg-background py-2">
-      <Input aria-label="Search alarms" placeholder="Search alarms…" className="min-w-0 flex-1 basis-48" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0) }} />
-      <select aria-label="Alarm type" className="h-9 max-w-full rounded-md border bg-background px-2 text-sm" value={type} onChange={(e) => { setType(e.target.value); setPage(0) }}><option value="">All types</option>{types.map((t) => <option key={t} value={t}>{alarmTypeLabel(t)}</option>)}</select>
+      <Input aria-label="Search alarms" placeholder="Search alarms…" className="min-w-0 flex-1 basis-48" value={query} onChange={(e) => { setQuery(e.target.value); setDay(''); setPage(0) }} />
+      <select aria-label="Alarm type" className="h-9 max-w-full rounded-md border bg-background px-2 text-sm" value={type} onChange={(e) => { setType(e.target.value); setDay(''); setPage(0) }}><option value="">All types</option>{types.map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}</select>
       <Button variant="outline" onClick={() => { setNewest((value) => !value); setPage(0) }}>{newest ? 'Newest first' : 'Oldest first'}</Button>
     </div>
+    {query || type || day ? <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">{day ? <span>Day: {alarmDayLabel(day)}</span> : null}<Button size="xs" variant="ghost" onClick={reset}>Clear filters</Button></div> : null}
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
       <span role="status" aria-live="polite">{rows.length ? page * size + 1 : 0}–{Math.min((page + 1) * size, rows.length)} of {rows.length}</span>
       <label className="flex items-center gap-2">Per page<select aria-label="Alarms per page" className="rounded border bg-background px-2 py-1" value={size} onChange={(e) => { setSize(Number(e.target.value)); setPage(0) }}>{[10, 25, 50, 100].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
     </div>
-    <Card className="@container min-w-0 gap-0 py-0">
+    <Card ref={listRef} className="@container min-w-0 scroll-mt-20 gap-0 py-0">
       <CardContent className="divide-y px-0">
         <div className="hidden grid-cols-[9rem_12rem_minmax(0,1fr)] gap-3 px-4 py-2 text-xs text-muted-foreground @min-[44rem]:grid"><span>Time</span><span>Type</span><span>Summary</span></div>
         {rows.length ? visible.map((a) => <button key={a.aid} type="button" className="grid w-full min-w-0 gap-2 px-4 py-3 text-left text-sm hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring @min-[44rem]:grid-cols-[9rem_12rem_minmax(0,1fr)] @min-[44rem]:items-start @min-[44rem]:gap-3" onClick={() => onOpen(a)}>
           <span className="order-2 text-xs tabular-nums text-muted-foreground @min-[44rem]:order-none">{alarmTime(a.timestamp)}</span>
           <span className="flex items-center gap-2 font-medium"><AlarmIcon type={a.type} />{alarmTypeLabel(a.type)}</span>
           <span className="min-w-0 [overflow-wrap:anywhere]"><span className="line-clamp-2">{a.message?.trim() || a.device_name || 'Alarm details unavailable'}</span>{a.device_name && a.message ? <span className="mt-1 block text-xs text-muted-foreground">{a.device_name}</span> : null}</span>
-        </button>) : <div className="px-4 py-8 text-sm text-muted-foreground">{query || type ? <>No matching alarms. <button type="button" className="underline underline-offset-4" onClick={() => { setQuery(''); setType(''); setPage(0) }}>Clear filters</button></> : activeCount > 0 ? 'No alarm details available' : 'No alarms'}</div>}
+        </button>) : <div className="px-4 py-8 text-sm text-muted-foreground">{query || type || day || range !== 'loaded' ? <>No matching alarms.{range !== 'loaded' ? <> <button type="button" className="underline underline-offset-4" onClick={() => { reset(); setRange('loaded') }}>Show all loaded</button></> : null}</> : activeCount > 0 ? 'No alarm details available' : 'No alarms'}</div>}
       </CardContent>
     </Card>
     {pages > 1 ? <nav aria-label="Alarm pages" className="flex flex-wrap items-center justify-between gap-2">

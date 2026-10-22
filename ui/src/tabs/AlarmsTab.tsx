@@ -17,12 +17,14 @@ const emptyView = (): AlarmsView => ({
 })
 
 export function AlarmsTab({
-  controlLanOk,
+  controlLanOk, timeZone, nowMs,
   selectedAid, onSelectAlarm, onSelectDevice,
   onAlarmCount,
   anon = null,
   cidrs = [],
 }: {
+  timeZone?: string
+  nowMs?: number
   controlLanOk: boolean
   selectedAid?: number
   onSelectAlarm: (alarm: AlarmSample) => void
@@ -194,7 +196,7 @@ export function AlarmsTab({
 
       <div>
           {view ? (
-            <AlarmBrowser alarms={shownAlarms} activeCount={count} onOpen={onSelectAlarm} />
+            <AlarmBrowser timeZone={timeZone} nowMs={nowMs} alarms={shownAlarms} activeCount={count} onOpen={onSelectAlarm} />
           ) : busy ? (
             <ContentSkeleton label="Loading alarms" />
           ) : (
