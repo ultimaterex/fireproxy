@@ -106,6 +106,7 @@ import { NetworkServicesDetail } from '@/tabs/NetworkServicesDetail'
 import { DDNSDetail } from '@/tabs/DDNSDetail'
 import { DoHResolverEditor } from '@/tabs/DoHResolverEditor'
 import { QueueConfigEditor } from '@/tabs/QueueConfigEditor'
+import { SafeSearchConfigEditor } from '@/tabs/SafeSearchConfigEditor'
 import { ProtectionWorkspace } from '@/tabs/ProtectionWorkspace'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { RulesTab } from '@/tabs/RulesTab'
@@ -1445,7 +1446,7 @@ function App() {
           )}
 
           {tab === 'history' && <HistoryTab />}
-          {tab === 'protection' && <ProtectionWorkspace anon={anon} timeZone={showBox?.timezone} onRules={() => selectTab('rules')} />}
+          {tab === 'protection' && (findLast(stack, 'network-detail')?.section === 'safe-search-editor' ? <SafeSearchConfigEditor anon={anon} /> : <ProtectionWorkspace anon={anon} timeZone={showBox?.timezone} onRules={() => selectTab('rules')} onEditSafeSearch={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'safe-search-editor', label: 'Safe Search preferences' }))} />)}
           {tab === 'flows' && <FlowsTab anon={anon} timeZone={showBox?.timezone} devices={devices} selected={findLast(stack, 'flow')}
             onOpen={selection => setStack(frames => pushFrame(frames, { kind: 'flow', ...selection, label: 'Flow observation' }))}
             onDevice={openDevice} />}
