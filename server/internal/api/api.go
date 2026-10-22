@@ -103,6 +103,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /v1/fw-app/queue/config", s.patchFWAppQueueConfig)
 	mux.HandleFunc("GET /v1/fw-app/protection/safe-search/config", s.getFWAppSafeSearchConfig)
 	mux.HandleFunc("PATCH /v1/fw-app/protection/safe-search/config", s.patchFWAppSafeSearchConfig)
+	mux.HandleFunc("GET /v1/fw-app/protection/adblock/config", s.getFWAppAdBlockConfig)
+	mux.HandleFunc("PATCH /v1/fw-app/protection/adblock/config", s.patchFWAppAdBlockConfig)
 	mux.HandleFunc("POST /v1/fw-app/pair", s.postFWAppPair)
 	mux.HandleFunc("POST /v1/fw-app/ping", s.postFWAppPing)
 	mux.HandleFunc("POST /v1/fw-app/wol", s.postFWAppWOL)

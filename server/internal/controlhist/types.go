@@ -24,6 +24,7 @@ const (
 	ActionDoHResolvers     = "service.doh_resolvers"
 	ActionQueueConfig      = "queue.config"
 	ActionSafeSearchConfig = "protection.safe_search_config"
+	ActionAdBlockConfig    = "protection.adblock_config"
 )
 
 // Actor kind values stored in control_events.actor_kind.
