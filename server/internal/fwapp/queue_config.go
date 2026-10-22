@@ -18,18 +18,32 @@ var (
 	queueConfigMutation sync.Mutex
 )
 
-type QueueConfigView struct {
-	Queue    *QueuePosture `json:"queue"`
-	Revision string        `json:"revision"`
-	Writable bool          `json:"writable"`
+type QueueWANEditability struct {
+	Policy bool `json:"policy"`
+	Rates  bool `json:"rates"`
 }
+type QueueConfigView struct {
+	WANEditability map[string]QueueWANEditability `json:"wan_editability,omitempty"`
+	Queue          *QueuePosture                  `json:"queue"`
+	Revision       string                         `json:"revision"`
+	Writable       bool                           `json:"writable"`
+}
+type QueueWANPatch struct {
+	ID              string `json:"id"`
+	UploadEnabled   *bool  `json:"upload_enabled,omitempty"`
+	DownloadEnabled *bool  `json:"download_enabled,omitempty"`
+	Upload          *int   `json:"upload_mbps,omitempty"`
+	Download        *int   `json:"download_mbps,omitempty"`
+}
+
 type QueueConfigPatch struct {
-	Revision   string  `json:"revision"`
-	Enabled    *bool   `json:"enabled,omitempty"`
-	Mode       *string `json:"mode,omitempty"`
-	Discipline *string `json:"discipline,omitempty"`
-	Upload     *int    `json:"upload_mbps,omitempty"`
-	Download   *int    `json:"download_mbps,omitempty"`
+	WANs       []QueueWANPatch `json:"wans,omitempty"`
+	Revision   string          `json:"revision"`
+	Enabled    *bool           `json:"enabled,omitempty"`
+	Mode       *string         `json:"mode,omitempty"`
+	Discipline *string         `json:"discipline,omitempty"`
+	Upload     *int            `json:"upload_mbps,omitempty"`
+	Download   *int            `json:"download_mbps,omitempty"`
 }
 type QueueConfigUpdate struct {
 	View    QueueConfigView `json:"view"`
@@ -112,9 +126,19 @@ func parseQueueConfig(data []byte) (queueConfigState, error) {
 	if snapshot == nil || snapshot.Queue == nil {
 		return queueConfigState{}, ErrQueueUnavailable
 	}
+	editability := map[string]QueueWANEditability{}
+	qosObject, _ := qos.(map[string]any)
+	qosWANs, _ := qosObject["wanConfs"].(map[string]any)
+	bandwidth, _ := app["bandwidth"].(map[string]any)
+	rateWANs, _ := bandwidth["wanConfs"].(map[string]any)
+	for _, wan := range snapshot.Queue.WANs {
+		_, policyOK := qosWANs[wan.ID].(map[string]any)
+		_, rateOK := rateWANs[wan.ID].(map[string]any)
+		editability[wan.ID] = QueueWANEditability{Policy: policyOK, Rates: rateOK}
+	}
 	encoded, _ := json.Marshal([]any{qos, app})
 	sum := sha256.Sum256(encoded)
-	return queueConfigState{qos: qos, app: app, view: QueueConfigView{Queue: snapshot.Queue, Revision: hex.EncodeToString(sum[:]), Writable: true}}, nil
+	return queueConfigState{qos: qos, app: app, view: QueueConfigView{WANEditability: editability, Queue: snapshot.Queue, Revision: hex.EncodeToString(sum[:]), Writable: true}}, nil
 }
 
 func (s *Service) GetQueueConfig(ctx context.Context) (QueueConfigView, error) {
@@ -132,6 +156,21 @@ func (s *Service) UpdateQueueConfig(ctx context.Context, patch QueueConfigPatch)
 	for _, rate := range []*int{patch.Upload, patch.Download} {
 		if rate != nil && (*rate < 1 || *rate > 10240) {
 			return result, ErrQueueInvalid
+		}
+	}
+	if len(patch.WANs) > 64 {
+		return result, ErrQueueInvalid
+	}
+	seen := map[string]bool{}
+	for _, wan := range patch.WANs {
+		if wan.ID == "" || seen[wan.ID] {
+			return result, ErrQueueInvalid
+		}
+		seen[wan.ID] = true
+		for _, rate := range []*int{wan.Upload, wan.Download} {
+			if rate != nil && (*rate < 1 || *rate > 10240) {
+				return result, ErrQueueInvalid
+			}
 		}
 	}
 	state, err := s.readQueueConfig(ctx)
@@ -189,6 +228,62 @@ func (s *Service) UpdateQueueConfig(ctx context.Context, patch QueueConfigPatch)
 		state.app["bandwidth"] = bandwidth
 		value["app"] = state.app
 	}
+
+	// Each edit must address an exact WAN identity exposed by the fresh read.
+	// Never create a WAN entry, but allow missing fields within that existing entry.
+	for _, patchWAN := range patch.WANs {
+		known := false
+		for _, wan := range state.view.Queue.WANs {
+			if wan.ID == patchWAN.ID {
+				known = true
+			}
+		}
+		if !known {
+			return result, ErrQueueInvalid
+		}
+		if patchWAN.UploadEnabled != nil || patchWAN.DownloadEnabled != nil {
+			qos, ok := state.qos.(map[string]any)
+			if !ok {
+				return result, ErrQueueInvalid
+			}
+			wans, ok := qos["wanConfs"].(map[string]any)
+			if !ok {
+				return result, ErrQueueInvalid
+			}
+			wan, ok := wans[patchWAN.ID].(map[string]any)
+			if !ok {
+				return result, ErrQueueInvalid
+			}
+			if patchWAN.UploadEnabled != nil {
+				wan["upload"] = *patchWAN.UploadEnabled
+			}
+			if patchWAN.DownloadEnabled != nil {
+				wan["download"] = *patchWAN.DownloadEnabled
+			}
+			value["qos"] = qos
+		}
+		if patchWAN.Upload != nil || patchWAN.Download != nil {
+			bandwidth, ok := state.app["bandwidth"].(map[string]any)
+			if !ok {
+				return result, ErrQueueInvalid
+			}
+			wans, ok := bandwidth["wanConfs"].(map[string]any)
+			if !ok {
+				return result, ErrQueueInvalid
+			}
+			wan, ok := wans[patchWAN.ID].(map[string]any)
+			if !ok {
+				return result, ErrQueueInvalid
+			}
+			if patchWAN.Upload != nil {
+				wan["upload"] = json.Number(jsonInt(*patchWAN.Upload))
+			}
+			if patchWAN.Download != nil {
+				wan["download"] = json.Number(jsonInt(*patchWAN.Download))
+			}
+			value["app"] = state.app
+		}
+	}
 	expected, _ := json.Marshal([]any{state.qos, state.app})
 	if bytes.Equal(original, expected) {
 		return result, nil
@@ -245,7 +340,7 @@ func queueRate(value any) (int, bool) {
 }
 func jsonInt(n int) string { raw, _ := json.Marshal(n); return string(raw) }
 
-// History holds only changed global fields; WAN scopes and opaque app settings stay private.
+// History holds changed fields; WAN identities and opaque app settings stay private.
 func QueueConfigHistory(queue *QueuePosture, patch QueueConfigPatch) map[string]any {
 	if queue == nil {
 		return nil
@@ -265,6 +360,32 @@ func QueueConfigHistory(queue *QueuePosture, patch QueueConfigPatch) map[string]
 	}
 	if patch.Download != nil {
 		out["download_mbps"] = queue.DownloadMbps
+	}
+
+	if len(patch.WANs) > 0 {
+		entries := []map[string]any{}
+		for _, change := range patch.WANs {
+			for _, wan := range queue.WANs {
+				if wan.ID != change.ID {
+					continue
+				}
+				fields := map[string]any{}
+				if change.UploadEnabled != nil {
+					fields["upload_enabled"] = wan.UploadEnabled
+				}
+				if change.DownloadEnabled != nil {
+					fields["download_enabled"] = wan.DownloadEnabled
+				}
+				if change.Upload != nil {
+					fields["upload_mbps"] = wan.UploadMbps
+				}
+				if change.Download != nil {
+					fields["download_mbps"] = wan.DownloadMbps
+				}
+				entries = append(entries, fields)
+			}
+		}
+		out["wan_overrides"] = entries
 	}
 	return out
 }

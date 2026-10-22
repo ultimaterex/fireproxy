@@ -26,3 +26,21 @@ describe('global queue drafts', () => {
     expect(html).not.toContain('Apply global configuration')
   })
 })
+
+describe('existing WAN queue overrides', () => {
+ const view: QueueConfigView = { queue: { wans: [{ id: 'wan-test', upload_enabled: false, upload_mbps: 20 }] }, revision: 'b'.repeat(64), writable: true, wan_editability: { 'wan-test': { policy: true, rates: true } } }
+ it('emits only changed WAN fields and retains missing values', () => {
+   const draft = initialQueueDraft(view)
+   expect(draft.wans?.[0].download).toBe('')
+   const changes = queueDraftChanges(view, { ...draft, wans: draft.wans?.map(wan => ({ ...wan, uploadEnabled: 'on', upload: '30' })) })
+   expect(changes.valid).toBe(true)
+   expect(changes.patch).toEqual({ revision: view.revision, wans: [{ id: 'wan-test', upload_enabled: true, upload_mbps: 30 }] })
+   expect(changes.rows[0].label).toContain('wan-test')
+ })
+ it('rejects invalid rates, unknown WANs and missing editable entries', () => {
+   const draft = initialQueueDraft(view)
+   expect(queueDraftChanges(view, { ...draft, wans: draft.wans?.map(wan => ({ ...wan, upload: '0' })) }).valid).toBe(false)
+   expect(queueDraftChanges(view, { ...draft, wans: draft.wans?.map(wan => ({ ...wan, id: 'new-wan' })) }).valid).toBe(false)
+   expect(queueDraftChanges({ ...view, wan_editability: {} }, { ...draft, wans: draft.wans?.map(wan => ({ ...wan, uploadEnabled: 'on' })) }).valid).toBe(false)
+ })
+})

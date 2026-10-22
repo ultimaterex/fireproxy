@@ -106,3 +106,63 @@ func TestQueueUnknownStateIsNotImplicitlyEnabled(t *testing.T) {
 		t.Fatal("explicit disabled state not preserved")
 	}
 }
+
+func TestQueueWANEditsPreserveOtherScopesAndUnknowns(t *testing.T) {
+	svc, policy, writes := queueTestService(t)
+	qos := policy["qos"].(map[string]any)
+	qosWANs := qos["wanConfs"].(map[string]any)
+	qosWANs["other"] = map[string]any{"upload": true, "future": "KEEP_OTHER"}
+	qosWANs["wan"].(map[string]any)["future"] = "KEEP_WAN"
+	view, err := svc.GetQueueConfig(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !view.WANEditability["wan"].Policy || !view.WANEditability["wan"].Rates || view.WANEditability["other"].Rates {
+		t.Fatal("editability does not match existing objects")
+	}
+	on, up := true, 30
+	patch := QueueConfigPatch{Revision: view.Revision, WANs: []QueueWANPatch{{ID: "wan", UploadEnabled: &on, Upload: &up}}}
+	result, err := svc.UpdateQueueConfig(context.Background(), patch)
+	if err != nil || !result.Changed || *writes != 1 {
+		t.Fatalf("patch: %v", err)
+	}
+	q := policy["qos"].(map[string]any)
+	w := q["wanConfs"].(map[string]any)
+	if q["mode"] != "adaptive" || w["other"].(map[string]any)["future"] != "KEEP_OTHER" || w["wan"].(map[string]any)["future"] != "KEEP_WAN" || w["wan"].(map[string]any)["upload"] != true {
+		t.Fatal("policy scope lost")
+	}
+	bw := policy["app"].(map[string]any)["bandwidth"].(map[string]any)
+	rate, _ := queueRate(bw["wanConfs"].(map[string]any)["wan"].(map[string]any)["upload"])
+	if rate != 30 || bw["download"].(json.Number).String() != "500" {
+		t.Fatal("wrong rate scope")
+	}
+	history, _ := json.Marshal(QueueConfigHistory(result.View.Queue, patch))
+	if strings.Contains(string(history), "KEEP") || strings.Contains(string(history), `"id"`) || !strings.Contains(string(history), "upload_mbps") {
+		t.Fatal("history scope")
+	}
+}
+func TestQueueWANRejectsUnknownDuplicateAndMissingEntries(t *testing.T) {
+	svc, _, writes := queueTestService(t)
+	view, _ := svc.GetQueueConfig(context.Background())
+	on, up, invalid := true, 30, 0
+	tests := [][]QueueWANPatch{
+		{{ID: "missing", Upload: &up}},
+		{{ID: "wan", Upload: &up}, {ID: "wan", Upload: &up}},
+		{{ID: "wan", Upload: &invalid}},
+	}
+	for _, changes := range tests {
+		if _, err := svc.UpdateQueueConfig(context.Background(), QueueConfigPatch{Revision: view.Revision, WANs: changes}); !errors.Is(err, ErrQueueInvalid) {
+			t.Fatalf("accepted %#v: %v", changes, err)
+		}
+	}
+	// Existing rate-only WAN must not acquire a policy entry.
+	svc2, policy, _ := queueTestService(t)
+	delete(policy["qos"].(map[string]any)["wanConfs"].(map[string]any), "wan")
+	v, _ := svc2.GetQueueConfig(context.Background())
+	if _, err := svc2.UpdateQueueConfig(context.Background(), QueueConfigPatch{Revision: v.Revision, WANs: []QueueWANPatch{{ID: "wan", UploadEnabled: &on}}}); !errors.Is(err, ErrQueueInvalid) {
+		t.Fatal("created missing policy entry")
+	}
+	if *writes != 0 {
+		t.Fatal("invalid edit wrote")
+	}
+}
