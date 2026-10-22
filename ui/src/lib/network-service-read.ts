@@ -8,6 +8,7 @@ export type NetworkServicesView = {
   withheld_resolver_labels?: number; custom_resolver_count?: number; doh_kill_switch?: boolean
   unbound_kill_switch?: boolean; unbound_vpn_client?: boolean; ntp_server_available?: boolean
   radius_client_entries?: number; radius_user_entries?: number
+  ntp_networks?: { id: string; label: string; state: string }[] | null; ntp_networks_omitted?: number
 }
 export type DDNSView = { hostname?: string; enabled?: boolean; ipv4_enabled?: boolean; ipv6_enabled?: boolean }
 export type ServicesResponse = { services: NetworkServicesView | null; refreshed_at?: string }

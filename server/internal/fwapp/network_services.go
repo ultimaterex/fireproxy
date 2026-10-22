@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -24,8 +25,16 @@ type NetworkServicesView struct {
 	UnboundKillSwitch      *bool              `json:"unbound_kill_switch,omitempty"`
 	UnboundVPNClient       *bool              `json:"unbound_vpn_client,omitempty"`
 	NTPServerAvailable     *bool              `json:"ntp_server_available,omitempty"`
+	NTPNetworks            []NTPNetworkScope  `json:"ntp_networks"`
+	NTPNetworksOmitted     int                `json:"ntp_networks_omitted,omitempty"`
 	RADIUSClientEntries    *int               `json:"radius_client_entries,omitempty"`
 	RADIUSUserEntries      *int               `json:"radius_user_entries,omitempty"`
+}
+
+type NTPNetworkScope struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	State string `json:"state"`
 }
 
 type ServiceObservation struct {
@@ -46,7 +55,7 @@ func ParseNetworkServices(data []byte) *NetworkServicesView {
 		return nil
 	}
 	present := false
-	for _, key := range []string{"runtimeFeatures", "runtimeDynamicFeatures", "dohConfig", "unboundConfig", "extension", "policy"} {
+	for _, key := range []string{"runtimeFeatures", "runtimeDynamicFeatures", "dohConfig", "unboundConfig", "extension", "policy", "networkProfiles"} {
 		if raw, ok := root[key]; ok && string(raw) != "null" {
 			present = true
 			break
@@ -73,6 +82,7 @@ func ParseNetworkServices(data []byte) *NetworkServicesView {
 		return ServiceObservation{FeatureEnabled: feature(key), GlobalPolicy: servicesPolicyBool(policy[key])}
 	}
 	view := &NetworkServicesView{DoH: observation("doh"), Unbound: observation("unbound"), NTP: observation("ntp_redirect"), RADIUS: observation("freeradius_server")}
+	view.NTPNetworks, view.NTPNetworksOmitted = servicesNTPNetworks(root["networkProfiles"])
 	doh := servicesObject(root["dohConfig"])
 	view.SelectedResolvers, view.WithheldResolverLabels = servicesResolverLabels(doh["selectedServers"])
 	view.AvailableResolvers, _ = servicesResolverLabels(doh["allServers"])
@@ -153,7 +163,65 @@ func cloneNetworkServicesView(in *NetworkServicesView) *NetworkServicesView {
 	out.UnboundKillSwitch = servicesCloneBool(in.UnboundKillSwitch)
 	out.UnboundVPNClient = servicesCloneBool(in.UnboundVPNClient)
 	out.NTPServerAvailable = servicesCloneBool(in.NTPServerAvailable)
+	if in.NTPNetworks != nil {
+		out.NTPNetworks = append([]NTPNetworkScope{}, in.NTPNetworks...)
+	}
 	return &out
+}
+
+// NTPRedirectPlugin only accepts NetworkProfile overrides. Its base plugin maps
+// true to positive, false to neutral/reset, and null to negative. Do not reuse
+// a generic boolean policy parser: false does not mean explicit exclusion.
+func servicesNTPNetworks(raw json.RawMessage) ([]NTPNetworkScope, int) {
+	var profiles map[string]json.RawMessage
+	if json.Unmarshal(raw, &profiles) != nil || profiles == nil {
+		return nil, 0
+	}
+	ids := make([]string, 0, len(profiles))
+	for id := range profiles {
+		if protectionScopeID.MatchString(id) {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	omitted := 0
+	if len(ids) > 512 {
+		omitted = len(ids) - 512
+		ids = ids[:512]
+	}
+	rows := make([]NTPNetworkScope, 0, len(ids))
+	for _, id := range ids {
+		profile := servicesObject(profiles[id])
+		label := protectionText(profile["name"])
+		if strings.TrimSpace(label) == "" {
+			label = protectionText(profile["intf"])
+		}
+		if strings.TrimSpace(label) == "" {
+			label = id
+		}
+		state := "unknown"
+		if policy := servicesObject(profile["policy"]); policy != nil {
+			value, exists := policy["ntp_redirect"]
+			state = "unset"
+			if exists {
+				state = "unknown"
+				// Both legacy scalars and explicit state objects are reported.
+				if object := servicesObject(value); object != nil {
+					value = object["state"]
+				}
+				if strings.TrimSpace(string(value)) == "null" {
+					state = "exclude"
+				} else if enabled := servicesBool(value); enabled != nil {
+					state = "inherit"
+					if *enabled {
+						state = "on"
+					}
+				}
+			}
+		}
+		rows = append(rows, NTPNetworkScope{ID: id, Label: boundedEventText(label), State: state})
+	}
+	return rows, omitted
 }
 
 func servicesObject(raw json.RawMessage) map[string]json.RawMessage {

@@ -24,6 +24,21 @@ describe('network service read models', () => {
     expect(hidden).not.toContain('Synthetic private resolver')
     expect(hidden).toContain('Resolver 1')
   })
+  it('shows configured NTP network states and hides network identities in anonymity mode', () => {
+    const services: NetworkServicesView = { doh: {}, unbound: {}, ntp: {}, radius: {}, selected_resolvers: [], available_resolvers: [], ntp_networks: [
+      { id: 'private-network-id', label: 'Synthetic private LAN', state: 'inherit' },
+      { id: 'second', label: 'Synthetic guest', state: 'exclude' },
+      { id: 'third', label: 'Synthetic unset', state: 'unset' },
+      { id: 'fourth', label: 'Synthetic unknown', state: 'unknown' },
+    ] }
+    const html = renderToStaticMarkup(<NetworkServicesSnapshot services={services} anon={null} />)
+    for (const label of ['Inherit / reset', 'Excluded override', 'Not configured', 'Unknown override', 'Synthetic private LAN']) expect(html).toContain(label)
+    const hidden = renderToStaticMarkup(<NetworkServicesSnapshot services={services} anon={createAnon('ntp')} />)
+    expect(hidden).not.toContain('Synthetic private LAN')
+    expect(hidden).not.toContain('private-network-id')
+    expect(hidden).toContain('Network 1')
+    expect(hidden).toContain('Inherit / reset')
+  })
   it('masks DDNS hostname consistently without claiming published DNS', () => {
     const view = { hostname: 'synthetic.private.example.invalid', enabled: false }
     const html = renderToStaticMarkup(<DDNSSnapshot view={view} anon={createAnon('synthetic-services')} />)

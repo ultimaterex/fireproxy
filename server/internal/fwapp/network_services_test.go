@@ -3,6 +3,7 @@ package fwapp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -63,5 +64,51 @@ func TestNetworkServicesCacheCloneAndReadOnly(t *testing.T) {
 	}
 	if _, err := svc.ListNetworkServices(context.Background()); err == nil {
 		t.Fatal("unpaired services exposed")
+	}
+}
+
+func TestNTPNetworkScopeStatesAndAllowlist(t *testing.T) {
+	raw := []byte(`{"networkProfiles":{"a":{"name":"Synthetic LAN","policy":{"ntp_redirect":true,"vpnSecret":"PRIVATE"}},"b":{"intf":"br-test","policy":{"ntp_redirect":false}},"c":{"policy":{"ntp_redirect":null}},"d":{"policy":{}},"e":{},"f":{"policy":{"ntp_redirect":{"state":null,"secret":"PRIVATE"}}},"g":{"policy":{"ntp_redirect":{"state":true}}},"h":{"policy":{"ntp_redirect":{}}},"i":{"policy":{"ntp_redirect":"false"}}},"hosts":[{"policy":{"ntp_redirect":true}}]}`)
+	view := ParseNetworkServices(raw)
+	want := []string{"on", "inherit", "exclude", "unset", "unknown", "exclude", "on", "unknown", "unknown"}
+	if view == nil || len(view.NTPNetworks) != len(want) {
+		t.Fatalf("missing networks: %#v", view)
+	}
+	for i, state := range want {
+		if view.NTPNetworks[i].State != state {
+			t.Fatalf("network %d: got %s want %s", i, view.NTPNetworks[i].State, state)
+		}
+	}
+	if view.NTPNetworks[1].Label != "br-test" || view.NTPNetworks[2].Label != "c" {
+		t.Fatal("identity fallback lost")
+	}
+	encoded, _ := json.Marshal(view)
+	if strings.Contains(string(encoded), "PRIVATE") || strings.Contains(string(encoded), "vpnSecret") {
+		t.Fatal("arbitrary network policy leaked")
+	}
+	clone := cloneNetworkServicesView(view)
+	clone.NTPNetworks[0].Label = "changed"
+	if view.NTPNetworks[0].Label != "Synthetic LAN" {
+		t.Fatal("network response aliases cache")
+	}
+	for _, raw := range []string{`{}`, `{"networkProfiles":null}`, `{"networkProfiles":[]}`} {
+		if ParseNetworkServices([]byte(raw)) != nil && ParseNetworkServices([]byte(raw)).NTPNetworks != nil {
+			t.Fatal("unavailable became empty")
+		}
+	}
+	empty := ParseNetworkServices([]byte(`{"networkProfiles":{}}`))
+	if empty == nil || empty.NTPNetworks == nil || len(empty.NTPNetworks) != 0 {
+		t.Fatal("known empty became unknown")
+	}
+}
+func TestNTPNetworkScopeBounds(t *testing.T) {
+	profiles := map[string]any{}
+	for i := 0; i < 515; i++ {
+		profiles[fmt.Sprintf("network-%04d", i)] = map[string]any{"name": strings.Repeat("x", 2000), "policy": map[string]any{}}
+	}
+	raw, _ := json.Marshal(map[string]any{"networkProfiles": profiles})
+	view := ParseNetworkServices(raw)
+	if len(view.NTPNetworks) != 512 || view.NTPNetworksOmitted != 3 || len(view.NTPNetworks[0].Label) > 600 {
+		t.Fatal("scope bounds lost")
 	}
 }
