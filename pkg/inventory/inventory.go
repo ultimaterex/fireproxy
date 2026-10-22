@@ -52,31 +52,49 @@ type Tag struct {
 // Device extends the base device with LAN uuid for topology joins.
 type Device struct {
 	device.Device
-	IntfUUID     string       `json:"intf_uuid,omitempty"`
-	TagIDs       []string     `json:"tag_ids,omitempty"`        // group tags (policy "tags")
-	DeviceTagIDs []string     `json:"device_tag_ids,omitempty"` // device tags
-	UserTagIDs   []string     `json:"user_tag_ids,omitempty"`   // user tags
-	Upload       int64        `json:"upload,omitempty"`         // last 24h, timedTraffic upload:<mac>
-	Download     int64        `json:"download,omitempty"`       // last 24h, timedTraffic download:<mac>
-	TopDests     []RankedFlow `json:"top_dests,omitempty"`      // sumflow sample destinations
-	DAP          *DAP         `json:"dap,omitempty"`            // policy:mac dap JSON
-	Hostname     string       `json:"hostname,omitempty"`       // UniFi sta overlay
-	OS           string       `json:"os,omitempty"`
-	TxKbps       int          `json:"tx_kbps,omitempty"`
-	RxKbps       int          `json:"rx_kbps,omitempty"`
-	SSID         string       `json:"ssid,omitempty"`
-	Band         string       `json:"band,omitempty"`
-	APMAC        string       `json:"ap_mac,omitempty"`
-	APName       string       `json:"ap_name,omitempty"`
+	IntfUUID     string         `json:"intf_uuid,omitempty"`
+	TagIDs       []string       `json:"tag_ids,omitempty"`        // group tags (policy "tags")
+	DeviceTagIDs []string       `json:"device_tag_ids,omitempty"` // device tags
+	UserTagIDs   []string       `json:"user_tag_ids,omitempty"`   // user tags
+	Upload       int64          `json:"upload,omitempty"`         // last 24h, timedTraffic upload:<mac>
+	Download     int64          `json:"download,omitempty"`       // last 24h, timedTraffic download:<mac>
+	TopDests     []RankedFlow   `json:"top_dests,omitempty"`      // sumflow sample destinations
+	Traffic24h   *DeviceTraffic `json:"traffic_24h,omitempty"`    // observed device-scoped hourly buckets; nil values are gaps
+	DAP          *DAP           `json:"dap,omitempty"`            // policy:mac dap JSON
+	Hostname     string         `json:"hostname,omitempty"`       // UniFi sta overlay
+	OS           string         `json:"os,omitempty"`
+	TxKbps       int            `json:"tx_kbps,omitempty"`
+	RxKbps       int            `json:"rx_kbps,omitempty"`
+	SSID         string         `json:"ssid,omitempty"`
+	Band         string         `json:"band,omitempty"`
+	APMAC        string         `json:"ap_mac,omitempty"`
+	APName       string         `json:"ap_name,omitempty"`
 }
 
 // DAP is Device Active Protect state from policy:mac:<MAC> field "dap".
 type DAP struct {
-	Status  string `json:"status"`
-	Reason  string `json:"reason,omitempty"`
-	Learned int64  `json:"learned"`
-	Trusted int64  `json:"trusted"`
-	Blocked int64  `json:"blocked"`
+	CountCoverage map[string]bool `json:"count_coverage,omitempty"`
+	Status        string          `json:"status"`
+	Reason        string          `json:"reason,omitempty"`
+	Learned       int64           `json:"learned"`
+	Trusted       int64           `json:"trusted"`
+	Blocked       int64           `json:"blocked"`
+}
+
+// DeviceTraffic retains the same hourly observations used for device totals.
+// End is the collection time; the final hour may still be in progress.
+type DeviceTraffic struct {
+	Begin    int64                `json:"begin"`
+	End      int64                `json:"end"`
+	Upload   *int64               `json:"upload,omitempty"`
+	Download *int64               `json:"download,omitempty"`
+	Points   []DeviceTrafficPoint `json:"points"`
+}
+
+type DeviceTrafficPoint struct {
+	TS       int64  `json:"ts"`
+	Upload   *int64 `json:"upload,omitempty"`
+	Download *int64 `json:"download,omitempty"`
 }
 
 // Catalog is one inventory push from the agent.

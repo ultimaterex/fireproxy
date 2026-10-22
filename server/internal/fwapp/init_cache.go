@@ -162,6 +162,34 @@ func cloneObservatoryDevice(d inventory.Device) inventory.Device {
 		out.UserTagIDs = append([]string(nil), d.UserTagIDs...)
 	}
 	out.TopDests = cloneRankedFlows(d.TopDests)
+	if d.Traffic24h != nil {
+		history := *d.Traffic24h
+		copyCount := func(value *int64) *int64 {
+			if value == nil {
+				return nil
+			}
+			copied := *value
+			return &copied
+		}
+		history.Upload = copyCount(history.Upload)
+		history.Download = copyCount(history.Download)
+		history.Points = append([]inventory.DeviceTrafficPoint(nil), history.Points...)
+		for i := range history.Points {
+			history.Points[i].Upload = copyCount(history.Points[i].Upload)
+			history.Points[i].Download = copyCount(history.Points[i].Download)
+		}
+		out.Traffic24h = &history
+	}
+	if d.DAP != nil {
+		dap := *d.DAP
+		if dap.CountCoverage != nil {
+			dap.CountCoverage = map[string]bool{}
+			for key, value := range d.DAP.CountCoverage {
+				dap.CountCoverage[key] = value
+			}
+		}
+		out.DAP = &dap
+	}
 	return out
 }
 
