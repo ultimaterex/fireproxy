@@ -142,3 +142,58 @@ func TestQueueRuleConfigRevisionIgnoresOnlyRuntimeFields(t *testing.T) {
 		t.Fatal("non-qos accepted")
 	}
 }
+
+func TestQueueRuleScheduleSetRemoveAndPreservation(t *testing.T) {
+	svc, _ := pairedMutateService(t)
+	config := baseQueueRule()
+	writes := 0
+	svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, _ string) (json.RawMessage, error) {
+		if mtype == MTypeGet {
+			return queueRuleFixture(config), nil
+		}
+		value := data["value"].(map[string]any)
+		if data["item"] != "policy:update" || len(value) != 3 || value["pid"] != "42" {
+			t.Fatal("schedule submitted unrelated fields")
+		}
+		for key, v := range value {
+			if v == "" {
+				delete(config, key)
+			} else {
+				config[key] = v
+			}
+		}
+		writes++
+		return json.RawMessage(`{"code":200}`), nil
+	})
+	before, err := svc.GetQueueRuleConfig(context.Background(), "42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := QueueRuleConfigPatch{Revision: before.Revision, Schedule: &QueueRuleSchedulePatch{CronTime: "30 8 * * 1-5", DurationSeconds: 7200}}
+	result, err := svc.UpdateQueueRuleConfig(context.Background(), "42", patch)
+	if err != nil || !result.Changed || writes != 1 || result.View.Rule.CronTime != "30 8 * * 1-5" || *result.View.Rule.DurationSeconds != 7200 {
+		t.Fatalf("set %+v %v", result, err)
+	}
+	if config["expire"] != "7200" || config["disabled"] != "1" || config["future"].(map[string]any)["secret"] != "SECRET" {
+		t.Fatal("schedule changed unrelated config")
+	}
+	result, err = svc.UpdateQueueRuleConfig(context.Background(), "42", QueueRuleConfigPatch{Revision: result.View.Revision, Schedule: &QueueRuleSchedulePatch{}})
+	if err != nil || !result.Changed || writes != 2 || result.View.Rule.CronTime != "" || result.View.Rule.DurationSeconds != nil {
+		t.Fatalf("remove %+v %v", result, err)
+	}
+	if config["expire"] != "7200" || config["disabled"] != "1" {
+		t.Fatal("remove changed expiry or pause")
+	}
+}
+func TestQueueRuleScheduleValidation(t *testing.T) {
+	for _, cron := range []string{"0 9 * * *", "30 23 * * 0,2,4-6"} {
+		if !validQueueSchedule(QueueRuleSchedulePatch{CronTime: cron, DurationSeconds: 3600}) {
+			t.Fatal("valid rejected", cron)
+		}
+	}
+	for _, schedule := range []QueueRuleSchedulePatch{{CronTime: "0 24 * * *", DurationSeconds: 3600}, {CronTime: "0 9 * * 7", DurationSeconds: 3600}, {CronTime: "0 9 * * 5-1", DurationSeconds: 3600}, {CronTime: "0 9 * * *", DurationSeconds: 59}, {CronTime: "0 9 * * *", DurationSeconds: 604801}, {DurationSeconds: 3600}, {CronTime: "0 9 31 2 *", DurationSeconds: 3600}, {CronTime: "0 9 * * ", DurationSeconds: 3600}} {
+		if validQueueSchedule(schedule) {
+			t.Fatal("invalid accepted", schedule)
+		}
+	}
+}

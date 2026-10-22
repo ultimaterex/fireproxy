@@ -10,6 +10,7 @@ import (
 	"math"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -29,11 +30,56 @@ type QueueRuleConfigView struct {
 	Writable bool   `json:"writable"`
 }
 type QueueRuleConfigPatch struct {
-	Revision      string   `json:"revision"`
-	Priority      *int     `json:"priority,omitempty"`
-	RateLimitMbps *float64 `json:"rate_limit_mbps,omitempty"`
-	Discipline    *string  `json:"discipline,omitempty"`
+	Revision      string                  `json:"revision"`
+	Priority      *int                    `json:"priority,omitempty"`
+	RateLimitMbps *float64                `json:"rate_limit_mbps,omitempty"`
+	Discipline    *string                 `json:"discipline,omitempty"`
+	Schedule      *QueueRuleSchedulePatch `json:"schedule,omitempty"`
 }
+type QueueRuleSchedulePatch struct {
+	CronTime        string `json:"cron_time"`
+	DurationSeconds int    `json:"duration_seconds"`
+}
+
+// Restrict new schedules to daily/weekly local-time starts. Existing arbitrary
+// expressions remain untouched unless explicitly replaced or removed.
+func validQueueSchedule(schedule QueueRuleSchedulePatch) bool {
+	if schedule.CronTime == "" {
+		return schedule.DurationSeconds == 0
+	}
+	if schedule.DurationSeconds < 60 || schedule.DurationSeconds > 604800 {
+		return false
+	}
+	parts := strings.Split(schedule.CronTime, " ")
+	if len(parts) != 5 || parts[2] != "*" || parts[3] != "*" {
+		return false
+	}
+	for i, max := range []int{59, 23} {
+		n, err := strconv.Atoi(parts[i])
+		if err != nil || n < 0 || n > max || strconv.Itoa(n) != parts[i] {
+			return false
+		}
+	}
+	if parts[4] == "*" {
+		return true
+	}
+	for _, day := range strings.Split(parts[4], ",") {
+		bounds := strings.Split(day, "-")
+		if len(bounds) > 2 {
+			return false
+		}
+		previous := -1
+		for _, bound := range bounds {
+			n, err := strconv.Atoi(bound)
+			if err != nil || n < 0 || n > 6 || n <= previous || strconv.Itoa(n) != bound {
+				return false
+			}
+			previous = n
+		}
+	}
+	return true
+}
+
 type QueueRuleConfigUpdate struct {
 	View    QueueRuleConfigView  `json:"view"`
 	Changed bool                 `json:"changed"`
@@ -120,6 +166,9 @@ func (s *Service) UpdateQueueRuleConfig(ctx context.Context, id string, patch Qu
 	queueRuleMutation.Lock()
 	defer queueRuleMutation.Unlock()
 	result := QueueRuleConfigUpdate{}
+	if patch.Schedule != nil && !validQueueSchedule(*patch.Schedule) {
+		return result, ErrQueueRuleInvalid
+	}
 	if !ValidDoHRevision(patch.Revision) || patch.Priority != nil && *patch.Priority != 2 && *patch.Priority != 4 && *patch.Priority != 6 || patch.Discipline != nil && *patch.Discipline != "fq_codel" && *patch.Discipline != "cake" {
 		return result, ErrQueueRuleInvalid
 	}
@@ -152,6 +201,18 @@ func (s *Service) UpdateQueueRuleConfig(ctx context.Context, id string, patch Qu
 	if patch.Discipline != nil {
 		value["qdisc"] = *patch.Discipline
 		current.config["qdisc"] = *patch.Discipline
+	}
+	if patch.Schedule != nil {
+		value["cronTime"] = patch.Schedule.CronTime
+		if patch.Schedule.CronTime == "" {
+			value["duration"] = ""
+			delete(current.config, "cronTime")
+			delete(current.config, "duration")
+		} else {
+			value["duration"] = patch.Schedule.DurationSeconds
+			current.config["cronTime"] = patch.Schedule.CronTime
+			current.config["duration"] = json.Number(strconv.Itoa(patch.Schedule.DurationSeconds))
+		}
 	}
 	expected, _ := json.Marshal(current.config)
 	if bytes.Equal(original, expected) {
@@ -194,6 +255,10 @@ func (s *Service) UpdateQueueRuleConfig(ctx context.Context, id string, patch Qu
 }
 func QueueRuleConfigHistory(view QueueRuleConfigView, patch QueueRuleConfigPatch) map[string]any {
 	out := map[string]any{}
+	if patch.Schedule != nil {
+		out["cron_time"] = view.Rule.CronTime
+		out["duration_seconds"] = view.Rule.DurationSeconds
+	}
 	if patch.Priority != nil {
 		out["priority"] = view.Rule.Priority
 	}

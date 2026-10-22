@@ -25,3 +25,14 @@ describe('existing queue rule draft', () => {
   expect(html).not.toContain('42')
  })
 })
+
+it('validates weekly replacements and preserves arbitrary schedules by default', () => {
+ const source = { ...view, rule: { ...view.rule, cronTime: '*/15 * * * *', durationSeconds: 120 } }
+ const initial = initialQueueRuleDraft(source)
+ expect(queueRuleDraftChanges(source, initial).patch.schedule).toBeUndefined()
+ const change = queueRuleDraftChanges(source, { ...initial, scheduleMode: 'set', cron: '0 9 * * 1-5', duration: '3600' })
+ expect(change.valid).toBe(true)
+ expect(change.patch.schedule).toEqual({ cron_time: '0 9 * * 1-5', duration_seconds: 3600 })
+ for (const cron of ['0 25 * * 1-5', '0 9 * * 5-1', '0 9 * * 7', '0 9 * * ', '0 9 31 2 *']) expect(queueRuleDraftChanges(source, { ...initial, scheduleMode: 'set', cron, duration: '3600' }).valid).toBe(false)
+ expect(queueRuleDraftChanges(source, { ...initial, scheduleMode: 'remove' }).patch.schedule).toEqual({ cron_time: '', duration_seconds: 0 })
+})
