@@ -50,7 +50,7 @@ function validFrame(value: unknown): value is NavFrame {
       && text('device') && (!frame.device || /^(?:[a-f0-9]{2}:){5}[a-f0-9]{2}$/i.test(String(frame.device)))
       && Number.isSafeInteger(frame.begin) && Number.isSafeInteger(frame.end) && Number(frame.begin) > 0
       && Number(frame.end) > Number(frame.begin) && Number(frame.end) - Number(frame.begin) <= 31 * 86400000
-    case 'network-detail': return ['services', 'ddns', 'queue', 'doh-resolvers', 'queue-editor', 'safe-search-editor', 'adblock-editor'].includes(String(frame.section))
+    case 'network-detail': return ['services', 'ddns', 'queue', 'doh-resolvers', 'queue-editor', 'safe-search-editor', 'adblock-editor', 'ddns-editor'].includes(String(frame.section))
     case 'upstream-event': return text('id') && /^[a-f0-9]{64}$/.test(String(frame.id))
       && ['system', 'activity'].includes(String(frame.source)) && Number.isSafeInteger(frame.begin) && Number.isSafeInteger(frame.end)
       && Number(frame.begin) > 0 && Number(frame.end) > Number(frame.begin) && Number(frame.end) - Number(frame.begin) <= 31 * 86400000

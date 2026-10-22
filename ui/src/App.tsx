@@ -104,6 +104,7 @@ import { UsageDetail } from '@/components/UsageDetail'
 import { NetworkTab } from '@/tabs/NetworkTab'
 import { NetworkServicesDetail } from '@/tabs/NetworkServicesDetail'
 import { DDNSDetail } from '@/tabs/DDNSDetail'
+import { DDNSConfigEditor } from '@/tabs/DDNSConfigEditor'
 import { DoHResolverEditor } from '@/tabs/DoHResolverEditor'
 import { QueueConfigEditor } from '@/tabs/QueueConfigEditor'
 import { SafeSearchConfigEditor } from '@/tabs/SafeSearchConfigEditor'
@@ -1308,7 +1309,8 @@ function App() {
 
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'services' && <NetworkServicesDetail anon={anon} onFeatures={() => { selectTab('settings'); setSettingsOpen('features-dns') }} onResolvers={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'doh-resolvers', label: 'DoH resolvers' }))} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'doh-resolvers' && <DoHResolverEditor anon={anon} />}
-          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns' && <DDNSDetail anon={anon} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns' && <DDNSDetail anon={anon} onEdit={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'ddns-editor', label: 'DDNS configuration' }))} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns-editor' && <DDNSConfigEditor anon={anon} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'queue' && <ProtectionWorkspace section="queue" anon={anon} timeZone={showBox?.timezone} onRules={() => selectTab('rules')} onEditQueue={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'queue-editor', label: 'Queue configuration' }))} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'queue-editor' && <QueueConfigEditor anon={anon} />}
           {tab === 'network' && !findLast(stack, 'network-detail') && (

@@ -4,10 +4,11 @@ import { Card, CardContent } from '@/components/ui/card'
 import type { Anon } from '@/lib/anonymity'
 import { ddnsFamily, serviceState, useNetworkServiceRead, type DDNSResponse, type DDNSView } from '@/lib/network-service-read'
 
-export function DDNSDetail({ anon }: { anon: Anon | null }) {
+export function DDNSDetail({ anon, onEdit }: { anon: Anon | null; onEdit?: () => void }) {
   const { view, loading, failed, unsupported, reload } = useNetworkServiceRead<DDNSResponse>('/v1/fw-app/ddns')
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">DDNS</h1><Button size="sm" variant="secondary" disabled={loading} onClick={reload}>Reload status</Button></div>
+    {onEdit ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onEdit}>Edit DDNS configuration</Button> : null}
     {failed ? <p role="status" className="text-sm text-destructive">DDNS could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
     {loading && !view ? <p className="text-sm text-muted-foreground">Loading DDNS…</p> : view?.ddns ? <DDNSSnapshot view={view.ddns} anon={anon} /> : !failed ? <p className="text-sm text-muted-foreground">{unsupported ? 'DDNS reads are unavailable on this server.' : 'DDNS settings are unavailable in this snapshot.'}</p> : null}
     <p className="text-xs text-muted-foreground">Reload reads the existing snapshot. It does not request a DDNS update.</p>
@@ -21,6 +22,6 @@ export function DDNSSnapshot({ view, anon }: { view: DDNSView; anon: Anon | null
   return <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3"><h2 className="text-sm font-medium">Reported DDNS settings</h2>{hostname ? <CopyButton value={hostname} label="Copy hostname" /> : null}</div>
     <dl className="divide-y">{rows.map(([label, value]) => <div key={label} className="grid gap-1 px-4 py-3 text-sm sm:grid-cols-[11rem_minmax(0,1fr)]"><dt className="text-muted-foreground">{label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{value}</dd></div>)}</dl>
-    <p className="border-t px-4 py-3 text-xs text-muted-foreground">The reported hostname and router public IP do not establish DNS propagation. Published records, update outcomes and detailed editing are unavailable.</p>
+    <p className="border-t px-4 py-3 text-xs text-muted-foreground">The reported hostname and router public IP do not establish DNS propagation. Published records and update outcomes are unavailable.</p>
   </CardContent></Card>
 }

@@ -25,6 +25,7 @@ const (
 	ActionQueueConfig      = "queue.config"
 	ActionSafeSearchConfig = "protection.safe_search_config"
 	ActionAdBlockConfig    = "protection.adblock_config"
+	ActionDDNSConfig       = "network.ddns_config"
 )
 
 // Actor kind values stored in control_events.actor_kind.
