@@ -26,7 +26,7 @@ const count = (value?: number) => value == null ? '—' : value.toLocaleString()
 const rate = (value?: number) => value == null ? '—' : `${value.toLocaleString()} Mbps`
 const mode = (value?: string) => value ? ({ adaptive: 'Adaptive', static: 'Static', fq_codel: 'FQ-CoDel', cake: 'CAKE', native: 'Native', cloud: 'Cloud', on: 'On', off: 'Off', strict: 'Strict', default: 'Default', moderate: 'Moderate', queued: 'Queued', scanning: 'Scanning', complete: 'Complete', stopped: 'Stopped' }[value] ?? 'Unknown') : 'Unknown'
 
-export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZone, onRules }: { section?: ProtectionSection; anon?: Anon | null; timeZone?: string; onRules?: () => void }) {
+export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZone, onRules, onEditQueue }: { section?: ProtectionSection; anon?: Anon | null; timeZone?: string; onRules?: () => void; onEditQueue?: () => void }) {
   const [storedSection, setSection] = useNavigationViewState<ProtectionSection>('protection.section', 'controls')
   const section = fixedSection ?? (SECTIONS.some(item => item.id === storedSection) ? storedSection : 'controls')
   const [view, setView] = useState<ProtectionEnvelope | null>(null)
@@ -53,6 +53,7 @@ export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZo
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">{TITLE[section]}</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Refresh</Button></div>
     {!fixedSection ? <div className="flex flex-wrap gap-1" role="group" aria-label="Protection sections">{SECTIONS.map(item => <Button key={item.id} size="sm" variant={section === item.id ? 'secondary' : 'ghost'} aria-pressed={section === item.id} onClick={() => setSection(item.id)}>{item.label}</Button>)}</div> : null}
+    {fixedSection === 'queue' && onEditQueue ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onEditQueue}>Edit global configuration</Button> : null}
     {failed ? <p role="status" className="text-sm text-destructive">Settings could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
     {view?.refreshed_at ? <p className="text-xs text-muted-foreground">Control snapshot · {eventDate(shownTime && anon ? anon.shiftTS(shownTime) : shownTime, timeZone)}</p> : null}
     {busy && !view ? <ContentSkeleton label="Loading reported settings" /> : unsupported ? <p className="text-sm text-muted-foreground">These read-only settings are unavailable on this server.</p> : view?.snapshot ? <ProtectionContent view={view.snapshot} section={section} anon={anon} timeZone={timeZone} onRules={onRules} /> : <p className="text-sm text-muted-foreground">{view && !view.status.paired ? 'Pairing is unavailable for this connector.' : 'Reported settings are unavailable from the current source.'}</p>}

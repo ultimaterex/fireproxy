@@ -22,6 +22,7 @@ const (
 	ActionAlarmIgnoreAll = "alarm.ignore_all"
 	ActionClientRename   = "client.rename"
 	ActionDoHResolvers   = "service.doh_resolvers"
+	ActionQueueConfig    = "queue.config"
 )
 
 // Actor kind values stored in control_events.actor_kind.
