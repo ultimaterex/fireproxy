@@ -362,6 +362,13 @@ export type FwAppRule = {
   notes?: string
   direction?: string
   trafficDirection?: string
+  priority?: number
+  qdisc?: string
+  rateLimitMbps?: number
+  cronTime?: string
+  scheduleTimezone?: string
+  durationSeconds?: number
+  expireSeconds?: number
   disabled: boolean
   scope?: string[]
   tags?: string[]

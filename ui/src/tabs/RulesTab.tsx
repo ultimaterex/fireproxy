@@ -60,6 +60,7 @@ import type {
   ViewMode,
 } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { qosRuleFacts, ruleDirectionLabel as directionLabel, ruleScheduleLabel as scheduleLabel } from '@/lib/rule-metadata'
 
 const SECTIONS: { id: FwAppRuleSection; label: string }[] = [
   { id: 'allow', label: 'Allow' },
@@ -188,20 +189,6 @@ function fmtHitBadge(r: FwAppRule): string {
   return when ? `${count} · ${when}` : count
 }
 
-function directionLabel(r: FwAppRule): string {
-  const dir = (r.trafficDirection || r.direction || '').toLowerCase()
-  if (dir === 'outbound' || dir === 'out') return 'Outbound only'
-  if (dir === 'inbound' || dir === 'in') return 'Inbound only'
-  if (dir === 'bidirection' || dir === 'both') return 'Both directions'
-  return 'Always'
-}
-
-function scheduleLabel(r: FwAppRule): string {
-  const raw = r.activatedTime?.trim()
-  if (!raw || isEpochish(raw)) return 'Always'
-  return raw
-}
-
 function fmtQuotaMinutes(mins?: number | null): string | null {
   if (mins == null || !Number.isFinite(mins) || mins <= 0) return null
   const h = Math.floor(mins / 60)
@@ -235,8 +222,8 @@ function metaLine(r: FwAppRule): string {
   }
   const direction = directionLabel(r)
   const schedule = scheduleLabel(r)
-  if (direction === 'Always') return schedule
-  if (schedule === 'Always') return direction
+  if (direction === 'Direction not reported') return schedule
+  if (schedule === 'Schedule not reported') return direction
   return `${direction} · ${schedule}`
 }
 
@@ -1225,7 +1212,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="space-y-1.5">
       <p className="text-xs text-muted-foreground">{label}</p>
-      <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">{children}</div>
+      <div className="min-w-0 rounded-md border bg-muted/30 px-3 py-2 text-sm [overflow-wrap:anywhere]">{children}</div>
     </div>
   )
 }
@@ -1321,7 +1308,10 @@ function RuleDetailSheet({
         {quotaLabel ? <Field label="Quota">{quotaLabel} / day</Field> : null}
         {dayWindow ? <Field label="Day window">from {dayWindow}</Field> : null}
         {!isTimelimit ? <Field label="Schedule">{scheduleLabel(rule)}</Field> : null}
+        {rule.cronTime ? <Field label="Scheduled duration">{rule.durationSeconds == null ? 'Unknown' : `${rule.durationSeconds.toLocaleString()} seconds`}</Field> : null}
+        {rule.cronTime && rule.expireSeconds != null ? <Field label="Reported expiry interval">{rule.expireSeconds.toLocaleString()} seconds from activation</Field> : null}
         {!isTimelimit ? <Field label="Direction">{directionLabel(rule)}</Field> : null}
+        {rule.action === 'qos' ? <div className="space-y-3 border-y py-3">{qosRuleFacts(rule).map(([label, value]) => <Field key={label} label={label}>{value}</Field>)}<p className="text-xs text-muted-foreground">Reported configuration only. Missing values are unknown; platform shaping and effective throughput are not verified.</p></div> : null}
         <Field label="Hits">{fmtHitBadge(rule)}</Field>
         {rule.notes ? <Field label="Notes">{rule.notes}</Field> : null}
         <div className="space-y-1 text-xs text-muted-foreground">
