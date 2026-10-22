@@ -58,6 +58,8 @@ func (c *ObservatoryCache) Clear() {
 
 func cloneObservatorySnapshot(in ObservatorySnapshot) ObservatorySnapshot {
 	out := in
+	out.Services = cloneNetworkServicesView(in.Services)
+	out.DDNS = cloneDDNSView(in.DDNS)
 	if in.Access != nil {
 		access := *in.Access
 		access.Clients = append([]AccessClient{}, in.Access.Clients...)

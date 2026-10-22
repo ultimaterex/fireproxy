@@ -1,0 +1,43 @@
+import type { ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import type { Anon } from '@/lib/anonymity'
+import { globalServicePolicy, serviceState, useNetworkServiceRead, type NetworkServicesView, type ServiceObservation, type ServicesResponse } from '@/lib/network-service-read'
+
+export function NetworkServicesDetail({ anon, onFeatures }: { anon: Anon | null; onFeatures?: () => void }) {
+  const { view, loading, failed, unsupported, reload } = useNetworkServiceRead<ServicesResponse>('/v1/fw-app/services')
+  return <div className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Services</h1><div className="flex flex-wrap gap-2">{onFeatures ? <Button size="sm" variant="ghost" onClick={onFeatures}>Features &amp; DNS</Button> : null}<Button size="sm" variant="secondary" disabled={loading} onClick={reload}>Reload status</Button></div></div>
+    {failed ? <p role="status" className="text-sm text-destructive">Services could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
+    {loading && !view ? <p className="text-sm text-muted-foreground">Loading services…</p> : view?.services ? <NetworkServicesSnapshot services={view.services} anon={anon} /> : !failed ? <p className="text-sm text-muted-foreground">{unsupported ? 'Service reads are unavailable on this server.' : 'Service settings are unavailable in this snapshot.'}</p> : null}
+    <p className="text-xs text-muted-foreground">Reported global settings. Device and network overrides can differ; effective scope and detailed editing are unavailable.</p>
+    {view?.refreshed_at ? <p className="text-xs text-muted-foreground">Snapshot {anon ? 'Time hidden' : new Date(view.refreshed_at).toLocaleString()}</p> : null}
+  </div>
+}
+
+export function NetworkServicesSnapshot({ services: s, anon }: { services: NetworkServicesView; anon: Anon | null }) {
+  const selected = s.selected_resolvers == null ? 'Unavailable' : s.selected_resolvers.length ? s.selected_resolvers.map((label, i) => anon ? `Resolver ${i + 1}` : label).join(' · ') : s.withheld_resolver_labels ? 'Labels withheld' : 'None reported'
+  return <div className="grid min-w-0 gap-3 lg:grid-cols-2">
+    <ServiceCard title="DNS over HTTPS" observation={s.doh} rows={[
+      ['Selected resolvers', selected], ['Available resolver labels', s.available_resolvers?.length ?? '—'],
+      ['Custom resolver entries', s.custom_resolver_count ?? '—'], ['Kill switch setting', serviceState(s.doh_kill_switch)],
+    ]} note={s.withheld_resolver_labels ? `${s.withheld_resolver_labels} URL-like or invalid labels withheld. Custom URLs and stamps are not exposed.` : 'Custom resolver URLs and stamps are not exposed.'} />
+    <ServiceCard title="Unbound" observation={s.unbound} rows={[
+      ['VPN client setting', serviceState(s.unbound_vpn_client)], ['Kill switch override', serviceState(s.unbound_kill_switch)],
+    ]} note="Only explicit user settings are shown; missing overrides stay unavailable." />
+    <ServiceCard title="NTP intercept" observation={s.ntp} rows={[
+      ['Last local NTP check', s.ntp_server_available == null ? 'Unknown' : s.ntp_server_available ? 'Available' : 'Not responding'],
+    ]} note="The local server check does not establish interception coverage or time accuracy." />
+    <ServiceCard title="RADIUS" observation={s.radius} rows={[
+      ['Global client entries', s.radius_client_entries ?? '—'], ['Global user entries', s.radius_user_entries ?? '—'], ['Runtime health', 'Unavailable'],
+    ]} note="Configured global entries only; scoped users can differ. User credentials, client secrets and certificates are not exposed." />
+  </div>
+}
+
+function ServiceCard({ title, observation, rows, note }: { title: string; observation: ServiceObservation; rows: [string, ReactNode][]; note: string }) {
+  return <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
+    <h2 className="border-b px-4 py-3 text-sm font-medium">{title}</h2>
+    <dl className="divide-y">{[['Global feature', serviceState(observation.feature_enabled)], ['Global policy', globalServicePolicy(observation.global_policy)], ...rows].map(([label, value]) => <div key={String(label)} className="flex flex-wrap justify-between gap-x-5 gap-y-1 px-4 py-2 text-sm"><dt className="text-muted-foreground">{label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{value}</dd></div>)}</dl>
+    <p className="border-t px-4 py-3 text-xs text-muted-foreground">{note}</p>
+  </CardContent></Card>
+}

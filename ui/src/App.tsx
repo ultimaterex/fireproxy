@@ -102,6 +102,8 @@ import { AlarmsTab } from '@/tabs/AlarmsTab'
 import { MetricsTab } from '@/tabs/MetricsTab'
 import { UsageDetail } from '@/components/UsageDetail'
 import { NetworkTab } from '@/tabs/NetworkTab'
+import { NetworkServicesDetail } from '@/tabs/NetworkServicesDetail'
+import { DDNSDetail } from '@/tabs/DDNSDetail'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { RulesTab } from '@/tabs/RulesTab'
 import { SettingsTab } from '@/tabs/SettingsTab'
@@ -1292,7 +1294,9 @@ function App() {
             />
           )}
 
-          {tab === 'network' && (
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'services' && <NetworkServicesDetail anon={anon} onFeatures={() => { selectTab('settings'); setSettingsOpen('features-dns') }} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns' && <DDNSDetail anon={anon} />}
+          {tab === 'network' && !findLast(stack, 'network-detail') && (
             <NetworkTab
               network={showNetwork}
               networkState={networkState}
@@ -1306,6 +1310,7 @@ function App() {
               virtWans={showVirtWans}
               nowMs={nowMs}
               onSelectLan={goDevicesLan}
+              onOpenSettings={section => setStack(frames => pushFrame(frames, { kind: 'network-detail', section, label: section === 'services' ? 'Services' : 'DDNS' }))}
             />
           )}
 

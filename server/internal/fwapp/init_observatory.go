@@ -14,6 +14,8 @@ import (
 // ObservatorySnapshot is typed observatory data extracted from fw-app init.
 // Ranked flow slices stay empty when systemFlows has no ranked rows.
 type ObservatorySnapshot struct {
+	Services           *NetworkServicesView
+	DDNS               *DDNSView
 	Access             *AccessInventory
 	AlarmCount         int64
 	PendingAlarmCount  int64
@@ -107,6 +109,8 @@ func ParseInitObservatory(raw []byte) (ObservatorySnapshot, error) {
 	}
 	wanNames := wanNameIndex(root.NetworkConfig, root.LatestAllStateEvents, root.NetworkProfiles)
 	out := ObservatorySnapshot{
+		Services:           ParseNetworkServices(data),
+		DDNS:               ParseDDNS(data),
 		Access:             parseAccessMembers(root.EMembers),
 		AlarmCount:         int64(root.ActiveAlarmCount),
 		PendingAlarmCount:  int64(root.PendingAlarmCount),
