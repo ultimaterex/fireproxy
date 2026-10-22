@@ -6,6 +6,15 @@ import { UsageReport } from '@/components/UsageDetail'
 
 const wan: UsageWAN = { id: 'synthetic-id', name: 'Synthetic WAN', begin: 1700000000, end: 1702678400, upload: 0, download: 10, points: [{ timestamp: 1700000000, upload: 0, download: 5 }, { timestamp: 1700086400, download: 5 }] }
 describe('current billing usage coverage', () => {
+  it('labels stored-cycle starts and preserves unknown end in exports', () => {
+    const historical = { ...wan, end: undefined }
+    const csv = usageCSV(historical, 'UTC', 1700090000, true)
+    expect(csv).toContain('Stored historical billing cycle; end not reported')
+    expect(csv).not.toContain('2023-12-15')
+    const html = renderToStaticMarkup(<UsageReport wan={historical} historical timezone="UTC" captured={1700090000} />)
+    expect(html).toContain('Stored cycle starting')
+    expect(html).toContain('end not reported')
+  })
   it('keeps incomplete directions out of averages and does not add day buckets', () => {
     expect(usageCoverage(wan)).toEqual({ average: undefined, mismatch: false })
     const html = renderToStaticMarkup(<UsageReport wan={wan} timezone="UTC" captured={1700090000} />)
