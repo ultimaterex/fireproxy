@@ -115,6 +115,7 @@ import { AdBlockConfigEditor } from '@/tabs/AdBlockConfigEditor'
 import { ProtectionWorkspace } from '@/tabs/ProtectionWorkspace'
 import { ProtectionScopesEditor } from '@/tabs/ProtectionScopesEditor'
 import { RegionControls } from '@/tabs/RegionControls'
+import { CategoryControls } from '@/tabs/CategoryControls'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { RulesTab } from '@/tabs/RulesTab'
 import { SettingsTab } from '@/tabs/SettingsTab'
@@ -1147,6 +1148,10 @@ function App() {
             <ContentSkeleton label="Loading…" variant={['metrics', 'inventory', 'topology'].includes(tab) ? 'cards' : 'rows'} />
           ) : findLast(stack, 'settings-module') ? (
             <SettingsTab openModule="unifi-sync" onOpenModule={(id) => { if (id == null) setStack((frames) => frames.slice(0, -1)) }} />
+          ) : stack[stack.length - 1]!.kind === 'category-controls' ? (
+            <CategoryControls anon={anon} onRule={id => setStack(frames => pushFrame(frames, { kind: 'category-rule', id, label: 'Category rule' }))} />
+          ) : stack[stack.length - 1]!.kind === 'category-rule' ? (
+            <RulesTab mode={modes.rules} devices={showDevices} tags={showTags} labelTag={labelTag} focusedRuleId={findLast(stack, 'category-rule')!.id} onCloseFocusedRule={() => setStack(frames => frames.slice(0, -1))} onOpenControl={() => { setSettingsOpen('fw-app'); selectTab('settings') }} />
           ) : stack[stack.length - 1]!.kind === 'region-controls' ? (
             <RegionControls anon={anon} onRules={() => selectTab('rules')} />
           ) : stack[stack.length - 1]!.kind === 'protection-scopes' || stack[stack.length - 1]!.kind === 'protection-scope' ? (
@@ -1465,7 +1470,7 @@ function App() {
           )}
 
           {tab === 'history' && <HistoryTab />}
-          {tab === 'protection' && (findLast(stack, 'network-detail')?.section === 'safe-search-editor' ? <SafeSearchConfigEditor anon={anon} /> : findLast(stack, 'network-detail')?.section === 'adblock-editor' ? <AdBlockConfigEditor anon={anon} /> : <ProtectionWorkspace anon={anon} timeZone={showBox?.timezone} devices={showDevices} deviceCatalogAvailable={!!devicesProv.source && devicesProv.source !== 'empty'} deviceCatalogStale={devicesProv.stale} onDevice={openDevice} onRules={() => selectTab('rules')} onEditSafeSearch={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'safe-search-editor', label: 'Safe Search preferences' }))} onEditAdBlock={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'adblock-editor', label: 'Ad Block filter mode' }))} onScopes={service => setStack(frames => pushFrame(frames, { kind: 'protection-scopes', service, label: service === 'adblock' ? 'Ad Block scopes' : 'Safe Search scopes' }))} onRegions={() => setStack(frames => pushFrame(frames, { kind: 'region-controls', label: 'Region rules' }))} />)}
+          {tab === 'protection' && (findLast(stack, 'network-detail')?.section === 'safe-search-editor' ? <SafeSearchConfigEditor anon={anon} /> : findLast(stack, 'network-detail')?.section === 'adblock-editor' ? <AdBlockConfigEditor anon={anon} /> : <ProtectionWorkspace anon={anon} timeZone={showBox?.timezone} devices={showDevices} deviceCatalogAvailable={!!devicesProv.source && devicesProv.source !== 'empty'} deviceCatalogStale={devicesProv.stale} onDevice={openDevice} onRules={() => selectTab('rules')} onEditSafeSearch={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'safe-search-editor', label: 'Safe Search preferences' }))} onEditAdBlock={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'adblock-editor', label: 'Ad Block filter mode' }))} onScopes={service => setStack(frames => pushFrame(frames, { kind: 'protection-scopes', service, label: service === 'adblock' ? 'Ad Block scopes' : 'Safe Search scopes' }))} onRegions={() => setStack(frames => pushFrame(frames, { kind: 'region-controls', label: 'Region rules' }))} onCategories={() => setStack(frames => pushFrame(frames, { kind: 'category-controls', label: 'Category rules' }))} />)}
           {tab === 'flows' && <FlowsTab anon={anon} timeZone={showBox?.timezone} devices={devices} selected={findLast(stack, 'flow')}
             onOpen={selection => setStack(frames => pushFrame(frames, { kind: 'flow', ...selection, label: 'Flow observation' }))}
             onDevice={openDevice} />}

@@ -1,0 +1,33 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"fireproxy/server/internal/fwapp"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestCategoryControlsAPIPassiveNoStore(t *testing.T) {
+	svc := fwAppTestPair(t, nil)
+	svc.SetFetchInit(func(context.Context, fwapp.Creds) (json.RawMessage, error) {
+		return json.RawMessage(`{"policyRules":[{"pid":"42","type":"category","action":"block","target":"lookalike_domain","private":"SECRET"}],"policy":{}}`), nil
+	})
+	svc.SetSendFn(func(context.Context, fwapp.Creds, string, map[string]any, string) (json.RawMessage, error) {
+		t.Fatal("passive category API sent control")
+		return nil, nil
+	})
+	_, mux, _ := fwAppHistServer(t, svc, nil)
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/v1/fw-app/protection/categories", nil))
+	if rr.Code != 200 || rr.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rr.Body.String(), "lookalike_domain") || strings.Contains(rr.Body.String(), "SECRET") {
+		t.Fatalf("unsafe category read %d %s", rr.Code, rr.Body.String())
+	}
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/fw-app/protection/categories", nil))
+	if rr.Code != 405 {
+		t.Fatal("read route accepted write")
+	}
+}

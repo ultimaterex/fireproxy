@@ -29,11 +29,12 @@ type RegionScope struct {
 	Label   string `json:"label"`
 	TagType string `json:"tag_type,omitempty"`
 }
-type RegionRule struct {
+type ScopedControlRule struct {
 	Rule       Rule          `json:"rule"`
 	ScopeKnown bool          `json:"scope_known"`
 	Scopes     []RegionScope `json:"scopes"`
 }
+type RegionRule = ScopedControlRule
 type RegionsView struct {
 	Countries           []string      `json:"countries"`
 	VocabularyAvailable bool          `json:"vocabulary_available"`

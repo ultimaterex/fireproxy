@@ -116,6 +116,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/fw-app/protection/scopes", s.getFWAppProtectionScopes)
 	mux.HandleFunc("PATCH /v1/fw-app/protection/scopes", s.patchFWAppProtectionScope)
 	mux.HandleFunc("GET /v1/fw-app/protection/regions", s.getFWAppRegions)
+	mux.HandleFunc("GET /v1/fw-app/protection/categories", s.getFWAppCategoryControls)
 	mux.HandleFunc("POST /v1/fw-app/protection/regions", s.postFWAppRegion)
 	mux.HandleFunc("POST /v1/fw-app/pair", s.postFWAppPair)
 	mux.HandleFunc("POST /v1/fw-app/ping", s.postFWAppPing)

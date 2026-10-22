@@ -273,6 +273,8 @@ export function RulesTab({
   labelTag,
   onOpenControl,
   onEditQueueRule,
+  focusedRuleId,
+  onCloseFocusedRule,
 }: {
   mode: ViewMode
   devices?: Device[]
@@ -280,6 +282,8 @@ export function RulesTab({
   labelTag?: (id: string, preferType?: string) => string
   onOpenControl: () => void
   onEditQueueRule?: (id: string) => void
+  focusedRuleId?: string
+  onCloseFocusedRule?: () => void
 }) {
   const [anonOn, setAnonOn] = useState(isAnonymityOn)
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
@@ -296,8 +300,9 @@ export function RulesTab({
   const query = anon ? anonymousQuery : privateQuery
   const setQuery = anon ? setAnonymousQuery : setPrivateQuery
   const [sheet, setSheet] = useState<Sheet>(null)
-  const [selectedRuleId, setSelectedRuleId] = useNavigationViewState('rules.selectedRuleId', '')
-  const setSelectedRule = (rule: FwAppRule | null) => setSelectedRuleId(rule?.id || '')
+  const [storedRuleId, setSelectedRuleId] = useNavigationViewState('rules.selectedRuleId', '')
+  const selectedRuleId = focusedRuleId ?? storedRuleId
+  const setSelectedRule = (rule: FwAppRule | null) => { if (focusedRuleId && !rule) onCloseFocusedRule?.(); else setSelectedRuleId(rule?.id || '') }
   const [addAction, setAddAction] = useState<(typeof CREATE_ACTIONS)[number]['id']>('allow')
   const noticeTimer = useRef<number | null>(null)
 
@@ -815,6 +820,7 @@ export function RulesTab({
           }}
         />
       ) : null}
+      {focusedRuleId && !selectedRule && !busy ? <p role="status" className="text-sm text-muted-foreground">The selected rule is unavailable in this Rules response. <Button size="sm" variant="ghost" onClick={onCloseFocusedRule}>Back to category rules</Button></p> : null}
       {selectedRule ? (
         <RuleDetailSheet
           rule={selectedRule}
