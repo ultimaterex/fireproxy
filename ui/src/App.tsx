@@ -100,6 +100,7 @@ import { LegacyTab, type LegacyPage } from '@/tabs/LegacyTab'
 import { alarmTypeLabel } from '@/lib/alarm-presentation'
 import { AlarmsTab } from '@/tabs/AlarmsTab'
 import { MetricsTab } from '@/tabs/MetricsTab'
+import { UsageDetail } from '@/components/UsageDetail'
 import { NetworkTab } from '@/tabs/NetworkTab'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { RulesTab } from '@/tabs/RulesTab'
@@ -1241,7 +1242,8 @@ function App() {
             />
           ) : (
             <>
-          {tab === 'metrics' && (
+          {tab === 'metrics' && findLast(stack, 'usage') && <UsageDetail anon={anon} timeZone={showBox?.timezone} />}
+          {tab === 'metrics' && !findLast(stack, 'usage') && (
             <MetricsTab
               liveInitial={view}
               liveNetwork={showNetwork}
@@ -1254,6 +1256,7 @@ function App() {
               onOpenDevices={() => selectTab('devices')}
               onOpenRules={() => selectTab('rules')}
               onOpenAlarms={() => selectTab('alarms')}
+              onOpenUsage={() => setStack(frames => pushFrame(frames, { kind: 'usage', label: 'WAN data usage' }))}
               onSelectDevice={(mac, label) => openDevice(mac, label)}
               onSelectRegion={(cc, label) => openRegion(cc, label)}
               onDashboard={setDashboard}

@@ -36,6 +36,14 @@ describe('Metrics missing data and time scope', () => {
     expect(markup).toContain('WAN')
     expect(markup).not.toContain('No monthly WAN usage')
   })
+  it('keeps reported WAN scope regardless of interface-like or VPN names', () => {
+    const markup = render({ ...base, monthly_wans: [
+      { uuid: 'one', name: 'eth1', upload: 100, download: 200 },
+      { uuid: 'two', name: 'VPN backup provider', upload: 0, download: 0 },
+    ] })
+    expect(markup).toContain('eth1')
+    expect(markup).toContain('VPN backup provider')
+  })
 
   it('labels lifetime cache hit rate separately from the 24-hour query totals', () => {
     const latest: LatestView = {
