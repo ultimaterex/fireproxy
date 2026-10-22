@@ -133,6 +133,7 @@ func (s *Server) getControlHistory(w http.ResponseWriter, r *http.Request) {
 				controlhist.ActionDNSRecords,
 				controlhist.ActionProtectionScope,
 				controlhist.ActionRegionRule,
+				controlhist.ActionQueueRuleCreate,
 			},
 			controlhist.SchemeUnifi: {
 				controlhist.ActionClientRename,

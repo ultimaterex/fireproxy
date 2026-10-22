@@ -45,6 +45,7 @@ function validFrame(value: unknown): value is NavFrame {
     case 'alarm': return Number.isInteger(frame.aid) && Number(frame.aid) > 0
     case 'usage': return true
     case 'usage-plan': return true
+    case 'queue-create': return true
     case 'region-controls': return true
     case 'category-controls': return true
     case 'category-rule': return text('id') && /^[0-9]{1,20}$/.test(String(frame.id))

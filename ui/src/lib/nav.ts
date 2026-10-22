@@ -10,6 +10,7 @@ export type NavFrame =
   | { kind: 'alarm'; aid: number; label: string }
   | { kind: 'usage'; label: string }
   | { kind: 'usage-plan'; label: string }
+  | { kind: 'queue-create'; label: string }
   | { kind: 'queue-rule'; id: string; label: string }
   | { kind: 'dns-record'; id: string; label: string }
   | { kind: 'protection-scopes'; service: ProtectionService; label: string }
@@ -69,6 +70,7 @@ export function crumbLabel(f: NavFrame, tabLabel: (t: Tab) => string): string {
     case 'alarm':
     case 'usage':
     case 'usage-plan':
+    case 'queue-create':
     case 'queue-rule':
     case 'dns-record':
     case 'protection-scopes':

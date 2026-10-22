@@ -28,6 +28,7 @@ const (
 	ActionDDNSConfig       = "network.ddns_config"
 	ActionUsagePlan        = "usage.plan"
 	ActionQueueRuleConfig  = "queue.rule_config"
+	ActionQueueRuleCreate  = "queue.rule_create"
 	ActionDNSRecords       = "service.dns_records"
 	ActionProtectionScope  = "protection.scope"
 	ActionRegionRule       = "protection.region_rule"

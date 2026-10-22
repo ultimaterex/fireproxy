@@ -116,6 +116,7 @@ import { ProtectionWorkspace } from '@/tabs/ProtectionWorkspace'
 import { ProtectionScopesEditor } from '@/tabs/ProtectionScopesEditor'
 import { RegionControls } from '@/tabs/RegionControls'
 import { CategoryControls } from '@/tabs/CategoryControls'
+import { QueueRuleCreate } from '@/tabs/QueueRuleCreate'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { RulesTab } from '@/tabs/RulesTab'
 import { SettingsTab } from '@/tabs/SettingsTab'
@@ -1148,6 +1149,8 @@ function App() {
             <ContentSkeleton label="Loading…" variant={['metrics', 'inventory', 'topology'].includes(tab) ? 'cards' : 'rows'} />
           ) : findLast(stack, 'settings-module') ? (
             <SettingsTab openModule="unifi-sync" onOpenModule={(id) => { if (id == null) setStack((frames) => frames.slice(0, -1)) }} />
+          ) : stack[stack.length - 1]!.kind === 'queue-create' ? (
+            <QueueRuleCreate anon={anon} onCreated={id => setStack(frames => [...frames.slice(0, -1), { kind: 'queue-rule', id, label: 'Created queue rule' }])} />
           ) : stack[stack.length - 1]!.kind === 'category-controls' ? (
             <CategoryControls anon={anon} onRule={id => setStack(frames => pushFrame(frames, { kind: 'category-rule', id, label: 'Category rule' }))} />
           ) : stack[stack.length - 1]!.kind === 'category-rule' ? (
@@ -1331,7 +1334,7 @@ function App() {
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'doh-resolvers' && <DoHResolverEditor anon={anon} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns' && <DDNSDetail anon={anon} onEdit={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'ddns-editor', label: 'DDNS configuration' }))} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns-editor' && <DDNSConfigEditor anon={anon} />}
-          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'queue' && !findLast(stack, 'queue-rule') && <ProtectionWorkspace section="queue" anon={anon} timeZone={showBox?.timezone} onRules={() => selectTab('rules')} onEditQueue={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'queue-editor', label: 'Queue configuration' }))} onEditQueueRule={id => setStack(frames => pushFrame(frames, { kind: 'queue-rule', id, label: 'Queue rule' }))} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'queue' && !findLast(stack, 'queue-rule') && <ProtectionWorkspace section="queue" anon={anon} timeZone={showBox?.timezone} onRules={() => selectTab('rules')} onEditQueue={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'queue-editor', label: 'Queue configuration' }))} onEditQueueRule={id => setStack(frames => pushFrame(frames, { kind: 'queue-rule', id, label: 'Queue rule' }))} onCreateQueue={() => setStack(frames => pushFrame(frames, { kind: 'queue-create', label: 'Create queue rule' }))} />}
           {findLast(stack, 'queue-rule') && <QueueRuleEditor id={findLast(stack, 'queue-rule')!.id} anon={anon} timeZone={showBox?.timezone} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'queue-editor' && <QueueConfigEditor anon={anon} />}
           {tab === 'network' && !findLast(stack, 'network-detail') && (
