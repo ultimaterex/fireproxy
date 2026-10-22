@@ -1133,6 +1133,7 @@ function App() {
             <SettingsTab openModule="unifi-sync" onOpenModule={(id) => { if (id == null) setStack((frames) => frames.slice(0, -1)) }} />
           ) : selectedDevice ? (
             <DeviceDetail
+              trafficSource={devicesProv.source}
               writesAllowed={!anonOn}
               device={selectedDevice}
               nowMs={showNowMs}

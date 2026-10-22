@@ -129,6 +129,7 @@ export type Device = {
   user_tag_ids?: string[]
   upload?: number
   download?: number
+  traffic_24h?: DeviceTraffic
   top_dests?: RankedFlow[]
   dap?: DAP
   hostname?: string
@@ -142,12 +143,16 @@ export type Device = {
 }
 
 export type DAP = {
+  count_coverage?: Partial<Record<'learned' | 'trusted' | 'blocked', boolean>>
   status: string
   reason?: string
   learned: number
   trusted: number
   blocked: number
 }
+
+export type DeviceTrafficPoint = { ts: number; upload?: number; download?: number }
+export type DeviceTraffic = { begin: number; end: number; upload?: number; download?: number; points: DeviceTrafficPoint[] }
 
 export type NetIface = {
   name: string
