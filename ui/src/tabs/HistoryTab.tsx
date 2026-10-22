@@ -151,6 +151,7 @@ export function HistoryTab() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <p className="w-full text-xs text-muted-foreground">Actions recorded by FireProxy. Upstream Firewalla user and system events are unavailable.</p>
         {SCHEMES.map((id) => (
           <Chip key={id || 'all'} active={scheme === id} onClick={() => setScheme(id)}>
             {id || 'all'}

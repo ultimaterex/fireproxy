@@ -830,7 +830,7 @@ function FirewallaSettings({ onBack }: { onBack: () => void }) {
           aria-expanded={logOpen}
           onClick={() => setLogOpen((o) => !o)}
         >
-          <span>Event log</span>
+          <span>Agent event log</span>
           <span className="inline-flex items-center gap-2 text-muted-foreground">
             {events.length ? `${events.length}` : null}
             <ChevronDown className={cn('size-4 transition-transform', logOpen && 'rotate-180')} />
@@ -838,6 +838,7 @@ function FirewallaSettings({ onBack }: { onBack: () => void }) {
         </button>
         {logOpen ? (
           <CardContent className="space-y-3 border-t px-6 py-3">
+            <p className="text-xs text-muted-foreground">FireProxy agent lifecycle events.</p>
             {logError && showEvents.length > 0 ? <p className="text-sm text-destructive">Events could not be refreshed</p> : null}
             {showEvents.length === 0 ? (
               <p className="text-sm text-muted-foreground">{logBusy ? 'Loading events…' : logError ? 'Events unavailable' : 'No events'}</p>
