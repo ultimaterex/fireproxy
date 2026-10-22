@@ -10,7 +10,8 @@ export type NavFrame =
   | { kind: 'usage'; label: string }
   | { kind: 'usage-plan'; label: string }
   | { kind: 'queue-rule'; id: string; label: string }
-  | { kind: 'network-detail'; section: 'services' | 'ddns' | 'queue' | 'doh-resolvers' | 'queue-editor' | 'safe-search-editor' | 'adblock-editor' | 'ddns-editor'; label: string }
+  | { kind: 'dns-record'; id: string; label: string }
+  | { kind: 'network-detail'; section: 'services' | 'ddns' | 'queue' | 'doh-resolvers' | 'queue-editor' | 'safe-search-editor' | 'adblock-editor' | 'ddns-editor' | 'dns-records'; label: string }
   | { kind: 'upstream-event'; id: string; source: 'system' | 'activity'; begin: number; end: number; label: string }
   | ({ kind: 'flow'; label: string } & FlowSelection)
   | { kind: 'lan'; uuid: string; label: string }
@@ -63,6 +64,7 @@ export function crumbLabel(f: NavFrame, tabLabel: (t: Tab) => string): string {
     case 'usage':
     case 'usage-plan':
     case 'queue-rule':
+    case 'dns-record':
     case 'network-detail':
     case 'upstream-event':
     case 'flow':

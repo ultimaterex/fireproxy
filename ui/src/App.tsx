@@ -104,6 +104,7 @@ import { UsageDetail } from '@/components/UsageDetail'
 import { UsagePlanEditor } from '@/tabs/UsagePlanEditor'
 import { NetworkTab } from '@/tabs/NetworkTab'
 import { NetworkServicesDetail } from '@/tabs/NetworkServicesDetail'
+import { DNSRecordsEditor } from '@/tabs/DNSRecordsEditor'
 import { DDNSDetail } from '@/tabs/DDNSDetail'
 import { DDNSConfigEditor } from '@/tabs/DDNSConfigEditor'
 import { DoHResolverEditor } from '@/tabs/DoHResolverEditor'
@@ -1310,7 +1311,8 @@ function App() {
             />
           )}
 
-          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'services' && <NetworkServicesDetail anon={anon} onFeatures={() => { selectTab('settings'); setSettingsOpen('features-dns') }} onResolvers={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'doh-resolvers', label: 'DoH resolvers' }))} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'services' && <NetworkServicesDetail anon={anon} onFeatures={() => { selectTab('settings'); setSettingsOpen('features-dns') }} onResolvers={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'doh-resolvers', label: 'DoH resolvers' }))} onRecords={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'dns-records', label: 'Custom DNS records' }))} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'dns-records' && <DNSRecordsEditor anon={anon} selectedID={findLast(stack, 'dns-record')?.id} onSelect={id => setStack(frames => pushFrame(frames, { kind: 'dns-record', id, label: 'DNS record' }))} onBack={() => setStack(frames => frames.slice(0, -1))} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'doh-resolvers' && <DoHResolverEditor anon={anon} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns' && <DDNSDetail anon={anon} onEdit={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'ddns-editor', label: 'DDNS configuration' }))} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns-editor' && <DDNSConfigEditor anon={anon} />}

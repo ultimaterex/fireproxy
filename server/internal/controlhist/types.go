@@ -28,6 +28,7 @@ const (
 	ActionDDNSConfig       = "network.ddns_config"
 	ActionUsagePlan        = "usage.plan"
 	ActionQueueRuleConfig  = "queue.rule_config"
+	ActionDNSRecords       = "service.dns_records"
 )
 
 // Actor kind values stored in control_events.actor_kind.
