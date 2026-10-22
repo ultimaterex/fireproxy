@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { ContentSkeleton } from '@/components/Skeleton'
+import { PassiveExternalScan, type ExternalScanView } from '@/components/PassiveExternalScan'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
@@ -9,6 +10,7 @@ import { eventDate } from '@/lib/upstream-events'
 
 export type ProtectionSection = 'queue' | 'controls' | 'adblock' | 'protect' | 'scan'
 export type ProtectionView = {
+  external_scan?: ExternalScanView
   queue?: { enabled?: boolean; mode?: string; discipline?: string; default_rules?: boolean; dscp_override?: boolean; upload_mbps?: number; download_mbps?: number; reported_rules?: number; wans?: QueueWAN[]; wans_omitted?: number }
   controls: { id: string; label: string; runtime_enabled?: boolean; system_policy?: boolean }[]
   safe_search?: { id: string; mode?: string }[]
@@ -83,7 +85,7 @@ export function ProtectionContent({ view, section, anon = null, timeZone, onRule
   ]} /><p className="text-xs text-muted-foreground">Reported rule count includes configured rules and does not establish active enforcement. Device Active Protect remains a separate device-level view. Global DAP mode, MSP engine, optimizer and Firewalla AI state are unavailable from this source.</p></div>
   if (section === 'scan') return <div className="space-y-3"><Facts title="Latest reported weak-password scan" rows={[
     ['Last completed scan', at(view.scan?.last_completed)], ['Task state', mode(view.scan?.latest?.state)], ['Started', at(view.scan?.latest?.started)], ['Ended', at(view.scan?.latest?.ended)], ['Reported device results', count(view.scan?.latest?.reported_hosts)], ['Pending device results', count(view.scan?.latest?.pending_hosts)], ['Reported finding records', count(view.scan?.latest?.findings)], ['Source truncated', status(view.scan?.latest?.truncated)],
-  ]} /><p className="text-xs text-muted-foreground">Passive init metadata only; latest task and findings can be limited. Complete or zero finding records does not establish a clean vulnerability scan. Finding credentials are excluded. External exposure and device-port results are unavailable here.</p></div>
+  ]} /><p className="text-xs text-muted-foreground">Passive init metadata only; latest task and findings can be limited. Complete or zero finding records does not establish a clean vulnerability scan. Finding credentials are excluded. Device-port results are unavailable here.</p><PassiveExternalScan view={view.external_scan} anon={anon} timeZone={timeZone} /></div>
   return <div className="space-y-3">
     {view.controls.map(control => <Facts key={control.id} title={control.label} rows={[["Global service", status(control.runtime_enabled)], ["System policy override", status(control.system_policy)]]} />)}
     <Facts title="Content filtering" rows={[["Configured backend", mode(view.family_mode)], ["Effective scope", 'Unavailable']]} />
