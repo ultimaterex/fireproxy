@@ -9,6 +9,7 @@ export const NAV: { id: Tab; label: string; icon: typeof Activity }[] = [
   { id: 'wireless', label: 'Wireless', icon: Wifi },
   { id: 'audit', label: 'Audit', icon: ClipboardList },
   { id: 'history', label: 'History', icon: History },
+  { id: 'events', label: 'Events', icon: ClipboardList },
   { id: 'devices', label: 'Devices', icon: MonitorSmartphone },
   { id: 'alarms', label: 'Alarms', icon: ShieldAlert },
   { id: 'rules', label: 'Rules', icon: Shield },

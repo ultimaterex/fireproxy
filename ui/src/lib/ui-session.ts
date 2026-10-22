@@ -43,6 +43,9 @@ function validFrame(value: unknown): value is NavFrame {
   if (!text('label')) return false
   switch (frame.kind) {
     case 'alarm': return Number.isInteger(frame.aid) && Number(frame.aid) > 0
+    case 'upstream-event': return text('id') && /^[a-f0-9]{64}$/.test(String(frame.id))
+      && ['system', 'activity'].includes(String(frame.source)) && Number.isSafeInteger(frame.begin) && Number.isSafeInteger(frame.end)
+      && Number(frame.begin) > 0 && Number(frame.end) > Number(frame.begin) && Number(frame.end) - Number(frame.begin) <= 31 * 86400000
     case 'settings-module': return frame.module === 'unifi-sync'
     case 'lan': return text('uuid')
     case 'group': return text('id') && (frame.tagType == null || ['group', 'user', 'device'].includes(String(frame.tagType)))

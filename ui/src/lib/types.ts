@@ -652,6 +652,7 @@ export type Tab =
   | 'wireless'
   | 'audit'
   | 'history'
+  | 'events'
   | 'devices'
   | 'alarms'
   | 'rules'

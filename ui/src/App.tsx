@@ -108,6 +108,7 @@ import { TopologyTab } from '@/tabs/TopologyTab'
 import { WirelessTab, WirelessAPDetail, WirelessNetworkDetail, apLabel, netKey, clientLabel } from '@/tabs/WirelessTab'
 import { AuditTab, type AuditFocus, type AuditSectionId } from '@/tabs/AuditTab'
 import { HistoryTab } from '@/tabs/HistoryTab'
+import { EventsTab } from '@/tabs/EventsTab'
 import { LogsTab } from '@/tabs/LogsTab'
 import {
   countUnsnoozedOffline,
@@ -1423,6 +1424,9 @@ function App() {
           )}
 
           {tab === 'history' && <HistoryTab />}
+          {tab === 'events' && <EventsTab anon={anon} timeZone={showBox?.timezone} selected={findLast(stack, 'upstream-event')}
+            onOpen={(id, source, begin, end) => setStack((frames) => pushFrame(frames, { kind: 'upstream-event', id, source, begin, end, label: 'Event' }))}
+            onHistory={() => selectTab('history')} onAgent={() => { selectTab('settings'); setSettingsOpen('firewalla') }} />}
 
           {tab === 'logs' && <LogsTab />}
 

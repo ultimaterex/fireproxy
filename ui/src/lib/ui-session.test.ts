@@ -13,6 +13,13 @@ function storage(raw: string | null = null) {
 }
 
 describe('reload UI session', () => {
+  it('restores upstream event details using a bounded opaque identity', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'events' }, { kind: 'upstream-event', id: 'a'.repeat(64), source: 'activity', begin: 1700000000000, end: 1700086400000, label: 'Event' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+  })
   it('round-trips list preferences including collapsed group Sets', () => {
     const states = new Map([['devices', new Map<string, unknown>([
       ['devices.sort', { key: 'download', dir: 'desc' }], ['devices.collapsed', new Set(['LAN'])],
