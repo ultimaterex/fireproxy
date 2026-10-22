@@ -30,6 +30,7 @@ const (
 	ActionQueueRuleConfig  = "queue.rule_config"
 	ActionDNSRecords       = "service.dns_records"
 	ActionProtectionScope  = "protection.scope"
+	ActionRegionRule       = "protection.region_rule"
 )
 
 // Actor kind values stored in control_events.actor_kind.
