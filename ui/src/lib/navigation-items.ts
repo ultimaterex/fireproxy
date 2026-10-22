@@ -14,6 +14,7 @@ export const NAV: { id: Tab; label: string; icon: typeof Activity }[] = [
   { id: 'devices', label: 'Devices', icon: MonitorSmartphone },
   { id: 'alarms', label: 'Alarms', icon: ShieldAlert },
   { id: 'rules', label: 'Rules', icon: Shield },
+  { id: 'protection', label: 'Protection', icon: Shield },
   { id: 'groups', label: 'Groups', icon: Users },
   { id: 'logs', label: 'Logs', icon: ScrollText },
 ]

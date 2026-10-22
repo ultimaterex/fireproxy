@@ -654,6 +654,7 @@ export type Tab =
   | 'history'
   | 'events'
   | 'flows'
+  | 'protection'
   | 'devices'
   | 'alarms'
   | 'rules'

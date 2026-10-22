@@ -44,7 +44,7 @@ type NetworkTabProps = {
   onSelectLan: (uuid: string) => void
   networkState?: 'loading' | 'ready' | 'error'
   routerPorts?: RouterPort[]
-  onOpenSettings?: (section: 'services' | 'ddns') => void
+  onOpenSettings?: (section: 'services' | 'ddns' | 'queue') => void
 }
 const VPN_GRID =
   'grid w-full grid-cols-1 items-center gap-2 px-6 py-3 text-sm lg:grid-cols-[minmax(0,1fr)_minmax(0,12rem)_minmax(0,1fr)] lg:gap-x-3'
@@ -125,7 +125,7 @@ export function NetworkTab({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold tracking-tight">Network</h1>{onOpenSettings ? <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => onOpenSettings('services')}>Services</Button><Button size="sm" variant="secondary" onClick={() => onOpenSettings('ddns')}>DDNS</Button></div> : null}</div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold tracking-tight">Network</h1>{onOpenSettings ? <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => onOpenSettings('queue')}>Smart Queue</Button><Button size="sm" variant="secondary" onClick={() => onOpenSettings('services')}>Services</Button><Button size="sm" variant="secondary" onClick={() => onOpenSettings('ddns')}>DDNS</Button></div> : null}</div>
       {networkState === 'error' && network.length > 0 ? <p role="status" className="text-sm text-muted-foreground">Network data could not be refreshed. Showing the last received interfaces.</p> : null}
 
       <Card className="gap-0 py-0">

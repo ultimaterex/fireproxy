@@ -104,6 +104,7 @@ import { UsageDetail } from '@/components/UsageDetail'
 import { NetworkTab } from '@/tabs/NetworkTab'
 import { NetworkServicesDetail } from '@/tabs/NetworkServicesDetail'
 import { DDNSDetail } from '@/tabs/DDNSDetail'
+import { ProtectionWorkspace } from '@/tabs/ProtectionWorkspace'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { RulesTab } from '@/tabs/RulesTab'
 import { SettingsTab } from '@/tabs/SettingsTab'
@@ -1297,6 +1298,7 @@ function App() {
 
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'services' && <NetworkServicesDetail anon={anon} onFeatures={() => { selectTab('settings'); setSettingsOpen('features-dns') }} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns' && <DDNSDetail anon={anon} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'queue' && <ProtectionWorkspace section="queue" anon={anon} timeZone={showBox?.timezone} onRules={() => selectTab('rules')} />}
           {tab === 'network' && !findLast(stack, 'network-detail') && (
             <NetworkTab
               network={showNetwork}
@@ -1311,7 +1313,7 @@ function App() {
               virtWans={showVirtWans}
               nowMs={nowMs}
               onSelectLan={goDevicesLan}
-              onOpenSettings={section => setStack(frames => pushFrame(frames, { kind: 'network-detail', section, label: section === 'services' ? 'Services' : 'DDNS' }))}
+              onOpenSettings={section => setStack(frames => pushFrame(frames, { kind: 'network-detail', section, label: section === 'services' ? 'Services' : section === 'queue' ? 'Smart Queue' : 'DDNS' }))}
             />
           )}
 
@@ -1433,6 +1435,7 @@ function App() {
           )}
 
           {tab === 'history' && <HistoryTab />}
+          {tab === 'protection' && <ProtectionWorkspace anon={anon} timeZone={showBox?.timezone} onRules={() => selectTab('rules')} />}
           {tab === 'flows' && <FlowsTab anon={anon} timeZone={showBox?.timezone} devices={devices} selected={findLast(stack, 'flow')}
             onOpen={selection => setStack(frames => pushFrame(frames, { kind: 'flow', ...selection, label: 'Flow observation' }))}
             onDevice={openDevice} />}

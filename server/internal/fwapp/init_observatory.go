@@ -16,6 +16,7 @@ import (
 type ObservatorySnapshot struct {
 	Services           *NetworkServicesView
 	DDNS               *DDNSView
+	Protection         *ProtectionView
 	Access             *AccessInventory
 	AlarmCount         int64
 	PendingAlarmCount  int64
@@ -111,6 +112,7 @@ func ParseInitObservatory(raw []byte) (ObservatorySnapshot, error) {
 	out := ObservatorySnapshot{
 		Services:           ParseNetworkServices(data),
 		DDNS:               ParseDDNS(data),
+		Protection:         parseProtectionInit(data),
 		Access:             parseAccessMembers(root.EMembers),
 		AlarmCount:         int64(root.ActiveAlarmCount),
 		PendingAlarmCount:  int64(root.PendingAlarmCount),
