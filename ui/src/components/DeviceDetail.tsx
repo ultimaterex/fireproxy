@@ -180,6 +180,7 @@ export function DeviceDetail({
   onRenamed,
   onDNSUpdated,
   onGroupUpdated,
+  onOpenFlows,
 }: {
   device: DeviceDetailModel
   nowMs: number
@@ -195,6 +196,7 @@ export function DeviceDetail({
   onRenamed?: (mac: string, name: string) => void
   onDNSUpdated?: (mac: string, hostname: string) => void
   onGroupUpdated?: (mac: string, tagIds: string[]) => void
+  onOpenFlows?: () => void
 }) {
   const [sectionValue, setSection] = useNavigationViewState('device.section', 'activity')
   const section = ['protection', 'details'].includes(sectionValue) ? sectionValue : 'activity'
@@ -570,6 +572,7 @@ export function DeviceDetail({
         : null}
 
       <DeviceTrafficCard showHistory={section === 'activity'} history={device.traffic_24h} upload={device.upload} download={device.download} periodKnown={trafficSource === 'agent'} />
+      {section === 'activity' && onOpenFlows ? <div><Button size="sm" variant="secondary" onClick={onOpenFlows}>Explore device flows</Button></div> : null}
       <div className="grid grid-cols-3 gap-1 rounded-lg border p-1 sm:flex" role="group" aria-label="Device sections">
         {(['activity', 'protection', 'details'] as const).map((tab) => <Button key={tab} type="button" className="min-w-0 text-xs transition-colors sm:text-sm" variant={section === tab ? 'secondary' : 'ghost'} size="sm" aria-pressed={section === tab} onClick={() => setSection(tab)}>{tab[0].toUpperCase() + tab.slice(1)}</Button>)}
       </div>

@@ -13,6 +13,13 @@ function storage(raw: string | null = null) {
 }
 
 describe('reload UI session', () => {
+  it('retains a device and its nested flow explorer on reload', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'devices' }, { kind: 'device', mac: '02:00:00:00:00:01', label: 'Test' }, { kind: 'device-flows', mac: '02:00:00:00:00:01', label: 'Device flows' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+  })
   it('restores upstream event details using a bounded opaque identity', () => {
     storage()
     const session = readUiSession()

@@ -1139,11 +1139,17 @@ function App() {
             <ContentSkeleton label="Loading…" variant={['metrics', 'inventory', 'topology'].includes(tab) ? 'cards' : 'rows'} />
           ) : findLast(stack, 'settings-module') ? (
             <SettingsTab openModule="unifi-sync" onOpenModule={(id) => { if (id == null) setStack((frames) => frames.slice(0, -1)) }} />
+          ) : findLast(stack, 'device-flows') && ['device-flows', 'flow'].includes(stack[stack.length - 1]!.kind) ? (
+            <FlowsTab anon={anon} timeZone={showBox?.timezone} devices={devices}
+              initialDevice={findLast(stack, 'device-flows')!.mac}
+              selected={stack[stack.length - 1]!.kind === 'flow' ? findLast(stack, 'flow') : undefined}
+              onOpen={selection => setStack(frames => pushFrame(frames, { kind: 'flow', ...selection, label: 'Flow observation' }))} />
           ) : selectedDevice ? (
             <DeviceDetail
               trafficSource={devicesProv.source}
               writesAllowed={!anonOn}
               device={selectedDevice}
+              onOpenFlows={() => setStack(frames => pushFrame(frames, { kind: 'device-flows', mac: selectedDeviceMac!, label: 'Device flows' }))}
               nowMs={showNowMs}
               lan={
                 selectedDevice.intf_uuid

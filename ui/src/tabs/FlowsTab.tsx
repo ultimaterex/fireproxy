@@ -11,13 +11,13 @@ import { eventDate } from '@/lib/upstream-events'
 
 type FlowDevice = { mac: string; name?: string }
 
-export function FlowsTab({ anon, timeZone, devices = [], selected, onOpen, onDevice }: {
-  anon: Anon | null; timeZone?: string; devices?: FlowDevice[]; selected?: FlowSelection
+export function FlowsTab({ anon, timeZone, devices = [], initialDevice = '', selected, onOpen, onDevice }: {
+  anon: Anon | null; timeZone?: string; devices?: FlowDevice[]; initialDevice?: string; selected?: FlowSelection
   onOpen: (selection: FlowSelection) => void; onDevice?: (mac: string, label: string) => void
 }) {
   const [savedScope, setScope] = useNavigationViewState('flows.scope', 'network')
   const [savedOutcome, setOutcome] = useNavigationViewState('flows.outcome', 'all')
-  const [savedDevice, setDevice] = useNavigationViewState('flows.device', '')
+  const [savedDevice, setDevice] = useNavigationViewState('flows.device', initialDevice)
   const [hours, setHours] = useNavigationViewState('flows.hours', '24')
   const [savedEnd, setEnd] = useNavigationViewState('flows.end', () => Date.now())
   const [privateQuery, setPrivateQuery] = useNavigationViewState('flows.query', '')

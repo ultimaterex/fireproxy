@@ -17,6 +17,7 @@ export type NavFrame =
   | { kind: 'ap'; mac: string; label: string }
   | { kind: 'ssid'; key: string; label: string }
   | { kind: 'device'; mac: string; label: string }
+  | { kind: 'device-flows'; mac: string; label: string }
   | { kind: 'region'; cc: string; label: string }
   | { kind: 'topo-switch'; mac: string; label: string }
   | { kind: 'topo-port'; mac: string; port: string; label: string }
@@ -68,6 +69,7 @@ export function crumbLabel(f: NavFrame, tabLabel: (t: Tab) => string): string {
     case 'ap':
     case 'ssid':
     case 'device':
+    case 'device-flows':
     case 'region':
     case 'topo-switch':
     case 'topo-port':
