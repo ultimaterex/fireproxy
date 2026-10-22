@@ -95,6 +95,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/fw-app/usage", s.getFWAppUsage)
 	mux.HandleFunc("GET /v1/fw-app/usage/history", s.getFWAppUsageHistory)
 	mux.HandleFunc("GET /v1/fw-app/services", s.getFWAppNetworkServices)
+	mux.HandleFunc("GET /v1/fw-app/services/doh/resolvers", s.getFWAppDoHResolvers)
+	mux.HandleFunc("PATCH /v1/fw-app/services/doh/resolvers", s.patchFWAppDoHResolvers)
 	mux.HandleFunc("GET /v1/fw-app/ddns", s.getFWAppDDNS)
 	mux.HandleFunc("GET /v1/fw-app/protection", s.getFWAppProtection)
 	mux.HandleFunc("POST /v1/fw-app/pair", s.postFWAppPair)

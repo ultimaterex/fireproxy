@@ -123,6 +123,7 @@ func (s *Server) getControlHistory(w http.ResponseWriter, r *http.Request) {
 				controlhist.ActionRuleEmergency,
 				controlhist.ActionAlarmIgnore,
 				controlhist.ActionAlarmIgnoreAll,
+				controlhist.ActionDoHResolvers,
 			},
 			controlhist.SchemeUnifi: {
 				controlhist.ActionClientRename,

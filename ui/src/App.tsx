@@ -104,6 +104,7 @@ import { UsageDetail } from '@/components/UsageDetail'
 import { NetworkTab } from '@/tabs/NetworkTab'
 import { NetworkServicesDetail } from '@/tabs/NetworkServicesDetail'
 import { DDNSDetail } from '@/tabs/DDNSDetail'
+import { DoHResolverEditor } from '@/tabs/DoHResolverEditor'
 import { ProtectionWorkspace } from '@/tabs/ProtectionWorkspace'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { RulesTab } from '@/tabs/RulesTab'
@@ -1296,7 +1297,8 @@ function App() {
             />
           )}
 
-          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'services' && <NetworkServicesDetail anon={anon} onFeatures={() => { selectTab('settings'); setSettingsOpen('features-dns') }} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'services' && <NetworkServicesDetail anon={anon} onFeatures={() => { selectTab('settings'); setSettingsOpen('features-dns') }} onResolvers={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'doh-resolvers', label: 'DoH resolvers' }))} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'doh-resolvers' && <DoHResolverEditor anon={anon} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns' && <DDNSDetail anon={anon} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'queue' && <ProtectionWorkspace section="queue" anon={anon} timeZone={showBox?.timezone} onRules={() => selectTab('rules')} />}
           {tab === 'network' && !findLast(stack, 'network-detail') && (

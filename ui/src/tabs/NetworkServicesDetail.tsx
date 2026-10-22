@@ -4,13 +4,14 @@ import { Card, CardContent } from '@/components/ui/card'
 import type { Anon } from '@/lib/anonymity'
 import { globalServicePolicy, serviceState, useNetworkServiceRead, type NetworkServicesView, type ServiceObservation, type ServicesResponse } from '@/lib/network-service-read'
 
-export function NetworkServicesDetail({ anon, onFeatures }: { anon: Anon | null; onFeatures?: () => void }) {
+export function NetworkServicesDetail({ anon, onFeatures, onResolvers }: { anon: Anon | null; onFeatures?: () => void; onResolvers?: () => void }) {
   const { view, loading, failed, unsupported, reload } = useNetworkServiceRead<ServicesResponse>('/v1/fw-app/services')
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Services</h1><div className="flex flex-wrap gap-2">{onFeatures ? <Button size="sm" variant="ghost" onClick={onFeatures}>Features &amp; DNS</Button> : null}<Button size="sm" variant="secondary" disabled={loading} onClick={reload}>Reload status</Button></div></div>
     {failed ? <p role="status" className="text-sm text-destructive">Services could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
+    {onResolvers ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onResolvers}>Select DoH resolvers</Button> : null}
     {loading && !view ? <p className="text-sm text-muted-foreground">Loading services…</p> : view?.services ? <NetworkServicesSnapshot services={view.services} anon={anon} /> : !failed ? <p className="text-sm text-muted-foreground">{unsupported ? 'Service reads are unavailable on this server.' : 'Service settings are unavailable in this snapshot.'}</p> : null}
-    <p className="text-xs text-muted-foreground">Reported global settings. Device and network overrides can differ; effective scope and detailed editing are unavailable.</p>
+    <p className="text-xs text-muted-foreground">Reported global settings. Device and network overrides can differ; effective scope is unavailable.</p>
     {view?.refreshed_at ? <p className="text-xs text-muted-foreground">Snapshot {anon ? 'Time hidden' : new Date(view.refreshed_at).toLocaleString()}</p> : null}
   </div>
 }
