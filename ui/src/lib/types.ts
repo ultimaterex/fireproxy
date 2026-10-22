@@ -653,6 +653,7 @@ export type Tab =
   | 'audit'
   | 'history'
   | 'events'
+  | 'flows'
   | 'devices'
   | 'alarms'
   | 'rules'

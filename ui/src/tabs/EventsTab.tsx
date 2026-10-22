@@ -17,7 +17,10 @@ export function EventsTab({ anon, timeZone, selected, onOpen, onHistory, onAgent
   const [savedEnd, setEnd] = useNavigationViewState('events.end', () => Date.now())
   const end = selected?.end ?? savedEnd
   useEffect(() => { setEnd(value => value) }, [setEnd])
-  const [query, setQuery] = useNavigationViewState('events.query', '')
+  const [privateQuery, setPrivateQuery] = useNavigationViewState('events.query', '')
+  const [anonymousQuery, setAnonymousQuery] = useNavigationViewState('events.anonymousQuery', '')
+  const query = anon ? anonymousQuery : privateQuery
+  const setQuery = anon ? setAnonymousQuery : setPrivateQuery
   const [kind, setKind] = useNavigationViewState('events.kind', '')
   const [page, setPage] = useNavigationViewState('events.page', 0)
   const [view, setView] = useState<UpstreamEventsView | null>(null)

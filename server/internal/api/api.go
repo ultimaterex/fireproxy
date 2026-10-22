@@ -91,6 +91,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/fw-app/status", s.getFWAppStatus)
 	mux.HandleFunc("GET /v1/fw-app/access", s.getFWAppAccess)
 	mux.HandleFunc("GET /v1/fw-app/events", s.getFWAppEvents)
+	mux.HandleFunc("GET /v1/fw-app/flows", s.getFWAppFlows)
 	mux.HandleFunc("GET /v1/fw-app/usage", s.getFWAppUsage)
 	mux.HandleFunc("GET /v1/fw-app/services", s.getFWAppNetworkServices)
 	mux.HandleFunc("GET /v1/fw-app/ddns", s.getFWAppDDNS)

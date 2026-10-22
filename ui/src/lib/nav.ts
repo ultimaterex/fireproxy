@@ -1,4 +1,5 @@
 import type { Tab } from '@/lib/types'
+import type { FlowSelection } from '@/lib/flows'
 
 export type WirelessMode = 'radios' | 'networks' | 'clients'
 
@@ -9,6 +10,7 @@ export type NavFrame =
   | { kind: 'usage'; label: string }
   | { kind: 'network-detail'; section: 'services' | 'ddns'; label: string }
   | { kind: 'upstream-event'; id: string; source: 'system' | 'activity'; begin: number; end: number; label: string }
+  | ({ kind: 'flow'; label: string } & FlowSelection)
   | { kind: 'lan'; uuid: string; label: string }
   | { kind: 'group'; id: string; label: string; tagType?: 'group' | 'user' | 'device' }
   | { kind: 'ports'; macs: string[]; label: string }
@@ -58,6 +60,7 @@ export function crumbLabel(f: NavFrame, tabLabel: (t: Tab) => string): string {
     case 'usage':
     case 'network-detail':
     case 'upstream-event':
+    case 'flow':
     case 'settings-module':
     case 'lan':
     case 'group':

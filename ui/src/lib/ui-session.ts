@@ -44,6 +44,11 @@ function validFrame(value: unknown): value is NavFrame {
   switch (frame.kind) {
     case 'alarm': return Number.isInteger(frame.aid) && Number(frame.aid) > 0
     case 'usage': return true
+    case 'flow': return text('id') && /^[a-f0-9]{64}$/.test(String(frame.id))
+      && ['network', 'local'].includes(String(frame.scope)) && ['all', 'observed', 'blocked'].includes(String(frame.outcome))
+      && text('device') && (!frame.device || /^(?:[a-f0-9]{2}:){5}[a-f0-9]{2}$/i.test(String(frame.device)))
+      && Number.isSafeInteger(frame.begin) && Number.isSafeInteger(frame.end) && Number(frame.begin) > 0
+      && Number(frame.end) > Number(frame.begin) && Number(frame.end) - Number(frame.begin) <= 31 * 86400000
     case 'network-detail': return ['services', 'ddns'].includes(String(frame.section))
     case 'upstream-event': return text('id') && /^[a-f0-9]{64}$/.test(String(frame.id))
       && ['system', 'activity'].includes(String(frame.source)) && Number.isSafeInteger(frame.begin) && Number.isSafeInteger(frame.end)
