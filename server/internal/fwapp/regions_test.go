@@ -17,6 +17,9 @@ func regionsTestService(t *testing.T) (*Service, map[string]any, *int) {
 	svc.SetFetchInit(func(context.Context, Creds) (json.RawMessage, error) { raw, _ := json.Marshal(root); return raw, nil })
 	svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
 		if mtype == MTypeGet {
+			if data["item"] == "policies" {
+				return completeRuleFixture(t, root["policyRules"]), nil
+			}
 			if data["item"] != "country:supported" {
 				t.Fatal("wrong discovery getter")
 			}

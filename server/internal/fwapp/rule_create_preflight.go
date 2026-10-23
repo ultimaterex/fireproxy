@@ -71,22 +71,12 @@ func (s *Service) preflightRuleCreate(ctx context.Context, req CreateRuleRequest
 	if err != nil || !paired || creds.SymKey == "" {
 		return state, ErrNotPaired
 	}
-	raw, err := s.sendGet(ctx, map[string]any{"item": "policies", "value": map[string]any{"includingDisabled": true, "limit": 4096, "offset": 0}})
+	inventory, err := s.readPolicyInventory(ctx)
 	if err != nil {
 		return state, ErrRuleCreateUnavailable
 	}
-	data, err := unwrapCmdData(raw)
-	if err != nil {
-		return state, ErrRuleCreateUnavailable
-	}
-	var result struct {
-		Policies []json.RawMessage `json:"policies"`
-		Number   *int              `json:"number"`
-	}
-	if json.Unmarshal(data, &result) != nil || result.Policies == nil || result.Number == nil || *result.Number < 0 || *result.Number > 4096 || len(result.Policies) != *result.Number {
-		return state, ErrRuleCreateUnavailable
-	}
-	rows := result.Policies
+	rows := inventory.Rows
+	state.existingIDs = inventory.IDs
 	// Explicit MAC selectors remain supported even before a device is observed.
 	// A group selector, however, must still exist: unresolved tags can otherwise
 	// lose their intended scope in the source's enforcement path.
@@ -122,17 +112,6 @@ func (s *Service) preflightRuleCreate(ctx context.Context, req CreateRuleRequest
 	}
 	for _, raw := range rows {
 		fields := protectionObject(raw)
-		id := protectionText(fields["pid"])
-		if id == "" {
-			var number json.Number
-			if json.Unmarshal(fields["pid"], &number) == nil {
-				id = number.String()
-			}
-		}
-		if !queueRuleID.MatchString(id) || state.existingIDs[id] {
-			return state, ErrRuleCreateUnavailable
-		}
-		state.existingIDs[id] = true
 		action := protectionText(fields["action"])
 		if action == "" {
 			action = "block"

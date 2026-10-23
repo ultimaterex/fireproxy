@@ -15,14 +15,17 @@ func TestCategoryControlsAPIPassiveNoStore(t *testing.T) {
 	svc.SetFetchInit(func(context.Context, fwapp.Creds) (json.RawMessage, error) {
 		return json.RawMessage(`{"policyRules":[{"pid":"42","type":"category","action":"block","target":"lookalike_domain","private":"SECRET"}],"policy":{}}`), nil
 	})
-	svc.SetSendFn(func(context.Context, fwapp.Creds, string, map[string]any, string) (json.RawMessage, error) {
+	svc.SetSendFn(func(_ context.Context, _ fwapp.Creds, mtype string, data map[string]any, _ string) (json.RawMessage, error) {
+		if mtype == fwapp.MTypeGet && data["item"] == "policies" {
+			return json.RawMessage(`{"code":200,"data":{"policies":[{"pid":"42","type":"category","action":"block","target":"lookalike_domain","private":"SECRET"}],"number":1}}`), nil
+		}
 		t.Fatal("passive category API sent control")
 		return nil, nil
 	})
 	_, mux, _ := fwAppHistServer(t, svc, nil)
 	rr := httptest.NewRecorder()
 	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/v1/fw-app/protection/categories", nil))
-	if rr.Code != 200 || rr.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rr.Body.String(), "lookalike_domain") || strings.Contains(rr.Body.String(), "SECRET") {
+	if rr.Code != 200 || rr.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rr.Body.String(), "lookalike_domain") || !strings.Contains(rr.Body.String(), `"inventory_rules":1`) || strings.Contains(rr.Body.String(), "SECRET") {
 		t.Fatalf("unsafe category read %d %s", rr.Code, rr.Body.String())
 	}
 	rr = httptest.NewRecorder()

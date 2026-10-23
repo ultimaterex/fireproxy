@@ -9,6 +9,7 @@ import (
 
 type CategoryControlsView struct {
 	Rules              []ScopedControlRule `json:"rules"`
+	InventoryRules     int                 `json:"inventory_rules"`
 	RulesOmitted       int                 `json:"rules_omitted,omitempty"`
 	ScopesOmitted      int                 `json:"scopes_omitted,omitempty"`
 	MissingInventories []string            `json:"missing_inventories,omitempty"`
@@ -41,7 +42,25 @@ func (s *Service) GetCategoryControls(ctx context.Context) (CategoryControlsView
 	if err != nil {
 		return CategoryControlsView{}, ErrProtectionScopesUnavailable
 	}
-	view, err := parseCategoryControls(data)
+	inventory, inventoryErr := s.readPolicyInventory(ctx)
+	s.mu.Lock()
+	pairChanged := generation != s.pairGeneration
+	s.mu.Unlock()
+	if pairChanged {
+		return CategoryControlsView{}, ErrNotPaired
+	}
+	if inventoryErr != nil {
+		return CategoryControlsView{}, ErrPolicyInventoryUnavailable
+	}
+	var root map[string]json.RawMessage
+	if json.Unmarshal(data, &root) != nil || root == nil {
+		return CategoryControlsView{}, ErrProtectionScopesUnavailable
+	}
+	policies, _ := json.Marshal(inventory.Rows)
+	root["policyRules"] = policies
+	combined, _ := json.Marshal(root)
+	view, err := parseCategoryControls(combined)
+	view.InventoryRules = len(inventory.Rows)
 	s.mu.Lock()
 	changed := generation != s.pairGeneration
 	s.mu.Unlock()

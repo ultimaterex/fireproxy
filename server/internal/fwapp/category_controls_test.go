@@ -11,7 +11,10 @@ import (
 
 func TestCategoryControlsExactSelectorsAndReadOnly(t *testing.T) {
 	svc, root, _ := regionsTestService(t)
-	svc.SetSendFn(func(context.Context, Creds, string, map[string]any, string) (json.RawMessage, error) {
+	svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, _ string) (json.RawMessage, error) {
+		if mtype == MTypeGet && data["item"] == "policies" {
+			return completeRuleFixture(t, root["policyRules"]), nil
+		}
 		t.Fatal("category read sent a control command")
 		return nil, nil
 	})
@@ -48,7 +51,9 @@ func TestCategoryControlsExactSelectorsAndReadOnly(t *testing.T) {
 	if err != nil || empty.Rules == nil || len(empty.Rules) != 0 {
 		t.Fatal("known empty lost")
 	}
-	delete(root, "policyRules")
+	svc.SetSendFn(func(context.Context, Creds, string, map[string]any, string) (json.RawMessage, error) {
+		return json.RawMessage(`{"code":200,"data":{"policies":null,"number":0}}`), nil
+	})
 	if _, err := svc.GetCategoryControls(context.Background()); err == nil {
 		t.Fatal("absent rules became empty")
 	}
@@ -74,5 +79,42 @@ func TestCategoryControlsBoundsAndInvalidIdentity(t *testing.T) {
 	})
 	if _, err := svc.GetCategoryControls(context.Background()); !errors.Is(err, ErrNotPaired) {
 		t.Fatal("pair change leaked snapshot")
+	}
+}
+
+func TestCategoryControlsUsesUnfilteredIndexIncludingInactiveScopes(t *testing.T) {
+	svc, root, _ := regionsTestService(t)
+	root["policyRules"] = []any{}
+	rows := []any{
+		map[string]any{"pid": "42", "type": "category", "action": "block", "target": "porn", "disabled": "1", "scope": []string{"02:00:00:00:00:99"}},
+		map[string]any{"pid": "43", "type": "category", "action": "allow", "target": "games"},
+		map[string]any{"pid": "44", "type": "dns", "action": "qos", "target": "synthetic.invalid"},
+	}
+	gets := 0
+	svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, _ string) (json.RawMessage, error) {
+		if mtype != MTypeGet || data["item"] != "policies" {
+			t.Fatal("category read attempted mutation or wrong getter")
+		}
+		gets++
+		return completeRuleFixture(t, rows), nil
+	})
+	view, err := svc.GetCategoryControls(context.Background())
+	if err != nil || gets != 1 || view.InventoryRules != 3 || len(view.Rules) != 2 {
+		t.Fatalf("unfiltered category inventory %+v %v", view, err)
+	}
+	if !view.Rules[0].Rule.Disabled || view.Rules[0].ScopeKnown || view.Rules[0].Rule.ScopeLabel != "Scope not fully identified" || view.Rules[0].Rule.Scope[0] != "02:00:00:00:00:99" {
+		t.Fatal("inactive selector was omitted or became global")
+	}
+}
+func TestCategoryControlsRejectsPartialIndexInsteadOfFallingBackToInit(t *testing.T) {
+	svc, root, _ := regionsTestService(t)
+	root["policyRules"] = []any{map[string]any{"pid": "42", "type": "category", "action": "block", "target": "porn"}}
+	for _, reply := range []string{`{"code":200,"data":{"policies":[],"number":1}}`, `{"code":200,"data":{"policies":[],"number":4097}}`, `{"code":200,"data":{"policies":[{"pid":"42"},{"pid":"42"}],"number":2}}`} {
+		svc.SetSendFn(func(context.Context, Creds, string, map[string]any, string) (json.RawMessage, error) {
+			return json.RawMessage(reply), nil
+		})
+		if _, err := svc.GetCategoryControls(context.Background()); !errors.Is(err, ErrPolicyInventoryUnavailable) {
+			t.Fatal("partial index became a full/empty category read", err)
+		}
 	}
 }
