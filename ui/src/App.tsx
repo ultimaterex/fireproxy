@@ -115,6 +115,7 @@ import { AdBlockConfigEditor } from '@/tabs/AdBlockConfigEditor'
 import { ProtectionWorkspace } from '@/tabs/ProtectionWorkspace'
 import { ProtectionScopesEditor } from '@/tabs/ProtectionScopesEditor'
 import { RegionControls } from '@/tabs/RegionControls'
+import { CategoryRuleEditor } from '@/tabs/CategoryRuleEditor'
 import { CategoryControls } from '@/tabs/CategoryControls'
 import { QueueRuleCreate } from '@/tabs/QueueRuleCreate'
 import { DNSRecordCreate } from '@/tabs/DNSRecordCreate'
@@ -1154,8 +1155,10 @@ function App() {
             <DNSRecordCreate anon={anon} onCreated={id => setStack(frames => [...frames.slice(0, -1), { kind: 'dns-record', id, label: 'Created DNS mapping' }])} />
           ) : stack[stack.length - 1]!.kind === 'queue-create' ? (
             <QueueRuleCreate anon={anon} onCreated={id => setStack(frames => [...frames.slice(0, -1), { kind: 'queue-rule', id, label: 'Created queue rule' }])} />
+          ) : stack[stack.length - 1]!.kind === 'category-config' ? (
+            <CategoryRuleEditor id={findLast(stack, 'category-config')!.id} anon={anon} timeZone={showBox?.timezone} />
           ) : stack[stack.length - 1]!.kind === 'category-controls' ? (
-            <CategoryControls anon={anon} onRule={id => setStack(frames => pushFrame(frames, { kind: 'category-rule', id, label: 'Category rule' }))} />
+            <CategoryControls anon={anon} onEdit={id => setStack(frames => pushFrame(frames, { kind: 'category-config', id, label: 'Category metadata' }))} onRule={id => setStack(frames => pushFrame(frames, { kind: 'category-rule', id, label: 'Category rule' }))} />
           ) : stack[stack.length - 1]!.kind === 'category-rule' ? (
             <RulesTab mode={modes.rules} devices={showDevices} tags={showTags} labelTag={labelTag} focusedRuleId={findLast(stack, 'category-rule')!.id} onCloseFocusedRule={() => setStack(frames => frames.slice(0, -1))} onOpenControl={() => { setSettingsOpen('fw-app'); selectTab('settings') }} />
           ) : stack[stack.length - 1]!.kind === 'region-controls' ? (

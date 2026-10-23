@@ -18,6 +18,7 @@ export type NavFrame =
   | { kind: 'region-controls'; label: string }
   | { kind: 'category-controls'; label: string }
   | { kind: 'category-rule'; id: string; label: string }
+  | { kind: 'category-config'; id: string; label: string }
   | ({ kind: 'protection-scope'; label: string } & ProtectionScopeSelection)
   | { kind: 'network-detail'; section: 'services' | 'ddns' | 'queue' | 'doh-resolvers' | 'queue-editor' | 'safe-search-editor' | 'adblock-editor' | 'ddns-editor' | 'dns-records'; label: string }
   | { kind: 'upstream-event'; id: string; source: 'system' | 'activity'; begin: number; end: number; label: string }
@@ -78,6 +79,7 @@ export function crumbLabel(f: NavFrame, tabLabel: (t: Tab) => string): string {
     case 'protection-scopes':
     case 'region-controls':
     case 'category-controls':
+    case 'category-config':
     case 'category-rule':
     case 'protection-scope':
     case 'network-detail':

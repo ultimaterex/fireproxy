@@ -13,6 +13,13 @@ function storage(raw: string | null = null) {
 }
 
 describe('reload UI session', () => {
+  it('restores category metadata under its original filtered list', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'protection' }, { kind: 'category-controls', label: 'Category rules' }, { kind: 'category-config', id: '42', label: 'Category metadata' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+  })
   it('retains a device and its nested flow explorer on reload', () => {
     storage()
     const session = readUiSession()
