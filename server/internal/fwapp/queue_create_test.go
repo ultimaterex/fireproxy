@@ -182,3 +182,128 @@ func TestQueueCreationRevisionTelemetryAndTargets(t *testing.T) {
 		}
 	}
 }
+
+func queueCountryFixture(t *testing.T) (*Service, map[string]any, *int, *[]string) {
+	svc, root, writes := queueCreationFixture(t)
+	original := svc.sendFn
+	codes := []string{"US", "CA"}
+	svc.SetSendFn(func(ctx context.Context, c Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		if mtype == MTypeGet && data["item"] == "country:supported" {
+			if target != "0.0.0.0" {
+				t.Fatal("non-global vocabulary read")
+			}
+			raw, _ := json.Marshal(map[string]any{"code": 200, "data": map[string]any{"supported": codes}})
+			return raw, nil
+		}
+		return original(ctx, c, mtype, data, target)
+	})
+	return svc, root, writes, &codes
+}
+func TestQueueCountryCreationVocabularyRevisionAndExactWrite(t *testing.T) {
+	svc, root, writes, codes := queueCountryFixture(t)
+	ctx := context.Background()
+	base, _ := svc.GetQueueCreation(ctx)
+	view, err := svc.GetQueueCountryCreation(ctx)
+	if err != nil || !view.Writable || !view.CountryVocabulary || view.MatchType != "country" || len(view.Countries) != 2 || base.Revision == view.Revision {
+		t.Fatal("country inventory missing", view, err)
+	}
+	req := queueCreationRequest(view)
+	req.Type = "country"
+	req.Target = "US"
+	for _, target := range []string{"us", "ZZ", "USA", "../US"} {
+		bad := req
+		bad.Target = target
+		if _, err := svc.CreateQueueRule(ctx, bad); !errors.Is(err, ErrQueueCreateInvalid) || *writes != 0 {
+			t.Fatal("unsupported country wrote", target, err)
+		}
+	}
+	*codes = []string{"US"}
+	if _, err := svc.CreateQueueRule(ctx, req); !errors.Is(err, ErrQueueCreateConflict) || *writes != 0 {
+		t.Fatal("changed vocabulary not revision-bound", err)
+	}
+	view, _ = svc.GetQueueCountryCreation(ctx)
+	req.Revision = view.Revision
+	result, err := svc.CreateQueueRule(ctx, req)
+	if err != nil || result.Rule == nil || !result.Attempted || *writes != 1 {
+		t.Fatal("country create", result, err)
+	}
+	row := root["policyRules"].([]any)[0].(map[string]any)
+	if row["type"] != "country" || row["target"] != "US" || row["action"] != "qos" || len(row) != 10 {
+		t.Fatal("unexpected country payload", row)
+	}
+}
+func TestQueueCountryCreationUnavailableAndAdvancedMatches(t *testing.T) {
+	for _, mode := range []string{"missing", "empty", "targets", "negated", "paused"} {
+		t.Run(mode, func(t *testing.T) {
+			svc, root, writes, codes := queueCountryFixture(t)
+			switch mode {
+			case "missing":
+				*codes = nil
+			case "empty":
+				*codes = []string{}
+			default:
+				row := map[string]any{"pid": "42", "type": "country", "target": "US", "action": "qos", "trafficDirection": "upload", "disabled": "1", "tag": []string{"intf:lan-one"}}
+				if mode == "targets" {
+					row["targets"] = []string{"CA", "US"}
+					row["target"] = "CA"
+				}
+				if mode == "negated" {
+					row["remoteNegate"] = true
+					row["target"] = "CA"
+				}
+				root["policyRules"] = []any{row}
+			}
+			view, err := svc.GetQueueCountryCreation(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := queueCreationRequest(view)
+			req.Type = "country"
+			req.Target = "US"
+			_, err = svc.CreateQueueRule(context.Background(), req)
+			if *writes != 0 || err == nil {
+				t.Fatal("unsafe country create", mode, err)
+			}
+			base, err := svc.GetQueueCreation(context.Background())
+			if err != nil || !base.Writable {
+				t.Fatal("country-only restriction disabled DNS/IP", err)
+			}
+		})
+	}
+}
+func TestQueueCountryCreationReadbackRequiresSupportedTarget(t *testing.T) {
+	svc, _, writes, codes := queueCountryFixture(t)
+	original := svc.sendFn
+	svc.SetSendFn(func(ctx context.Context, c Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		raw, err := original(ctx, c, mtype, data, target)
+		if mtype == MTypeCmd {
+			*codes = []string{"CA"}
+		}
+		return raw, err
+	})
+	view, _ := svc.GetQueueCountryCreation(context.Background())
+	req := queueCreationRequest(view)
+	req.Type = "country"
+	req.Target = "US"
+	result, err := svc.CreateQueueRule(context.Background(), req)
+	if !errors.Is(err, ErrQueueCreateUncertain) || !result.Attempted || *writes != 1 {
+		t.Fatal("disappeared supported country confirmed", err)
+	}
+}
+
+func TestQueueCountryCreationRejectsPairChangeDuringVocabularyRead(t *testing.T) {
+	svc, _, writes, _ := queueCountryFixture(t)
+	original := svc.sendFn
+	svc.SetSendFn(func(ctx context.Context, c Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		raw, err := original(ctx, c, mtype, data, target)
+		if mtype == MTypeGet && data["item"] == "country:supported" {
+			svc.mu.Lock()
+			svc.pairGeneration++
+			svc.mu.Unlock()
+		}
+		return raw, err
+	})
+	if _, err := svc.GetQueueCountryCreation(context.Background()); !errors.Is(err, ErrNotPaired) || *writes != 0 {
+		t.Fatal("mixed pair vocabulary returned", err)
+	}
+}

@@ -17,7 +17,16 @@ func (s *Server) getFWAppQueueCreation(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unavailable", 503)
 		return
 	}
-	view, err := svc.GetQueueCreation(r.Context())
+	match := r.URL.Query().Get("match")
+	if match != "" && match != "country" {
+		http.Error(w, "invalid queue match", 400)
+		return
+	}
+	read := svc.GetQueueCreation
+	if match == "country" {
+		read = svc.GetQueueCountryCreation
+	}
+	view, err := read(r.Context())
 	if err != nil {
 		http.Error(w, "queue rules unavailable", 502)
 		return

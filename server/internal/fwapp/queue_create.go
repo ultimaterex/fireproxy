@@ -22,13 +22,17 @@ var (
 )
 
 type QueueCreationView struct {
-	Rules              []ScopedControlRule `json:"rules"`
-	Scopes             []RegionScope       `json:"scopes"`
-	Revision           string              `json:"revision"`
-	Writable           bool                `json:"writable"`
-	RulesOmitted       int                 `json:"rules_omitted,omitempty"`
-	ScopesOmitted      int                 `json:"scopes_omitted,omitempty"`
-	MissingInventories []string            `json:"missing_inventories,omitempty"`
+	MatchType           string              `json:"match_type,omitempty"`
+	Countries           []string            `json:"countries,omitempty"`
+	CountryVocabulary   bool                `json:"country_vocabulary,omitempty"`
+	CountryMatchUnknown bool                `json:"country_match_unknown,omitempty"`
+	Rules               []ScopedControlRule `json:"rules"`
+	Scopes              []RegionScope       `json:"scopes"`
+	Revision            string              `json:"revision"`
+	Writable            bool                `json:"writable"`
+	RulesOmitted        int                 `json:"rules_omitted,omitempty"`
+	ScopesOmitted       int                 `json:"scopes_omitted,omitempty"`
+	MissingInventories  []string            `json:"missing_inventories,omitempty"`
 }
 type QueueCreateRequest struct {
 	Revision         string  `json:"revision"`
@@ -53,6 +57,10 @@ type queueCreationState struct {
 }
 
 func queueCreateTarget(typ, target string) (string, bool) {
+	if typ == "country" {
+		code := strings.ToUpper(strings.TrimSpace(target))
+		return code, regionCode.MatchString(code)
+	}
 	if typ == "dns" {
 		domain, ok := dnsDomain(target)
 		// Domain matching, not wildcard syntax or literal IP matching.
@@ -103,6 +111,15 @@ func parseQueueCreation(data []byte) (QueueCreationView, error) {
 			continue
 		}
 		stable = append(stable, regionCanonical(raw))
+		if protectionText(fields["type"]) == "country" {
+			// Multi-target and negated country policies can overlap a different
+			// primary target. Do not turn the normalized row into a safe match.
+			for _, key := range []string{"targets", "remoteNegate"} {
+				if raw, exists := fields[key]; exists && string(raw) != "null" && string(raw) != "[]" && string(raw) != "false" && string(raw) != "0" {
+					view.CountryMatchUnknown = true
+				}
+			}
+		}
 		if len(view.Rules) >= 512 {
 			view.RulesOmitted++
 			continue
@@ -178,6 +195,40 @@ func (s *Service) GetQueueCreation(ctx context.Context) (QueueCreationView, erro
 	state, err := s.readQueueCreation(ctx)
 	return state.view, err
 }
+
+// Country creation uses a separate fresh vocabulary-bound revision. Existing
+// DNS/IP creation remains usable when country discovery is unavailable.
+func (s *Service) readQueueCountryCreation(ctx context.Context) (queueCreationState, error) {
+	state, err := s.readQueueCreation(ctx)
+	if err != nil {
+		return state, err
+	}
+	state.view.Countries = []string{}
+	state.view.MatchType = "country"
+	raw, getErr := s.sendGet(ctx, map[string]any{"item": "country:supported", "value": map[string]any{}})
+	if getErr == nil {
+		codes, available := parseRegionVocabulary(raw)
+		state.view.CountryVocabulary = available
+		if codes != nil {
+			state.view.Countries = codes
+		}
+	}
+	s.mu.Lock()
+	changed := state.generation != s.pairGeneration
+	s.mu.Unlock()
+	if changed {
+		return queueCreationState{}, ErrNotPaired
+	}
+	state.view.Writable = state.view.Writable && state.view.CountryVocabulary && len(state.view.Countries) > 0 && !state.view.CountryMatchUnknown
+	canonical, _ := json.Marshal([]any{"country", state.view.Revision, state.view.Countries, state.view.CountryVocabulary})
+	sum := sha256.Sum256(canonical)
+	state.view.Revision = hex.EncodeToString(sum[:])
+	return state, nil
+}
+func (s *Service) GetQueueCountryCreation(ctx context.Context) (QueueCreationView, error) {
+	state, err := s.readQueueCountryCreation(ctx)
+	return state.view, err
+}
 func (s *Service) CreateQueueRule(ctx context.Context, request QueueCreateRequest) (QueueCreateResult, error) {
 	// Serialize against existing rule edits as well as other creates in this process.
 	queueRuleMutation.Lock()
@@ -187,13 +238,26 @@ func (s *Service) CreateQueueRule(ctx context.Context, request QueueCreateReques
 	if !valid || target != request.Target || !ValidDoHRevision(request.Revision) || !validProtectionScope(request.Kind, request.ID) || (request.TrafficDirection != "upload" && request.TrafficDirection != "download") || (request.Priority != 2 && request.Priority != 4 && request.Priority != 6) || (request.Discipline != "fq_codel" && request.Discipline != "cake") || math.IsNaN(request.RateLimitMbps) || math.IsInf(request.RateLimitMbps, 0) || request.RateLimitMbps <= 0 || request.RateLimitMbps > 10240 {
 		return result, ErrQueueCreateInvalid
 	}
-	state, err := s.readQueueCreation(ctx)
+	read := s.readQueueCreation
+	if request.Type == "country" {
+		read = s.readQueueCountryCreation
+	}
+	state, err := read(ctx)
 	if err != nil {
 		return result, err
 	}
 	result.View = state.view
 	if !state.view.Writable || state.view.Revision != request.Revision {
 		return result, ErrQueueCreateConflict
+	}
+	if request.Type == "country" {
+		supported := false
+		for _, code := range state.view.Countries {
+			supported = supported || code == target
+		}
+		if !supported {
+			return result, ErrQueueCreateInvalid
+		}
 	}
 	var selected *RegionScope
 	for _, scope := range state.view.Scopes {
@@ -242,9 +306,18 @@ func (s *Service) CreateQueueRule(ctx context.Context, request QueueCreateReques
 			return result, ErrQueueCreateUncertain
 		}
 	}
-	after, readErr := s.readQueueCreation(ctx)
+	after, readErr := read(ctx)
 	if readErr != nil || after.generation != state.generation {
 		return result, ErrQueueCreateUncertain
+	}
+	if request.Type == "country" {
+		supported := false
+		for _, code := range after.view.Countries {
+			supported = supported || code == target
+		}
+		if !after.view.CountryVocabulary || !supported || after.view.CountryMatchUnknown {
+			return result, ErrQueueCreateUncertain
+		}
 	}
 	for _, row := range after.view.Rules {
 		rule := row.Rule

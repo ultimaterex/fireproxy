@@ -29,3 +29,15 @@ it('compares recognized selectors separately from missing inventory labels',()=>
  expect(queueCreationChanges({...view,rules:[row]},draft).valid).toBe(true)
  expect(queueCreationChanges({...view,rules:[{...row,selector_known:false}]},draft).valid).toBe(false)
 })
+
+
+it('requires a reported country and blocks matching paused country QoS rules',()=>{
+ const countryView={...view,countries:['CA','US'],country_vocabulary:true}
+ const countryDraft={...draft,type:'country',target:'us'}
+ expect(queueCreationChanges(countryView,countryDraft)).toMatchObject({valid:true,target:'US',patch:{type:'country',target:'US'}})
+ for(const changes of [{countries:[]},{country_vocabulary:false},{country_match_unknown:true}]) expect(queueCreationChanges({...countryView,...changes},countryDraft).valid).toBe(false)
+ expect(queueCreationChanges(countryView,{...countryDraft,target:'ZZ'}).valid).toBe(false)
+ const row={rule:{id:'42',action:'qos',type:'country',target:'US',trafficDirection:'upload',section:'other' as const,disabled:true,hitCount:0},scope_known:true,scopes:view.scopes}
+ expect(queueCreationChanges({...countryView,rules:[row]},countryDraft)).toMatchObject({valid:false,duplicate:true})
+ expect(queueCreationChanges({...countryView,rules:[row]},{...countryDraft,target:'CA'}).valid).toBe(true)
+})
