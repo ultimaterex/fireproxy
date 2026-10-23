@@ -4,8 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"sort"
-	"strings"
 )
 
 type DDNSWAN struct {
@@ -18,44 +16,7 @@ type DDNSWANSelection struct {
 }
 
 func setDDNSWANView(data []byte, policy map[string]any, view *DDNSConfigView) {
-	view.WANs = []DDNSWAN{}
-	var root struct {
-		Profiles json.RawMessage `json:"networkProfiles"`
-	}
-	_ = json.Unmarshal(data, &root)
-	var profiles map[string]json.RawMessage
-	if len(root.Profiles) > 0 && string(root.Profiles) != "null" && json.Unmarshal(root.Profiles, &profiles) == nil && profiles != nil && len(profiles) <= 256 {
-		view.WANSelectionAvailable = true
-		seen := map[string]bool{}
-		for key, raw := range profiles {
-			var p struct {
-				UUID string `json:"uuid"`
-				Type string `json:"type"`
-				Intf string `json:"intf"`
-			}
-			if json.Unmarshal(raw, &p) != nil {
-				view.WANSelectionAvailable = false
-				break
-			}
-			if p.Type != "wan" {
-				continue
-			}
-			id := p.UUID
-			if id == "" {
-				id = key
-			}
-			if id != key || !protectionScopeID.MatchString(id) || seen[id] || strings.TrimSpace(p.Intf) == "" || len(p.Intf) > 128 || strings.ContainsAny(p.Intf, "\r\n\x00") {
-				view.WANSelectionAvailable = false
-				break
-			}
-			seen[id] = true
-			view.WANs = append(view.WANs, DDNSWAN{ID: id, Name: p.Intf})
-		}
-	}
-	if !view.WANSelectionAvailable {
-		view.WANs = []DDNSWAN{}
-	}
-	sort.Slice(view.WANs, func(i, j int) bool { return view.WANs[i].ID < view.WANs[j].ID })
+	view.WANs, view.WANSelectionAvailable = reportedWANInventory(data)
 	view.WANMode = "automatic"
 	if value, exists := policy["wanUUID"]; exists && ddnsSelectorPresent(value) {
 		view.WANMode = "unreported"

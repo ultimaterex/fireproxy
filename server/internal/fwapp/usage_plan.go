@@ -33,6 +33,8 @@ type UsagePlanWAN struct {
 	UsagePlanScope
 }
 type UsagePlanView struct {
+	ReportedWANs          []DDNSWAN `json:"reported_wans"`
+	WANInventoryAvailable bool      `json:"wan_inventory_available"`
 	UsagePlanScope
 	WANs           []UsagePlanWAN `json:"wans"`
 	FeatureEnabled *bool          `json:"feature_enabled,omitempty"`
@@ -41,6 +43,7 @@ type UsagePlanView struct {
 	BlockedReason  string         `json:"blocked_reason,omitempty"`
 }
 type UsagePlanWANPatch struct {
+	Create          bool   `json:"create,omitempty"`
 	InheritTotal    bool   `json:"inherit_total,omitempty"`
 	InheritResetDay bool   `json:"inherit_reset_day,omitempty"`
 	ID              string `json:"id"`
@@ -170,6 +173,25 @@ func (s *Service) readUsagePlan(ctx context.Context) (usagePlanState, error) {
 		return usagePlanState{}, ErrNotPaired
 	}
 	state, err := parseUsagePlan(raw)
+	if err != nil {
+		return state, err
+	}
+	catalog, catalogErr := s.sendGet(ctx, map[string]any{"item": "networkProfiles", "value": map[string]any{}})
+	state.view.ReportedWANs = []DDNSWAN{}
+	if catalogErr == nil {
+		if data, e := unwrapCmdData(catalog); e == nil {
+			state.view.ReportedWANs, state.view.WANInventoryAvailable = reportedWANInventory(data)
+		}
+	}
+	encoded, _ := json.Marshal([]any{state.config, state.view.ReportedWANs, state.view.WANInventoryAvailable})
+	sum := sha256.Sum256(encoded)
+	state.view.Revision = hex.EncodeToString(sum[:])
+	s.mu.Lock()
+	changed = generation != s.pairGeneration
+	s.mu.Unlock()
+	if changed {
+		return usagePlanState{}, ErrNotPaired
+	}
 	state.generation = generation
 	return state, err
 }
@@ -197,7 +219,7 @@ func (s *Service) UpdateUsagePlan(ctx context.Context, patch UsagePlanPatch) (Us
 	}
 	seen := map[string]bool{}
 	for _, wan := range patch.WANs {
-		if !usagePlanWANID.MatchString(wan.ID) || seen[wan.ID] || !validPlanScope(wan.UsagePlanScope) || wan.InheritTotal && wan.TotalBytes != nil || wan.InheritResetDay && wan.ResetDay != nil {
+		if !usagePlanWANID.MatchString(wan.ID) || seen[wan.ID] || wan.Create && (wan.TotalBytes == nil || wan.ResetDay == nil || wan.InheritTotal || wan.InheritResetDay) || !validPlanScope(wan.UsagePlanScope) || wan.InheritTotal && wan.TotalBytes != nil || wan.InheritResetDay && wan.ResetDay != nil {
 			return result, ErrUsagePlanInvalid
 		}
 		seen[wan.ID] = true
@@ -220,7 +242,26 @@ func (s *Service) UpdateUsagePlan(ctx context.Context, patch UsagePlanPatch) (Us
 	for _, wan := range patch.WANs {
 		wans, _ := state.config["wanConfs"].(map[string]any)
 		entry, exists := wans[wan.ID].(map[string]any)
-		if !exists {
+		if wan.Create {
+			if exists || !state.view.WANInventoryAvailable || len(wans) >= 64 {
+				return result, ErrUsagePlanInvalid
+			}
+			found := false
+			for _, reported := range state.view.ReportedWANs {
+				if reported.ID == wan.ID {
+					found = true
+				}
+			}
+			if !found {
+				return result, ErrUsagePlanInvalid
+			}
+			if wans == nil {
+				wans = map[string]any{}
+				state.config["wanConfs"] = wans
+			}
+			entry = map[string]any{"enable": false}
+			wans[wan.ID] = entry
+		} else if !exists {
 			return result, ErrUsagePlanInvalid
 		}
 		setPlanScope(entry, wan.UsagePlanScope)
@@ -252,6 +293,19 @@ func (s *Service) UpdateUsagePlan(ctx context.Context, patch UsagePlanPatch) (Us
 	}
 	after, readErr := s.readUsagePlan(ctx)
 	actual, _ := json.Marshal(after.config)
+	for _, wan := range patch.WANs {
+		if wan.Create {
+			found := false
+			for _, reported := range after.view.ReportedWANs {
+				if reported.ID == wan.ID {
+					found = true
+				}
+			}
+			if !after.view.WANInventoryAvailable || !found {
+				return result, ErrUsagePlanUncertain
+			}
+		}
+	}
 	s.mu.Lock()
 	changed := state.generation != s.pairGeneration
 	if !changed && readErr == nil && bytes.Equal(expected, actual) {
@@ -286,6 +340,10 @@ func UsagePlanHistory(view UsagePlanView, patch UsagePlanPatch) map[string]any {
 			for _, wan := range view.WANs {
 				if change.ID == wan.ID {
 					entry := fields(wan.UsagePlanScope, change.UsagePlanScope)
+					if change.Create {
+						entry["created"] = true
+						entry["alarm_enabled"] = false
+					}
 					if change.InheritTotal {
 						entry["total_bytes"] = wan.TotalBytes
 					}

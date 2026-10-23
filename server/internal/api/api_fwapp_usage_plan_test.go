@@ -15,6 +15,9 @@ func TestUsagePlanEndpointPreservesScopesAndBlocksLossyWrites(t *testing.T) {
 	config := map[string]any{"total": 1000000000, "date": 15, "wanConfs": map[string]any{"synthetic-wan": map[string]any{"date": 20, "enable": true, "opaque": "SECRET"}}}
 	writes := 0
 	svc.SetSendFn(func(_ context.Context, _ fwapp.Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		if mtype == fwapp.MTypeGet && data["item"] == "networkProfiles" {
+			return json.RawMessage(`{"code":200,"data":{"networkProfiles":{"wan-new":{"uuid":"wan-new","type":"wan","intf":"eth9","policy":{"private":"SECRET"}}}}}`), nil
+		}
 		if data["item"] != "dataPlan" {
 			t.Fatal("unexpected item")
 		}
@@ -53,6 +56,22 @@ func TestUsagePlanEndpointPreservesScopesAndBlocksLossyWrites(t *testing.T) {
 	if rr.Code != 409 || writes != 1 {
 		t.Fatal("stale retry wrote")
 	}
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, nil))
+	if rr.Code != 200 || json.Unmarshal(rr.Body.Bytes(), &view) != nil || !view.WANInventoryAvailable {
+		t.Fatal("new WAN catalog unavailable")
+	}
+	addition := `{"revision":"` + view.Revision + `","wans":[{"id":"wan-new","create":true,"total_bytes":500000000,"reset_day":5}]}`
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPatch, path, strings.NewReader(addition)))
+	if rr.Code != 200 || writes != 2 || config["wanConfs"].(map[string]any)["wan-new"].(map[string]any)["enable"] != false || config["wanConfs"].(map[string]any)["synthetic-wan"].(map[string]any)["opaque"] != "SECRET" {
+		t.Fatalf("new WAN %d %s", rr.Code, rr.Body.String())
+	}
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/v1/history", nil))
+	if strings.Contains(rr.Body.String(), "wan-new") || strings.Contains(rr.Body.String(), "SECRET") || !strings.Contains(rr.Body.String(), `"alarm_enabled":false`) {
+		t.Fatal("new WAN history unsafe or incomplete")
+	}
 	config["future"] = "SECRET"
 	rr = httptest.NewRecorder()
 	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, nil))
@@ -61,13 +80,13 @@ func TestUsagePlanEndpointPreservesScopesAndBlocksLossyWrites(t *testing.T) {
 	}
 	rr = httptest.NewRecorder()
 	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPatch, path, strings.NewReader(`{"revision":"`+view.Revision+`","reset_day":1}`)))
-	if rr.Code != 409 || writes != 1 {
+	if rr.Code != 409 || writes != 2 {
 		t.Fatal("lossy setter used")
 	}
 	for _, bad := range []string{`{"revision":"` + view.Revision + `","enable":true}`, `{"revision":"` + view.Revision + `","reset_day":1.5}`, `{"revision":"` + view.Revision + `","total_bytes":9007199254740992}`, `{"revision":"` + view.Revision + `"} {}`} {
 		rr = httptest.NewRecorder()
 		mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPatch, path, strings.NewReader(bad)))
-		if rr.Code != 400 || writes != 1 {
+		if rr.Code != 400 || writes != 2 {
 			t.Fatal("invalid patch accepted")
 		}
 	}

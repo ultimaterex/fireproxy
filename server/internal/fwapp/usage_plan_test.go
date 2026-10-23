@@ -14,10 +14,16 @@ func usagePlanTestService(t *testing.T) (*Service, *map[string]any, *int) {
 	config := map[string]any{"total": json.Number("1000000000000"), "date": json.Number("15"), "wanConfs": map[string]any{"wan-a": map[string]any{"total": json.Number("500000000000"), "date": json.Number("20"), "enable": true, "opaque": map[string]any{"counter": json.Number("9007199254740993")}}, "wan-b": map[string]any{"enable": false}}}
 	writes := new(int)
 	svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		if mtype == MTypeGet && data["item"] == "networkProfiles" {
+			return json.RawMessage(`{"code":200,"data":{"networkProfiles":{}}}`), nil
+		}
 		if data["item"] != "dataPlan" {
 			t.Fatal("unexpected item")
 		}
 		if mtype == MTypeGet {
+			if data["item"] == "networkProfiles" {
+				return json.RawMessage(`{"code":200,"data":{"networkProfiles":{}}}`), nil
+			}
 			raw, _ := json.Marshal(map[string]any{"code": 200, "data": map[string]any{"dataPlan": config, "enable": false}})
 			return raw, nil
 		}
@@ -116,8 +122,11 @@ func TestUsagePlanReadbackRequiredAndNoRetry(t *testing.T) {
 		svc, config, writes := usagePlanTestService(t)
 		view, _ := svc.GetUsagePlan(context.Background())
 		day := 1
-		svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, _ map[string]any, _ string) (json.RawMessage, error) {
+		svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, _ string) (json.RawMessage, error) {
 			if mtype == MTypeGet {
+				if data["item"] == "networkProfiles" {
+					return json.RawMessage(`{"code":200,"data":{"networkProfiles":{}}}`), nil
+				}
 				raw, _ := json.Marshal(map[string]any{"code": 200, "data": map[string]any{"dataPlan": *config}})
 				return raw, nil
 			}
@@ -176,8 +185,11 @@ func TestUsagePlanWANInheritanceRejectsAmbiguousAndUnverifiedWrites(t *testing.T
 			t.Fatal("ambiguous or missing WAN wrote")
 		}
 	}
-	svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, _ map[string]any, _ string) (json.RawMessage, error) {
+	svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, _ string) (json.RawMessage, error) {
 		if mtype == MTypeGet {
+			if data["item"] == "networkProfiles" {
+				return json.RawMessage(`{"code":200,"data":{"networkProfiles":{}}}`), nil
+			}
 			raw, _ := json.Marshal(map[string]any{"code": 200, "data": map[string]any{"dataPlan": *config}})
 			return raw, nil
 		}
@@ -187,5 +199,98 @@ func TestUsagePlanWANInheritanceRejectsAmbiguousAndUnverifiedWrites(t *testing.T
 	result, err := svc.UpdateUsagePlan(context.Background(), UsagePlanPatch{Revision: view.Revision, WANs: []UsagePlanWANPatch{{ID: "wan-a", InheritTotal: true}}})
 	if !errors.Is(err, ErrUsagePlanUncertain) || result.Changed || *writes != 1 {
 		t.Fatal("inheritance acknowledged without readback")
+	}
+}
+
+func usagePlanCatalogFixture(t *testing.T) (*Service, *map[string]any, *int, map[string]any) {
+	svc, config, writes := usagePlanTestService(t)
+	profiles := map[string]any{"wan-c": map[string]any{"uuid": "wan-c", "type": "wan", "intf": "eth9", "policy": map[string]any{"secret": "SECRET"}}, "lan": map[string]any{"uuid": "lan", "type": "lan", "intf": "br0"}}
+	prior := svc.sendFn
+	svc.SetSendFn(func(ctx context.Context, creds Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		if mtype == MTypeGet && data["item"] == "networkProfiles" {
+			raw, _ := json.Marshal(map[string]any{"code": 200, "data": map[string]any{"networkProfiles": profiles}})
+			return raw, nil
+		}
+		return prior(ctx, creds, mtype, data, target)
+	})
+	return svc, config, writes, profiles
+}
+func TestUsagePlanCreatesOnlyReportedWANWithAlarmsOff(t *testing.T) {
+	svc, config, writes, _ := usagePlanCatalogFixture(t)
+	view, err := svc.GetUsagePlan(context.Background())
+	if err != nil || !view.WANInventoryAvailable || len(view.ReportedWANs) != 1 || view.ReportedWANs[0].ID != "wan-c" {
+		t.Fatalf("catalog %+v %v", view, err)
+	}
+	raw, _ := json.Marshal(view)
+	if strings.Contains(string(raw), "SECRET") {
+		t.Fatal("catalog secret exposed")
+	}
+	n := int64(600000000000)
+	day := 5
+	patch := UsagePlanPatch{Revision: view.Revision, WANs: []UsagePlanWANPatch{{ID: "wan-c", Create: true, UsagePlanScope: UsagePlanScope{TotalBytes: &n, ResetDay: &day}}}}
+	result, err := svc.UpdateUsagePlan(context.Background(), patch)
+	if err != nil || !result.Changed || *writes != 1 || len(result.View.WANs) != 3 {
+		t.Fatalf("create %+v %v", result, err)
+	}
+	wans := (*config)["wanConfs"].(map[string]any)
+	wan := wans["wan-c"].(map[string]any)
+	if len(wan) != 3 || wan["enable"] != false || wan["total"] != n || wan["date"] != day || wans["wan-a"].(map[string]any)["enable"] != true || wans["wan-a"].(map[string]any)["opaque"] == nil {
+		t.Fatal("new payload or preservation")
+	}
+	history, _ := json.Marshal(UsagePlanHistory(result.View, patch))
+	if strings.Contains(string(history), "wan-c") || !strings.Contains(string(history), `"alarm_enabled":false`) {
+		t.Fatal("history scope")
+	}
+}
+func TestUsagePlanNewWANRejectsStaleMissingIncompleteAndExisting(t *testing.T) {
+	svc, _, writes, profiles := usagePlanCatalogFixture(t)
+	view, _ := svc.GetUsagePlan(context.Background())
+	n := int64(500)
+	day := 5
+	for _, wan := range []UsagePlanWANPatch{{ID: "wan-c", Create: true}, {ID: "wan-c", Create: true, UsagePlanScope: UsagePlanScope{TotalBytes: &n}}, {ID: "lan", Create: true, UsagePlanScope: UsagePlanScope{TotalBytes: &n, ResetDay: &day}}, {ID: "wan-a", Create: true, UsagePlanScope: UsagePlanScope{TotalBytes: &n, ResetDay: &day}}, {ID: "wan-c", Create: true, InheritTotal: true, UsagePlanScope: UsagePlanScope{TotalBytes: &n, ResetDay: &day}}} {
+		if _, err := svc.UpdateUsagePlan(context.Background(), UsagePlanPatch{Revision: view.Revision, WANs: []UsagePlanWANPatch{wan}}); !errors.Is(err, ErrUsagePlanInvalid) || *writes != 0 {
+			t.Fatalf("invalid addition %+v %v", wan, err)
+		}
+	}
+	delete(profiles, "wan-c")
+	if _, err := svc.UpdateUsagePlan(context.Background(), UsagePlanPatch{Revision: view.Revision, WANs: []UsagePlanWANPatch{{ID: "wan-c", Create: true, UsagePlanScope: UsagePlanScope{TotalBytes: &n, ResetDay: &day}}}}); !errors.Is(err, ErrUsagePlanConflict) || *writes != 0 {
+		t.Fatal("disappeared WAN did not conflict")
+	}
+}
+func TestUsagePlanNewWANRequiresFreshIdentityAfterWrite(t *testing.T) {
+	svc, _, writes, profiles := usagePlanCatalogFixture(t)
+	view, _ := svc.GetUsagePlan(context.Background())
+	prior := svc.sendFn
+	svc.SetSendFn(func(ctx context.Context, creds Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		raw, err := prior(ctx, creds, mtype, data, target)
+		if mtype == MTypeSet {
+			delete(profiles, "wan-c")
+		}
+		return raw, err
+	})
+	n := int64(500)
+	day := 5
+	result, err := svc.UpdateUsagePlan(context.Background(), UsagePlanPatch{Revision: view.Revision, WANs: []UsagePlanWANPatch{{ID: "wan-c", Create: true, UsagePlanScope: UsagePlanScope{TotalBytes: &n, ResetDay: &day}}}})
+	if !errors.Is(err, ErrUsagePlanUncertain) || result.Changed || *writes != 1 {
+		t.Fatal("identity loss confirmed or retried")
+	}
+}
+func TestUsagePlanUnavailableWANInventoryStillAllowsExistingEdits(t *testing.T) {
+	svc, _, writes, _ := usagePlanCatalogFixture(t)
+	prior := svc.sendFn
+	svc.SetSendFn(func(ctx context.Context, creds Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		if data["item"] == "networkProfiles" {
+			return nil, errors.New("SECRET inventory failure")
+		}
+		return prior(ctx, creds, mtype, data, target)
+	})
+	view, err := svc.GetUsagePlan(context.Background())
+	if err != nil || view.WANInventoryAvailable || len(view.ReportedWANs) != 0 || !view.Writable {
+		t.Fatal("existing edit withheld")
+	}
+	day := 21
+	result, err := svc.UpdateUsagePlan(context.Background(), UsagePlanPatch{Revision: view.Revision, WANs: []UsagePlanWANPatch{{ID: "wan-a", UsagePlanScope: UsagePlanScope{ResetDay: &day}}}})
+	if err != nil || !result.Changed || *writes != 1 {
+		t.Fatal("unrelated existing edit blocked", err)
 	}
 }
