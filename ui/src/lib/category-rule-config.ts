@@ -9,7 +9,7 @@ export function categoryRuleDraftChanges(view: CategoryRuleConfigView, draft: Ca
  let valid = true
  if (draft.notes !== (view.rule.notes || '')) {
   patch.notes = draft.notes
-  valid = new TextEncoder().encode(draft.notes).length <= 200 && !/[\u0000\r]/.test(draft.notes)
+  valid = new TextEncoder().encode(draft.notes).length <= 200 && !draft.notes.includes('\0') && !draft.notes.includes('\r')
   rows.push({ label: 'Notes', before: view.rule.notes || 'None', after: draft.notes || 'None' })
  }
  if (draft.scheduleMode !== 'keep') {
