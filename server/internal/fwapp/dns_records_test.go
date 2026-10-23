@@ -91,9 +91,9 @@ func TestDNSRecordsRejectConflictInvalidAndUncertain(t *testing.T) {
 		t.Fatal("ack without readback")
 	}
 }
-func TestDNSRecordsReadOnlyResolverAndEmptyInventory(t *testing.T) {
+func TestDNSRecordsLiteralResolverAndUnsupportedTypes(t *testing.T) {
 	state, err := parseDNSRecords([]byte(`{"policyRules":[{"pid":"1","action":"resolve","type":"dns","target":"example.test","resolver":"192.0.2.53"},{"pid":"2","action":"address","type":"re","target":".*","resolver":"192.0.2.5"}]}`))
-	if err != nil || len(state.view.Records) != 2 || state.view.Records[0].Writable || state.view.Records[1].Writable {
+	if err != nil || len(state.view.Records) != 2 || !state.view.Records[0].Writable || state.view.Records[1].Writable {
 		t.Fatal("unsupported rule editable")
 	}
 	empty, err := parseDNSRecords([]byte(`{"policyRules":[]}`))
@@ -150,5 +150,45 @@ func TestDNSRecordsReadBoundsAndDuplicateIdentity(t *testing.T) {
 	raw, _ = json.Marshal(map[string]any{"policyRules": rows[:2]})
 	if _, err := parseDNSRecords(raw); !errors.Is(err, ErrDNSRecordsUnavailable) {
 		t.Fatal("ambiguous record identity accepted")
+	}
+}
+
+func TestDNSResolverEditsPreserveActionScopeAndFlags(t *testing.T) {
+	svc, row, writes := dnsRecordsTestService(t)
+	row["action"] = "resolve"
+	row["ipOnly"] = false
+	row["cronTime"] = "0 9 * * *"
+	row["duration"] = "3600"
+	row["disabled"] = "1"
+	view, err := svc.GetDNSRecords(context.Background())
+	if err != nil || !view.Records[0].Writable {
+		t.Fatal("literal resolver should be editable", err)
+	}
+	resolver := "2001:db8::53"
+	result, err := svc.UpdateDNSRecords(context.Background(), DNSRecordsPatch{ID: "42", Revision: view.Records[0].Revision, Answer: &resolver})
+	if err != nil || !result.Changed || *writes != 1 || result.Record.Action != "resolve" || result.Record.Answer != resolver {
+		t.Fatalf("resolver update %+v %v", result, err)
+	}
+	if row["action"] != "resolve" || row["domainExactMatch"] != true || row["ipOnly"] != false || row["disabled"] != "1" || row["cronTime"] != "0 9 * * *" || row["scope"] == nil || row["tag"] == nil || row["future"].(map[string]any)["private"] != "SECRET" {
+		t.Fatal("resolver edit changed unrelated settings")
+	}
+	if _, err := svc.DeleteDNSRecord(context.Background(), "42", result.Record.Revision); !errors.Is(err, ErrDNSRecordsInvalid) || *writes != 1 {
+		t.Fatal("resolver removal was enabled")
+	}
+}
+func TestDNSResolverUnsupportedFormatsStayReadOnly(t *testing.T) {
+	for _, resolver := range []string{"192.0.2.53#5353", "[2001:db8::53]#5353", "dns.example.test", "https://dns.example.test/dns-query", "192.0.2.1,192.0.2.2", "", "SECRETSTAMP"} {
+		raw, _ := json.Marshal(map[string]any{"policyRules": []any{map[string]any{"pid": "42", "type": "dns", "action": "resolve", "target": "synthetic.invalid", "resolver": resolver}}})
+		state, err := parseDNSRecords(raw)
+		if err != nil || len(state.view.Records) != 1 || state.view.Records[0].Writable {
+			t.Fatal("unsupported resolver editable", resolver, err)
+		}
+		if resolver != "" && (!state.view.Records[0].AnswerWithheld || state.view.Records[0].Answer != "") {
+			t.Fatal("unsupported resolver value exposed")
+		}
+		encoded, _ := json.Marshal(state.view)
+		if strings.Contains(string(encoded), "SECRETSTAMP") {
+			t.Fatal("opaque resolver leaked")
+		}
 	}
 }

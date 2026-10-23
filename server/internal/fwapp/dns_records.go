@@ -29,17 +29,18 @@ type DNSRecordScope struct {
 	ID   string `json:"id"`
 }
 type DNSRecord struct {
-	ID         string           `json:"id"`
-	Domain     string           `json:"domain"`
-	Answer     string           `json:"answer,omitempty"`
-	Notes      string           `json:"notes,omitempty"`
-	Action     string           `json:"action"`
-	Type       string           `json:"type"`
-	ExactMatch *bool            `json:"exact_match,omitempty"`
-	Scopes     []DNSRecordScope `json:"scopes"`
-	ScopeKnown bool             `json:"scope_known"`
-	Revision   string           `json:"revision"`
-	Writable   bool             `json:"writable"`
+	ID             string           `json:"id"`
+	Domain         string           `json:"domain"`
+	Answer         string           `json:"answer,omitempty"`
+	AnswerWithheld bool             `json:"answer_withheld,omitempty"`
+	Notes          string           `json:"notes,omitempty"`
+	Action         string           `json:"action"`
+	Type           string           `json:"type"`
+	ExactMatch     *bool            `json:"exact_match,omitempty"`
+	Scopes         []DNSRecordScope `json:"scopes"`
+	ScopeKnown     bool             `json:"scope_known"`
+	Revision       string           `json:"revision"`
+	Writable       bool             `json:"writable"`
 }
 type DNSRecordsView struct {
 	Records []DNSRecord `json:"records"`
@@ -123,6 +124,10 @@ func parseDNSRecords(data []byte) (dnsRecordsState, error) {
 			return dnsRecordsState{}, ErrDNSRecordsUnavailable
 		}
 		record := DNSRecord{ID: id, Domain: boundedEventText(dnsString(row["target"])), Answer: boundedEventText(dnsString(row["resolver"])), Notes: boundedEventText(dnsString(row["notes"])), Action: action, Type: boundedEventText(dnsString(row["type"])), ExactMatch: protectionBool(row["domainExactMatch"]), Scopes: []DNSRecordScope{}}
+		if record.Answer != "" && net.ParseIP(dnsString(row["resolver"])) == nil {
+			record.Answer = ""
+			record.AnswerWithheld = true
+		}
 		supportedScopes := true
 		for _, meta := range []struct{ key, kind string }{{"scope", "device"}, {"tag", "tag"}, {"intfs", "network"}, {"guids", "identity"}, {"parentRgId", "rule_group"}} {
 			field, exists := row[meta.key]
@@ -160,7 +165,7 @@ func parseDNSRecords(data []byte) (dnsRecordsState, error) {
 		record.Revision = hex.EncodeToString(sum[:])
 		_, domainOK := dnsDomain(dnsString(row["target"]))
 		record.ScopeKnown = supportedScopes
-		record.Writable = !ruleReadOnly(dnsString(row["purpose"]), dnsString(row["method"]), dnsString(row["notes"])) && action == "address" && (record.Type == "domain" || record.Type == "dns") && domainOK && net.ParseIP(dnsString(row["resolver"])) != nil && supportedScopes && record.Domain == dnsString(row["target"]) && record.Answer == dnsString(row["resolver"]) && record.Notes == dnsString(row["notes"])
+		record.Writable = !ruleReadOnly(dnsString(row["purpose"]), dnsString(row["method"]), dnsString(row["notes"])) && (action == "address" || action == "resolve") && (record.Type == "domain" || record.Type == "dns") && domainOK && net.ParseIP(dnsString(row["resolver"])) != nil && supportedScopes && record.Domain == dnsString(row["target"]) && record.Answer == dnsString(row["resolver"]) && record.Notes == dnsString(row["notes"])
 		state.raw[id] = row
 		state.view.Records = append(state.view.Records, record)
 	}

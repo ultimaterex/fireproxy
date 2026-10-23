@@ -22,3 +22,12 @@ describe('custom DNS record drafts', () => {
     expect(dnsRecordChanges(record, { ...initialDNSRecordDraft(record), notes: 'bad\rnote' }).valid).toBe(false)
   })
 })
+
+it('labels resolver changes separately and never submits action or scope',()=>{
+ const resolver={...record,action:'resolve'}
+ const change=dnsRecordChanges(resolver,{...initialDNSRecordDraft(resolver),answer:'2001:db8::53'})
+ expect(change.valid).toBe(true)
+ expect(change.rows[0]?.label).toBe('Upstream resolver IP')
+ expect(change.patch).toEqual({id:'42',revision:record.revision,answer:'2001:db8::53'})
+ for(const answer of ['192.0.2.53#5353','dns.example.test','https://dns.example.test/dns-query'])expect(dnsRecordChanges(resolver,{...initialDNSRecordDraft(resolver),answer}).valid).toBe(false)
+})
