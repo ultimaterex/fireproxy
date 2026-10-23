@@ -133,3 +133,59 @@ func TestUsagePlanReadbackRequiredAndNoRetry(t *testing.T) {
 		}
 	}
 }
+
+func TestUsagePlanWANInheritancePreservesAlarmAndUnknownFields(t *testing.T) {
+	svc, config, writes := usagePlanTestService(t)
+	view, _ := svc.GetUsagePlan(context.Background())
+	patch := UsagePlanPatch{Revision: view.Revision, WANs: []UsagePlanWANPatch{{ID: "wan-a", InheritTotal: true, InheritResetDay: true}}}
+	result, err := svc.UpdateUsagePlan(context.Background(), patch)
+	if err != nil || !result.Changed || *writes != 1 {
+		t.Fatalf("inherit %+v %v", result, err)
+	}
+	wans := (*config)["wanConfs"].(map[string]any)
+	wan := wans["wan-a"].(map[string]any)
+	if _, exists := wan["total"]; exists {
+		t.Fatal("limit retained")
+	}
+	if _, exists := wan["date"]; exists {
+		t.Fatal("reset retained")
+	}
+	if wan["enable"] != true || wan["opaque"].(map[string]any)["counter"] != json.Number("9007199254740993") || wans["wan-b"].(map[string]any)["enable"] != false {
+		t.Fatal("alarm or unknown values lost")
+	}
+	if (*config)["date"] != json.Number("15") || (*config)["total"] != json.Number("1000000000000") || result.View.WANs[0].TotalBytes != nil || result.View.WANs[0].ResetDay != nil {
+		t.Fatal("global changed or inheritance fabricated")
+	}
+	history, _ := json.Marshal(UsagePlanHistory(result.View, patch))
+	if string(history) != `{"wan_overrides":[{"reset_day":null,"total_bytes":null}]}` {
+		t.Fatalf("history %s", history)
+	}
+	patch.Revision = result.View.Revision
+	result, err = svc.UpdateUsagePlan(context.Background(), patch)
+	if err != nil || result.Changed || *writes != 1 {
+		t.Fatal("redundant inheritance wrote")
+	}
+}
+func TestUsagePlanWANInheritanceRejectsAmbiguousAndUnverifiedWrites(t *testing.T) {
+	svc, config, writes := usagePlanTestService(t)
+	view, _ := svc.GetUsagePlan(context.Background())
+	n := int64(500)
+	day := 20
+	for _, wan := range []UsagePlanWANPatch{{ID: "wan-a", InheritTotal: true, UsagePlanScope: UsagePlanScope{TotalBytes: &n}}, {ID: "wan-a", InheritResetDay: true, UsagePlanScope: UsagePlanScope{ResetDay: &day}}, {ID: "missing", InheritTotal: true}} {
+		if _, err := svc.UpdateUsagePlan(context.Background(), UsagePlanPatch{Revision: view.Revision, WANs: []UsagePlanWANPatch{wan}}); !errors.Is(err, ErrUsagePlanInvalid) || *writes != 0 {
+			t.Fatal("ambiguous or missing WAN wrote")
+		}
+	}
+	svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, _ map[string]any, _ string) (json.RawMessage, error) {
+		if mtype == MTypeGet {
+			raw, _ := json.Marshal(map[string]any{"code": 200, "data": map[string]any{"dataPlan": *config}})
+			return raw, nil
+		}
+		*writes++
+		return json.RawMessage(`{"code":200}`), nil
+	})
+	result, err := svc.UpdateUsagePlan(context.Background(), UsagePlanPatch{Revision: view.Revision, WANs: []UsagePlanWANPatch{{ID: "wan-a", InheritTotal: true}}})
+	if !errors.Is(err, ErrUsagePlanUncertain) || result.Changed || *writes != 1 {
+		t.Fatal("inheritance acknowledged without readback")
+	}
+}

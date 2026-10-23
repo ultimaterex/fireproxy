@@ -41,7 +41,9 @@ type UsagePlanView struct {
 	BlockedReason  string         `json:"blocked_reason,omitempty"`
 }
 type UsagePlanWANPatch struct {
-	ID string `json:"id"`
+	InheritTotal    bool   `json:"inherit_total,omitempty"`
+	InheritResetDay bool   `json:"inherit_reset_day,omitempty"`
+	ID              string `json:"id"`
 	UsagePlanScope
 }
 type UsagePlanPatch struct {
@@ -195,7 +197,7 @@ func (s *Service) UpdateUsagePlan(ctx context.Context, patch UsagePlanPatch) (Us
 	}
 	seen := map[string]bool{}
 	for _, wan := range patch.WANs {
-		if !usagePlanWANID.MatchString(wan.ID) || seen[wan.ID] || !validPlanScope(wan.UsagePlanScope) {
+		if !usagePlanWANID.MatchString(wan.ID) || seen[wan.ID] || !validPlanScope(wan.UsagePlanScope) || wan.InheritTotal && wan.TotalBytes != nil || wan.InheritResetDay && wan.ResetDay != nil {
 			return result, ErrUsagePlanInvalid
 		}
 		seen[wan.ID] = true
@@ -222,6 +224,12 @@ func (s *Service) UpdateUsagePlan(ctx context.Context, patch UsagePlanPatch) (Us
 			return result, ErrUsagePlanInvalid
 		}
 		setPlanScope(entry, wan.UsagePlanScope)
+		if wan.InheritTotal {
+			delete(entry, "total")
+		}
+		if wan.InheritResetDay {
+			delete(entry, "date")
+		}
 	}
 	expected, _ := json.Marshal(state.config)
 	if bytes.Equal(original, expected) {
@@ -277,7 +285,14 @@ func UsagePlanHistory(view UsagePlanView, patch UsagePlanPatch) map[string]any {
 		for _, change := range patch.WANs {
 			for _, wan := range view.WANs {
 				if change.ID == wan.ID {
-					entries = append(entries, fields(wan.UsagePlanScope, change.UsagePlanScope))
+					entry := fields(wan.UsagePlanScope, change.UsagePlanScope)
+					if change.InheritTotal {
+						entry["total_bytes"] = wan.TotalBytes
+					}
+					if change.InheritResetDay {
+						entry["reset_day"] = wan.ResetDay
+					}
+					entries = append(entries, entry)
 				}
 			}
 		}

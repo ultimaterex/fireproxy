@@ -4,7 +4,7 @@ const view: UsagePlanView = { total_bytes: 1000000000000, reset_day: 15, wans: [
 describe('WAN billing plan drafts', () => {
   it('keeps absent override values unspecified and patches exact changed scope', () => {
     const draft = initialUsagePlanDraft(view)
-    expect(draft.wans[1]).toEqual({ id: 'wan-b', total: '', day: '' })
+    expect(draft.wans[1]).toEqual({ id: 'wan-b', total: '', day: '', inheritTotal:true,inheritDay:true })
     expect(usagePlanChanges(view, draft).changed).toBe(false)
     draft.wans[0]!.total = '750000000000'
     const changes = usagePlanChanges(view, draft)
@@ -25,4 +25,17 @@ describe('WAN billing plan drafts', () => {
     draft.wans = [{ id: 'new-wan', total: '5', day: '1' }]
     expect(usagePlanChanges(view, draft).valid).toBe(false)
   })
+})
+
+it('reviews inheritance separately from explicit values and uses the revised global default',()=>{
+ const source={...view,wans:[{id:'wan-a',total_bytes:500,reset_day:20}]}
+ const draft=initialUsagePlanDraft(source)
+ draft.total='900';draft.wans[0]!.inheritTotal=true;draft.wans[0]!.inheritDay=true
+ const result=usagePlanChanges(source,draft)
+ expect(result).toMatchObject({valid:true,patch:{total_bytes:900,wans:[{id:'wan-a',inherit_total:true,inherit_reset_day:true}]}})
+ expect(result.rows).toContainEqual({label:'wan-a · limit (bytes)',before:'500',after:'Use global (900)'})
+ expect(result.patch.wans![0]).not.toHaveProperty('total_bytes')
+ expect(usagePlanChanges(view,initialUsagePlanDraft(view)).changed).toBe(false)
+ draft.wans[0]!.inheritTotal=false
+ expect(usagePlanChanges(source,draft).patch.wans![0]).not.toHaveProperty('inherit_total')
 })
