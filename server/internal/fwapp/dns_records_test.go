@@ -172,9 +172,6 @@ func TestDNSResolverEditsPreserveActionScopeAndFlags(t *testing.T) {
 	if row["action"] != "resolve" || row["domainExactMatch"] != true || row["ipOnly"] != false || row["disabled"] != "1" || row["cronTime"] != "0 9 * * *" || row["scope"] == nil || row["tag"] == nil || row["future"].(map[string]any)["private"] != "SECRET" {
 		t.Fatal("resolver edit changed unrelated settings")
 	}
-	if _, err := svc.DeleteDNSRecord(context.Background(), "42", result.Record.Revision); !errors.Is(err, ErrDNSRecordsInvalid) || *writes != 1 {
-		t.Fatal("resolver removal was enabled")
-	}
 }
 func TestDNSResolverUnsupportedFormatsStayReadOnly(t *testing.T) {
 	for _, resolver := range []string{"192.0.2.53#5353", "[2001:db8::53]#5353", "dns.example.test", "https://dns.example.test/dns-query", "192.0.2.1,192.0.2.2", "", "SECRETSTAMP"} {

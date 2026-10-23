@@ -36,7 +36,7 @@ func (s *Service) DeleteDNSRecord(ctx context.Context, id, revision string) (DNS
 	if result.Before == nil || result.Before.Revision != revision {
 		return result, ErrDNSRecordsConflict
 	}
-	if !result.Before.Writable || result.Before.Action != "address" {
+	if !result.Before.Writable || (result.Before.Action != "address" && result.Before.Action != "resolve") {
 		return result, ErrDNSRecordsInvalid
 	}
 	// Init may be filtered. Confirm the exact stored policy before deletion, and
