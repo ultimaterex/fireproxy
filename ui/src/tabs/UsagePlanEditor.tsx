@@ -4,6 +4,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import type { Anon } from '@/lib/anonymity'
 import { api } from '@/lib/api'
+import { UsageFeatureEditor } from '@/tabs/UsageFeatureEditor'
 import { initialUsagePlanDraft, usagePlanChanges, type PlanDraftScope, type UsagePlanDraft, type UsagePlanView } from '@/lib/usage-plan'
 
 export function UsagePlanEditor({ anon }: { anon: Anon | null }) {
@@ -66,5 +67,6 @@ export function UsagePlanEditor({ anon }: { anon: Anon | null }) {
       {changes?.changed && !changes.valid ? <p className="px-4 py-2 text-xs text-destructive">Use positive integer bytes up to 9,007,199,254,740,991 and reset days from 1 to 31. New entries and enabling quota checks require a reported WAN identity and a valid limit/reset day. Use the explicit global-setting controls to remove WAN overrides; global settings cannot be cleared here.</p> : null}
       <div className="flex flex-wrap justify-end gap-2 border-t px-4 py-3"><Button size="sm" variant="ghost" disabled={saving || !changes?.changed && !review} onClick={cancel}>Cancel draft</Button>{review ? <><Button size="sm" variant="ghost" disabled={saving} onClick={() => setReview(false)}>Edit draft</Button><Button size="sm" disabled={saving || busy || needsReload || !changes?.valid || !changes.changed} onClick={() => void apply()}>{saving ? 'Applying…' : 'Apply billing plan'}</Button></> : <Button size="sm" disabled={saving || busy || needsReload || !changes?.valid || !changes.changed} onClick={() => setReview(true)}>Review changes</Button>}</div>
     </CardContent></Card> : <p className="text-sm text-muted-foreground">Billing plan is unavailable from this source.</p>}
+    {view?<UsageFeatureEditor anon={anon} planRevision={view.revision} onChanged={enabled=>setView(current=>current?{...current,feature_enabled:enabled}:current)}/>:null}
   </div>
 }

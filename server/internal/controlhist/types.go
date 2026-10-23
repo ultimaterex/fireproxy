@@ -26,6 +26,7 @@ const (
 	ActionSafeSearchConfig   = "protection.safe_search_config"
 	ActionAdBlockConfig      = "protection.adblock_config"
 	ActionDDNSConfig         = "network.ddns_config"
+	ActionUsageFeature       = "usage.feature"
 	ActionUsagePlan          = "usage.plan"
 	ActionQueueRuleConfig    = "queue.rule_config"
 	ActionCategoryRuleConfig = "category.rule_config"

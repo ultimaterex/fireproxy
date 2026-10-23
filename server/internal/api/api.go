@@ -107,6 +107,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /v1/fw-app/protection/adblock/config", s.patchFWAppAdBlockConfig)
 	mux.HandleFunc("GET /v1/fw-app/ddns/config", s.getFWAppDDNSConfig)
 	mux.HandleFunc("PATCH /v1/fw-app/ddns/config", s.patchFWAppDDNSConfig)
+	mux.HandleFunc("GET /v1/fw-app/usage/feature", s.getFWAppUsageFeature)
+	mux.HandleFunc("PATCH /v1/fw-app/usage/feature", s.patchFWAppUsageFeature)
 	mux.HandleFunc("GET /v1/fw-app/usage/plan", s.getFWAppUsagePlan)
 	mux.HandleFunc("PATCH /v1/fw-app/usage/plan", s.patchFWAppUsagePlan)
 	mux.HandleFunc("GET /v1/fw-app/queue/rules/{id}/config", s.getFWAppQueueRuleConfig)
