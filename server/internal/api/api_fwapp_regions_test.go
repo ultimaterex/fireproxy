@@ -20,6 +20,10 @@ func TestRegionsAPIReviewTokenExactScopeAndHistory(t *testing.T) {
 		return raw, nil
 	})
 	svc.SetSendFn(func(_ context.Context, _ fwapp.Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		if mtype == fwapp.MTypeGet && data["item"] == "policies" {
+			raw, _ := json.Marshal(map[string]any{"code": 200, "data": map[string]any{"policies": rows, "number": len(rows)}})
+			return raw, nil
+		}
 		if mtype == fwapp.MTypeGet {
 			if data["item"] != "country:supported" {
 				t.Fatal("wrong read")

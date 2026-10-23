@@ -23,3 +23,9 @@ describe('new queue rules',()=>{
   expect(queueCreationChanges({...view,rules:[row]},{...draft,traffic:'download'}).valid).toBe(true)
  })
 })
+
+it('compares recognized selectors separately from missing inventory labels',()=>{
+ const row={rule:{id:'999',target:'synthetic.invalid',type:'dns',action:'qos',trafficDirection:'upload',section:'other' as const,disabled:true,hitCount:0},scope_known:false,selector_known:true,scopes:[{kind:'device' as const,id:'02:00:00:00:00:99',label:'02:00:00:00:00:99'}]}
+ expect(queueCreationChanges({...view,rules:[row]},draft).valid).toBe(true)
+ expect(queueCreationChanges({...view,rules:[{...row,selector_known:false}]},draft).valid).toBe(false)
+})

@@ -98,7 +98,7 @@ func parseDNSCreation(data []byte) (DNSCreationView, error) {
 		if rule.CronTime != "" {
 			rule.ScheduleTimezone = protectionText(root["timezone"])
 		}
-		scopes, known := regionRuleScopes(fields, view.Scopes)
+		scopes, known, selectorKnown := regionRuleScopes(fields, view.Scopes)
 		labels := []string{}
 		for _, scope := range scopes {
 			labels = append(labels, scope.Label)
@@ -107,7 +107,7 @@ func parseDNSCreation(data []byte) (DNSCreationView, error) {
 		if known {
 			rule.ScopeLabel = strings.Join(labels, ", ")
 		}
-		view.Rules = append(view.Rules, ScopedControlRule{Rule: rule, Scopes: scopes, ScopeKnown: known})
+		view.Rules = append(view.Rules, ScopedControlRule{Rule: rule, Scopes: scopes, ScopeKnown: known, SelectorKnown: selectorKnown})
 	}
 	sort.Slice(view.Rules, func(i, j int) bool { return view.Rules[i].Rule.ID < view.Rules[j].Rule.ID })
 	sort.Slice(stable, func(i, j int) bool { return bytes.Compare(stable[i], stable[j]) < 0 })
@@ -142,24 +142,19 @@ func (s *Service) readDNSCreation(ctx context.Context) (dnsCreationState, error)
 	if err != nil {
 		return dnsCreationState{}, ErrDNSCreateUnavailable
 	}
-	view, err := parseDNSCreation(data)
-	existingIDs := map[string]bool{}
-	var inventory struct {
-		Rules []rawPolicyRule `json:"policyRules"`
+	combined, inventory, inventoryErr := s.policyInventorySnapshot(ctx, generation, data)
+	if inventoryErr != nil {
+		return dnsCreationState{}, inventoryErr
 	}
-	if json.Unmarshal(data, &inventory) != nil {
-		return dnsCreationState{}, ErrDNSCreateUnavailable
-	}
-	for _, rule := range inventory.Rules {
-		existingIDs[string(rule.PID)] = true
-	}
+	view, err := parseDNSCreation(combined)
+	existingIDs := inventory.IDs
 	s.mu.Lock()
 	changed := generation != s.pairGeneration
 	s.mu.Unlock()
 	if changed {
 		return dnsCreationState{}, ErrNotPaired
 	}
-	return dnsCreationState{view: view, generation: generation, existingIDs: existingIDs, sourceData: data}, err
+	return dnsCreationState{view: view, generation: generation, existingIDs: existingIDs, sourceData: combined}, err
 }
 func (s *Service) GetDNSCreation(ctx context.Context) (DNSCreationView, error) {
 	state, err := s.readDNSCreation(ctx)
@@ -196,7 +191,7 @@ func (s *Service) CreateDNSRecord(ctx context.Context, request DNSCreateRequest)
 	}
 	for _, row := range state.view.Rules {
 		existing, known := dnsDomain(row.Rule.Target)
-		if known && strings.TrimPrefix(existing, "*.") == domain && (sameRegionScope(row, *selected) || !row.ScopeKnown) {
+		if known && strings.TrimPrefix(existing, "*.") == domain && (sameRegionScope(row, *selected) || !(row.ScopeKnown || row.SelectorKnown)) {
 			return result, ErrDNSCreateExists
 		}
 	}
@@ -267,7 +262,7 @@ func (s *Service) CreateDNSRecord(ctx context.Context, request DNSCreateRequest)
 		if rule.ID != created.ID {
 			continue
 		}
-		if rule.Action != "address" || rule.Type != "dns" || rule.Target != domain || rule.Direction != "outbound" || rule.Disabled || rule.CronTime != "" || rule.DurationSeconds != nil || rule.ExpireSeconds != nil || !sameRegionScope(row, *selected) {
+		if !row.ScopeKnown || rule.Action != "address" || rule.Type != "dns" || rule.Target != domain || rule.Direction != "outbound" || rule.Disabled || rule.CronTime != "" || rule.DurationSeconds != nil || rule.ExpireSeconds != nil || !sameRegionScope(row, *selected) {
 			return result, ErrDNSCreateUncertain
 		}
 		s.mu.Lock()

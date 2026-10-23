@@ -14,6 +14,9 @@ func queueCreationFixture(t *testing.T) (*Service, map[string]any, *int) {
 	svc, root, _ := regionsTestService(t)
 	writes := new(int)
 	svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		if mtype == MTypeGet && data["item"] == "policies" {
+			return completeRuleFixture(t, root["policyRules"]), nil
+		}
 		if mtype != MTypeCmd || data["item"] != "policy:create" || target != "0.0.0.0" {
 			t.Fatal("unexpected queue operation")
 		}
@@ -73,7 +76,7 @@ func TestQueueCreationExactScopesAndReadback(t *testing.T) {
 	}
 }
 func TestQueueCreationRejectsDuplicatePausedUnknownManaged(t *testing.T) {
-	for _, selector := range []map[string]any{{"tag": []string{"intf:lan-one"}}, {"guids": []string{"unknown"}}, {"tag": []string{"tag:missing"}}} {
+	for _, selector := range []map[string]any{{"tag": []string{"intf:lan-one"}}, {"guids": []string{"unknown"}}, {"tag": []string{"unsupported:missing"}}} {
 		svc, root, writes := queueCreationFixture(t)
 		row := map[string]any{"pid": "42", "action": "qos", "type": "dns", "target": "synthetic.invalid", "trafficDirection": "upload", "disabled": "1", "priority": 6, "rateLimit": 99, "qdisc": "cake", "method": "auto", "cronTime": "0 9 * * *"}
 		for k, v := range selector {
@@ -131,7 +134,10 @@ func TestQueueCreationUncertainNeverRetries(t *testing.T) {
 			svc, root, _ := queueCreationFixture(t)
 			root["policyRules"] = []any{map[string]any{"pid": "42", "action": "qos", "type": "ip", "target": "192.0.2.10"}}
 			calls := 0
-			svc.SetSendFn(func(context.Context, Creds, string, map[string]any, string) (json.RawMessage, error) {
+			svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, _ string) (json.RawMessage, error) {
+				if mtype == MTypeGet && data["item"] == "policies" {
+					return completeRuleFixture(t, root["policyRules"]), nil
+				}
 				calls++
 				if mode == "transport" {
 					return nil, errors.New("PRIVATE")

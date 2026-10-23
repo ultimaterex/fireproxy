@@ -116,7 +116,7 @@ func parseQueueCreation(data []byte) (QueueCreationView, error) {
 		if rule.CronTime != "" {
 			rule.ScheduleTimezone = protectionText(root["timezone"])
 		}
-		scopes, known := regionRuleScopes(fields, view.Scopes)
+		scopes, known, selectorKnown := regionRuleScopes(fields, view.Scopes)
 		labels := []string{}
 		for _, scope := range scopes {
 			labels = append(labels, scope.Label)
@@ -125,7 +125,7 @@ func parseQueueCreation(data []byte) (QueueCreationView, error) {
 		if known {
 			rule.ScopeLabel = strings.Join(labels, ", ")
 		}
-		view.Rules = append(view.Rules, ScopedControlRule{Rule: rule, Scopes: scopes, ScopeKnown: known})
+		view.Rules = append(view.Rules, ScopedControlRule{Rule: rule, Scopes: scopes, ScopeKnown: known, SelectorKnown: selectorKnown})
 	}
 	sort.Slice(view.Rules, func(i, j int) bool { return view.Rules[i].Rule.ID < view.Rules[j].Rule.ID })
 	sort.Slice(stable, func(i, j int) bool { return bytes.Compare(stable[i], stable[j]) < 0 })
@@ -160,17 +160,12 @@ func (s *Service) readQueueCreation(ctx context.Context) (queueCreationState, er
 	if err != nil {
 		return queueCreationState{}, ErrQueueCreateUnavailable
 	}
-	view, err := parseQueueCreation(data)
-	existingIDs := map[string]bool{}
-	var inventory struct {
-		Rules []rawPolicyRule `json:"policyRules"`
+	combined, inventory, inventoryErr := s.policyInventorySnapshot(ctx, generation, data)
+	if inventoryErr != nil {
+		return queueCreationState{}, inventoryErr
 	}
-	if json.Unmarshal(data, &inventory) != nil {
-		return queueCreationState{}, ErrQueueCreateUnavailable
-	}
-	for _, rule := range inventory.Rules {
-		existingIDs[string(rule.PID)] = true
-	}
+	view, err := parseQueueCreation(combined)
+	existingIDs := inventory.IDs
 	s.mu.Lock()
 	changed := generation != s.pairGeneration
 	s.mu.Unlock()
@@ -214,7 +209,7 @@ func (s *Service) CreateQueueRule(ctx context.Context, request QueueCreateReques
 	for _, row := range state.view.Rules {
 		existing, known := queueCreateTarget(row.Rule.Type, row.Rule.Target)
 		// Unknown shaping direction may overlap either requested direction.
-		if row.Rule.Type == request.Type && (row.Rule.Target == target || known && existing == target) && (row.Rule.TrafficDirection == request.TrafficDirection || row.Rule.TrafficDirection == "") && (sameRegionScope(row, *selected) || !row.ScopeKnown) {
+		if row.Rule.Type == request.Type && (row.Rule.Target == target || known && existing == target) && (row.Rule.TrafficDirection == request.TrafficDirection || row.Rule.TrafficDirection == "") && (sameRegionScope(row, *selected) || !(row.ScopeKnown || row.SelectorKnown)) {
 			return result, ErrQueueCreateExists
 		}
 	}
@@ -256,7 +251,7 @@ func (s *Service) CreateQueueRule(ctx context.Context, request QueueCreateReques
 		if rule.ID != created.ID {
 			continue
 		}
-		if rule.Action != "qos" || rule.Type != request.Type || rule.Target != target || rule.Direction != "bidirection" || rule.TrafficDirection != request.TrafficDirection || rule.Disabled || rule.Priority == nil || *rule.Priority != float64(request.Priority) || rule.RateLimitMbps == nil || *rule.RateLimitMbps != request.RateLimitMbps || rule.QueueDiscipline != request.Discipline || rule.CronTime != "" || rule.DurationSeconds != nil || rule.ExpireSeconds != nil || !sameRegionScope(row, *selected) {
+		if !row.ScopeKnown || rule.Action != "qos" || rule.Type != request.Type || rule.Target != target || rule.Direction != "bidirection" || rule.TrafficDirection != request.TrafficDirection || rule.Disabled || rule.Priority == nil || *rule.Priority != float64(request.Priority) || rule.RateLimitMbps == nil || *rule.RateLimitMbps != request.RateLimitMbps || rule.QueueDiscipline != request.Discipline || rule.CronTime != "" || rule.DurationSeconds != nil || rule.ExpireSeconds != nil || !sameRegionScope(row, *selected) {
 			return result, ErrQueueCreateUncertain
 		}
 		s.mu.Lock()

@@ -23,3 +23,9 @@ describe('region block review', () => {
     expect(regionDraftChanges({ ...view, rules: [rule] }, { country: 'US', scope: 'system/0.0.0.0', direction: 'bidirection' }).valid).toBe(true)
   })
 })
+
+it('compares recognized selectors separately from missing inventory labels',()=>{
+ const row={rule:{id:'999',target:'US',type:'country',action:'block',section:'block' as const,disabled:true,hitCount:0},scope_known:false,selector_known:true,scopes:[{kind:'device' as const,id:'02:00:00:00:00:99',label:'02:00:00:00:00:99'}]}
+ expect(regionDraftChanges({...view,rules:[row]},{ country: 'US', scope: 'system/0.0.0.0', direction: 'bidirection' }).valid).toBe(true)
+ expect(regionDraftChanges({...view,rules:[{...row,selector_known:false}]},{ country: 'US', scope: 'system/0.0.0.0', direction: 'bidirection' }).valid).toBe(false)
+})

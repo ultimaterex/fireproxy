@@ -33,7 +33,7 @@ export function normalizeQueueTarget(type: string, input: string): string | null
 }
 export function queueCreationChanges(view: QueueCreationView, draft: QueueCreationDraft) {
  const target = normalizeQueueTarget(draft.type, draft.target), scope = view.scopes.find(item => regionScopeKey(item) === draft.scope), rate = Number(draft.rate)
- const duplicate = view.rules.some(row => row.rule.type === draft.type && normalizeQueueTarget(row.rule.type, row.rule.target) === target && (!row.rule.trafficDirection || row.rule.trafficDirection === draft.traffic) && (!row.scope_known || row.scopes.length === 1 && row.scopes[0]!.kind === scope?.kind && row.scopes[0]!.id === scope?.id))
+ const duplicate = view.rules.some(row => row.rule.type === draft.type && normalizeQueueTarget(row.rule.type, row.rule.target) === target && (!row.rule.trafficDirection || row.rule.trafficDirection === draft.traffic) && (!(row.selector_known ?? row.scope_known) || row.scopes.length === 1 && row.scopes[0]!.kind === scope?.kind && row.scopes[0]!.id === scope?.id))
  const valid = view.writable && !!target && !!scope && !duplicate && ['upload', 'download'].includes(draft.traffic) && ['2','4','6'].includes(draft.priority) && !!draft.rate.trim() && Number.isFinite(rate) && rate > 0 && rate <= 10240 && ['fq_codel','cake'].includes(draft.discipline)
  return { valid, duplicate, scope, target, patch: { revision: view.revision, type: draft.type, target, kind: scope?.kind, id: scope?.id, traffic_direction: draft.traffic, priority: Number(draft.priority), rate_limit_mbps: rate, discipline: draft.discipline } }
 }

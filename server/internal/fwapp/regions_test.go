@@ -108,9 +108,12 @@ func TestRegionCreateConflictAndValidationNeverWrite(t *testing.T) {
 }
 func TestRegionCreateRequiresStoredReadbackAndNeverRetries(t *testing.T) {
 	for _, fail := range []bool{false, true} {
-		svc, _, writes := regionsTestService(t)
+		svc, root, writes := regionsTestService(t)
 		view, _ := svc.GetRegions(context.Background())
-		svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, _ map[string]any, _ string) (json.RawMessage, error) {
+		svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, _ string) (json.RawMessage, error) {
+			if mtype == MTypeGet && data["item"] == "policies" {
+				return completeRuleFixture(t, root["policyRules"]), nil
+			}
 			if mtype == MTypeGet {
 				return json.RawMessage(`{"code":200,"data":{"supported":["US","gb","XK"]}}`), nil
 			}
@@ -135,8 +138,11 @@ func TestRegionVocabularyUnavailableIsNotEmptyOrDefaultISO(t *testing.T) {
 	if list, ok := parseRegionVocabulary(json.RawMessage(`{"code":200,"data":{"supported":[]}}`)); !ok || len(list) != 0 {
 		t.Fatal("known empty vocabulary conflated")
 	}
-	svc, _, writes := regionsTestService(t)
-	svc.SetSendFn(func(context.Context, Creds, string, map[string]any, string) (json.RawMessage, error) {
+	svc, root, writes := regionsTestService(t)
+	svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, _ string) (json.RawMessage, error) {
+		if mtype == MTypeGet && data["item"] == "policies" {
+			return completeRuleFixture(t, root["policyRules"]), nil
+		}
 		return nil, errors.New("SECRET")
 	})
 	view, err := svc.GetRegions(context.Background())

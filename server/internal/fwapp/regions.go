@@ -30,9 +30,10 @@ type RegionScope struct {
 	TagType string `json:"tag_type,omitempty"`
 }
 type ScopedControlRule struct {
-	Rule       Rule          `json:"rule"`
-	ScopeKnown bool          `json:"scope_known"`
-	Scopes     []RegionScope `json:"scopes"`
+	Rule          Rule          `json:"rule"`
+	ScopeKnown    bool          `json:"scope_known"`
+	SelectorKnown bool          `json:"selector_known"`
+	Scopes        []RegionScope `json:"scopes"`
 }
 type RegionRule = ScopedControlRule
 type RegionsView struct {
@@ -62,6 +63,7 @@ type regionsState struct {
 	view        RegionsView
 	stableRules []json.RawMessage
 	generation  uint64
+	existingIDs map[string]bool
 }
 
 func regionTagPrefix(tagType string) string {
@@ -103,41 +105,69 @@ func regionCanonical(raw json.RawMessage) json.RawMessage {
 	value, _ := json.Marshal(fields)
 	return value
 }
-func regionRuleScopes(fields map[string]json.RawMessage, inventory []RegionScope) ([]RegionScope, bool) {
+
+// ScopeKnown reports resolved inventory metadata. SelectorKnown only reports
+// recognizable configured selector syntax; neither proves effective enforcement.
+func regionRuleScopes(fields map[string]json.RawMessage, inventory []RegionScope) ([]RegionScope, bool, bool) {
 	out := []RegionScope{}
+	namesKnown := true
 	for _, key := range []string{"guids", "intfs"} {
 		if raw, ok := fields[key]; ok && string(raw) != "null" && string(raw) != "[]" {
-			return out, false
+			return out, false, false
 		}
 	}
 	if raw, ok := fields["parentRgId"]; ok && string(raw) != "null" && string(raw) != `""` {
-		return out, false
+		return out, false, false
 	}
 	for _, key := range []string{"scope", "tag"} {
 		var ids []string
 		if raw, ok := fields[key]; ok && string(raw) != "null" && json.Unmarshal(raw, &ids) != nil {
-			return out, false
+			return out, false, false
 		}
 		for _, id := range ids {
-			var found *RegionScope
+			var candidate RegionScope
+			if key == "scope" {
+				mac, err := ParseMAC(id)
+				if err != nil {
+					return out, false, false
+				}
+				candidate = RegionScope{Kind: "device", ID: mac, Label: mac}
+			} else {
+				recognized := false
+				for _, meta := range []struct{ prefix, kind, tagType string }{{"intf:", "network", ""}, {"tag:", "tag", "group"}, {"userTag:", "tag", "user"}, {"deviceTag:", "tag", "device"}, {"ssidTag:", "tag", "ssid"}} {
+					if suffix, ok := strings.CutPrefix(id, meta.prefix); ok && protectionScopeID.MatchString(suffix) {
+						candidate = RegionScope{Kind: meta.kind, ID: suffix, Label: suffix, TagType: meta.tagType}
+						recognized = true
+						break
+					}
+				}
+				if !recognized {
+					return out, false, false
+				}
+			}
+			found := false
 			for _, scope := range inventory {
 				field, values := regionSelector(scope)
-				if field == key && len(values) == 1 && values[0] == id {
-					copy := scope
-					found = &copy
+				wanted := id
+				if key == "scope" {
+					wanted = candidate.ID
+				}
+				if field == key && len(values) == 1 && values[0] == wanted {
+					candidate = scope
+					found = true
 					break
 				}
 			}
-			if found == nil {
-				return out, false
+			if !found {
+				namesKnown = false
 			}
-			out = append(out, *found)
+			out = append(out, candidate)
 		}
 	}
 	if len(out) == 0 {
 		out = append(out, RegionScope{Kind: "system", ID: "0.0.0.0", Label: "All devices (system rule)"})
 	}
-	return out, true
+	return out, namesKnown, true
 }
 func parseRegions(data []byte) (regionsState, error) {
 	var root map[string]json.RawMessage
@@ -186,7 +216,7 @@ func parseRegions(data []byte) (regionsState, error) {
 		if rule.CronTime != "" {
 			rule.ScheduleTimezone = protectionText(root["timezone"])
 		}
-		selectors, known := regionRuleScopes(fields, state.view.Scopes)
+		selectors, known, selectorKnown := regionRuleScopes(fields, state.view.Scopes)
 		labels := []string{}
 		for _, scope := range selectors {
 			labels = append(labels, scope.Label)
@@ -196,7 +226,7 @@ func parseRegions(data []byte) (regionsState, error) {
 		} else {
 			rule.ScopeLabel = "Scope not fully identified"
 		}
-		state.view.Rules = append(state.view.Rules, RegionRule{Rule: rule, Scopes: selectors, ScopeKnown: known})
+		state.view.Rules = append(state.view.Rules, RegionRule{Rule: rule, Scopes: selectors, ScopeKnown: known, SelectorKnown: selectorKnown})
 	}
 	sort.Slice(state.view.Rules, func(i, j int) bool { return state.view.Rules[i].Rule.ID < state.view.Rules[j].Rule.ID })
 	return state, nil
@@ -250,7 +280,12 @@ func (s *Service) readRegions(ctx context.Context) (regionsState, error) {
 	if err != nil {
 		return regionsState{}, ErrRegionsUnavailable
 	}
-	state, err := parseRegions(data)
+	combined, inventory, inventoryErr := s.policyInventorySnapshot(ctx, generation, data)
+	if inventoryErr != nil {
+		return regionsState{}, inventoryErr
+	}
+	state, err := parseRegions(combined)
+	state.existingIDs = inventory.IDs
 	if err != nil {
 		return state, err
 	}
@@ -286,7 +321,7 @@ func (s *Service) GetRegions(ctx context.Context) (RegionsView, error) {
 	return state.view, err
 }
 func sameRegionScope(rule RegionRule, scope RegionScope) bool {
-	return rule.ScopeKnown && len(rule.Scopes) == 1 && rule.Scopes[0].Kind == scope.Kind && rule.Scopes[0].ID == scope.ID
+	return (rule.ScopeKnown || rule.SelectorKnown) && len(rule.Scopes) == 1 && rule.Scopes[0].Kind == scope.Kind && rule.Scopes[0].ID == scope.ID
 }
 func (s *Service) CreateRegionRule(ctx context.Context, request CreateRegionRequest) (CreateRegionResult, error) {
 	allowBlockCreationMutation.Lock()
@@ -322,7 +357,7 @@ func (s *Service) CreateRegionRule(ctx context.Context, request CreateRegionRequ
 	}
 	for _, rule := range state.view.Rules {
 		if rule.Rule.Action == "block" && rule.Rule.Target == request.Country {
-			if sameRegionScope(rule, *scope) || !rule.ScopeKnown {
+			if sameRegionScope(rule, *scope) || !(rule.ScopeKnown || rule.SelectorKnown) {
 				return result, ErrRegionExists
 			}
 		}
@@ -348,7 +383,7 @@ func (s *Service) CreateRegionRule(ctx context.Context, request CreateRegionRequ
 		return result, ErrRegionUncertain
 	}
 	created, parseErr := parsePolicyCmdRule(reply)
-	if parseErr != nil || !queueRuleID.MatchString(created.ID) {
+	if parseErr != nil || !queueRuleID.MatchString(created.ID) || state.existingIDs[created.ID] {
 		return result, ErrRegionUncertain
 	}
 	for _, existing := range state.view.Rules {
@@ -367,7 +402,7 @@ func (s *Service) CreateRegionRule(ctx context.Context, request CreateRegionRequ
 		return result, ErrRegionUncertain
 	}
 	for _, rule := range after.view.Rules {
-		if rule.Rule.ID == created.ID && rule.Rule.Action == "block" && rule.Rule.Type == "country" && rule.Rule.Target == request.Country && rule.Rule.Direction == request.Direction && !rule.Rule.Disabled && sameRegionScope(rule, *scope) {
+		if rule.ScopeKnown && rule.Rule.ID == created.ID && rule.Rule.Action == "block" && rule.Rule.Type == "country" && rule.Rule.Target == request.Country && rule.Rule.Direction == request.Direction && !rule.Rule.Disabled && sameRegionScope(rule, *scope) {
 			s.mu.Lock()
 			if state.generation != s.pairGeneration {
 				s.mu.Unlock()

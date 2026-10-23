@@ -14,6 +14,9 @@ func dnsCreationFixture(t *testing.T) (*Service, map[string]any, *int) {
 	svc, root, _ := regionsTestService(t)
 	writes := new(int)
 	svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		if mtype == MTypeGet && data["item"] == "policies" {
+			return completeRuleFixture(t, root["policyRules"]), nil
+		}
 		if mtype != MTypeCmd || data["item"] != "policy:create" || target != "0.0.0.0" {
 			t.Fatal("unexpected DNS operation")
 		}
@@ -129,7 +132,10 @@ func TestDNSCreationUncertainRequiresCompleteStoredReadback(t *testing.T) {
 				root["policyRules"] = []any{map[string]any{"pid": "100", "type": "dns", "action": "block", "target": "other.invalid"}}
 			}
 			calls := 0
-			svc.SetSendFn(func(_ context.Context, _ Creds, _ string, data map[string]any, _ string) (json.RawMessage, error) {
+			svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, _ string) (json.RawMessage, error) {
+				if mtype == MTypeGet && data["item"] == "policies" {
+					return completeRuleFixture(t, root["policyRules"]), nil
+				}
 				calls++
 				if mode == "transport" {
 					return nil, errors.New("PRIVATE")

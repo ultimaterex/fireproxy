@@ -42,23 +42,10 @@ func (s *Service) GetCategoryControls(ctx context.Context) (CategoryControlsView
 	if err != nil {
 		return CategoryControlsView{}, ErrProtectionScopesUnavailable
 	}
-	inventory, inventoryErr := s.readPolicyInventory(ctx)
-	s.mu.Lock()
-	pairChanged := generation != s.pairGeneration
-	s.mu.Unlock()
-	if pairChanged {
-		return CategoryControlsView{}, ErrNotPaired
-	}
+	combined, inventory, inventoryErr := s.policyInventorySnapshot(ctx, generation, data)
 	if inventoryErr != nil {
-		return CategoryControlsView{}, ErrPolicyInventoryUnavailable
+		return CategoryControlsView{}, inventoryErr
 	}
-	var root map[string]json.RawMessage
-	if json.Unmarshal(data, &root) != nil || root == nil {
-		return CategoryControlsView{}, ErrProtectionScopesUnavailable
-	}
-	policies, _ := json.Marshal(inventory.Rows)
-	root["policyRules"] = policies
-	combined, _ := json.Marshal(root)
 	view, err := parseCategoryControls(combined)
 	view.InventoryRules = len(inventory.Rows)
 	s.mu.Lock()
@@ -108,7 +95,7 @@ func parseCategoryControls(data []byte) (CategoryControlsView, error) {
 		if rule.CronTime != "" {
 			rule.ScheduleTimezone = protectionText(root["timezone"])
 		}
-		selectors, known := regionRuleScopes(fields, scopes)
+		selectors, known, selectorKnown := regionRuleScopes(fields, scopes)
 		labels := []string{}
 		for _, scope := range selectors {
 			labels = append(labels, scope.Label)
@@ -117,7 +104,7 @@ func parseCategoryControls(data []byte) (CategoryControlsView, error) {
 		if known {
 			rule.ScopeLabel = strings.Join(labels, ", ")
 		}
-		view.Rules = append(view.Rules, ScopedControlRule{Rule: rule, Scopes: selectors, ScopeKnown: known})
+		view.Rules = append(view.Rules, ScopedControlRule{Rule: rule, Scopes: selectors, ScopeKnown: known, SelectorKnown: selectorKnown})
 	}
 	sort.Slice(view.Rules, func(i, j int) bool { return view.Rules[i].Rule.ID < view.Rules[j].Rule.ID })
 	return view, nil

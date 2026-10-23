@@ -47,3 +47,29 @@ func (s *Service) readPolicyInventory(ctx context.Context) (policyInventory, err
 	result.Rows = source.Policies
 	return result, nil
 }
+
+// Combine count-complete policy rows with independently reported init metadata.
+// The index establishes rule coverage; init supplies names and selectable scopes.
+func (s *Service) policyInventorySnapshot(ctx context.Context, generation uint64, initData []byte) ([]byte, policyInventory, error) {
+	inventory, err := s.readPolicyInventory(ctx)
+	s.mu.Lock()
+	changed := generation != s.pairGeneration
+	s.mu.Unlock()
+	if changed {
+		return nil, inventory, ErrNotPaired
+	}
+	if err != nil {
+		return nil, inventory, err
+	}
+	var root map[string]json.RawMessage
+	if json.Unmarshal(initData, &root) != nil || root == nil {
+		return nil, inventory, ErrPolicyInventoryUnavailable
+	}
+	rows, _ := json.Marshal(inventory.Rows)
+	root["policyRules"] = rows
+	combined, err := json.Marshal(root)
+	if err != nil {
+		return nil, inventory, ErrPolicyInventoryUnavailable
+	}
+	return combined, inventory, nil
+}
