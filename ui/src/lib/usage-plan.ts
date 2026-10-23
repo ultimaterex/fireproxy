@@ -1,12 +1,12 @@
 export type PlanScope = { total_bytes?: number; reset_day?: number }
-export type PlanWAN = PlanScope & { id: string }
+export type PlanWAN = PlanScope & { id: string; alarm_enabled?:boolean }
 export type UsagePlanView = PlanScope & { wans: PlanWAN[]; reported_wans?: {id:string;name:string}[]; wan_inventory_available?:boolean; feature_enabled?: boolean; revision: string; writable: boolean; blocked_reason?: string }
-export type PlanDraftScope = { total: string; day: string; inheritTotal?: boolean; inheritDay?: boolean }
+export type PlanDraftScope = { total: string; day: string; inheritTotal?: boolean; inheritDay?: boolean; alarm?:string }
 export type UsagePlanDraft = PlanDraftScope & { wans: (PlanDraftScope & { id: string; create?:boolean })[] }
 export type UsagePlanPatch = PlanScope & { revision: string; wans?: (PlanWAN & {inherit_total?:boolean;inherit_reset_day?:boolean;create?:boolean})[] }
 export function initialUsagePlanDraft(view: UsagePlanView): UsagePlanDraft {
   const scope = (item: PlanScope): PlanDraftScope => ({ total: item.total_bytes == null ? '' : String(item.total_bytes), day: item.reset_day == null ? '' : String(item.reset_day) })
-  return { ...scope(view), wans: view.wans.map(wan => ({ id: wan.id, ...scope(wan), inheritTotal: wan.total_bytes == null, inheritDay: wan.reset_day == null })) }
+  return { ...scope(view), wans: view.wans.map(wan => ({ id: wan.id, ...scope(wan), inheritTotal: wan.total_bytes == null, inheritDay: wan.reset_day == null, alarm:wan.alarm_enabled==null?'':wan.alarm_enabled?'on':'off' })) }
 }
 export function usagePlanChanges(view: UsagePlanView, draft: UsagePlanDraft) {
   const original = initialUsagePlanDraft(view)
@@ -39,7 +39,17 @@ export function usagePlanChanges(view: UsagePlanView, draft: UsagePlanDraft) {
     if (!before) { valid = false; continue }
     seen.add(wan.id)
     const comparison={...wan,total:wan.inheritTotal?before.total:wan.total,day:wan.inheritDay?before.day:wan.day}
-    const fields: PlanScope & {inherit_total?:boolean;inherit_reset_day?:boolean;create?:boolean}=compare(wan.id, before, comparison)
+    const fields: PlanScope & {alarm_enabled?:boolean;inherit_total?:boolean;inherit_reset_day?:boolean;create?:boolean}=compare(wan.id, before, comparison)
+    if(wan.alarm!==before.alarm){
+     if(!['on','off'].includes(wan.alarm||'')||(wan.alarm==='on'&&(!view.wan_inventory_available||!view.reported_wans?.some(item=>item.id===wan.id))))valid=false
+     if(wan.alarm==='on'){
+      const total=wan.inheritTotal||!wan.total||Number(wan.total)===0?Number(draft.total):Number(wan.total)
+      const day=wan.inheritDay||!wan.day?Number(draft.day):Number(wan.day)
+      if(!Number.isSafeInteger(total)||total<=0||!Number.isSafeInteger(day)||day<1||day>31)valid=false
+     }
+     fields.alarm_enabled=wan.alarm==='on'
+     rows.push({label:`${wan.id} · quota alarm checks`,before:before.alarm||'Unspecified',after:wan.alarm||'Unspecified'})
+    }
     if(wan.inheritTotal && before.total!=='') {fields.inherit_total=true;rows.push({label:`${wan.id} · limit (bytes)`,before:before.total,after:`Use global (${draft.total || 'unspecified'})`})}
     if(wan.inheritDay && before.day!=='') {fields.inherit_reset_day=true;rows.push({label:`${wan.id} · reset day`,before:before.day,after:`Use global (${draft.day || 'unspecified'})`})}
     if (Object.keys(fields).length) (patch.wans ??= []).push({ id: wan.id, ...fields })

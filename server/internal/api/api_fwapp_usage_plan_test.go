@@ -72,6 +72,16 @@ func TestUsagePlanEndpointPreservesScopesAndBlocksLossyWrites(t *testing.T) {
 	if strings.Contains(rr.Body.String(), "wan-new") || strings.Contains(rr.Body.String(), "SECRET") || !strings.Contains(rr.Body.String(), `"alarm_enabled":false`) {
 		t.Fatal("new WAN history unsafe or incomplete")
 	}
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, nil))
+	if rr.Code != 200 || json.Unmarshal(rr.Body.Bytes(), &view) != nil {
+		t.Fatal("alarm read failed")
+	}
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPatch, path, strings.NewReader(`{"revision":"`+view.Revision+`","wans":[{"id":"wan-new","alarm_enabled":true}]}`)))
+	if rr.Code != 200 || writes != 3 || config["wanConfs"].(map[string]any)["wan-new"].(map[string]any)["enable"] != true {
+		t.Fatalf("alarm patch %d %s", rr.Code, rr.Body.String())
+	}
 	config["future"] = "SECRET"
 	rr = httptest.NewRecorder()
 	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, nil))
@@ -80,13 +90,13 @@ func TestUsagePlanEndpointPreservesScopesAndBlocksLossyWrites(t *testing.T) {
 	}
 	rr = httptest.NewRecorder()
 	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPatch, path, strings.NewReader(`{"revision":"`+view.Revision+`","reset_day":1}`)))
-	if rr.Code != 409 || writes != 2 {
+	if rr.Code != 409 || writes != 3 {
 		t.Fatal("lossy setter used")
 	}
 	for _, bad := range []string{`{"revision":"` + view.Revision + `","enable":true}`, `{"revision":"` + view.Revision + `","reset_day":1.5}`, `{"revision":"` + view.Revision + `","total_bytes":9007199254740992}`, `{"revision":"` + view.Revision + `"} {}`} {
 		rr = httptest.NewRecorder()
 		mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPatch, path, strings.NewReader(bad)))
-		if rr.Code != 400 || writes != 2 {
+		if rr.Code != 400 || writes != 3 {
 			t.Fatal("invalid patch accepted")
 		}
 	}

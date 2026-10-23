@@ -294,3 +294,75 @@ func TestUsagePlanUnavailableWANInventoryStillAllowsExistingEdits(t *testing.T) 
 		t.Fatal("unrelated existing edit blocked", err)
 	}
 }
+
+func TestUsagePlanWANAlarmStateAndPreservingToggle(t *testing.T) {
+	svc, config, writes, profiles := usagePlanCatalogFixture(t)
+	profiles["wan-a"] = map[string]any{"uuid": "wan-a", "type": "wan", "intf": "eth0"}
+	view, _ := svc.GetUsagePlan(context.Background())
+	if view.WANs[0].AlarmEnabled == nil || !*view.WANs[0].AlarmEnabled || view.WANs[1].AlarmEnabled == nil || *view.WANs[1].AlarmEnabled {
+		t.Fatal("explicit alarm flag lost")
+	}
+	for _, enabled := range []bool{false, true} {
+		result, err := svc.UpdateUsagePlan(context.Background(), UsagePlanPatch{Revision: view.Revision, WANs: []UsagePlanWANPatch{{ID: "wan-a", AlarmEnabled: &enabled}}})
+		if err != nil || !result.Changed || result.View.WANs[0].AlarmEnabled == nil || *result.View.WANs[0].AlarmEnabled != enabled {
+			t.Fatalf("toggle %+v %v", result, err)
+		}
+		view = result.View
+	}
+	wan := (*config)["wanConfs"].(map[string]any)["wan-a"].(map[string]any)
+	if *writes != 2 || wan["total"] != json.Number("500000000000") || wan["date"] != json.Number("20") || wan["opaque"] == nil || view.FeatureEnabled == nil || *view.FeatureEnabled {
+		t.Fatal("unrelated configuration changed")
+	}
+	for _, raw := range []string{`{}`, `{"enable":null}`, `{"enable":"false"}`, `{"enable":{"state":true}}`} {
+		state, err := parseUsagePlan(json.RawMessage(`{"code":200,"data":{"dataPlan":{"wanConfs":{"wan":` + raw + `}}}}`))
+		if err != nil || state.view.WANs[0].AlarmEnabled != nil {
+			t.Fatal("unknown alarm state defaulted")
+		}
+	}
+}
+func TestUsagePlanWANAlarmActivationNeedsIdentityAndValidProspectiveQuota(t *testing.T) {
+	svc, config, writes, profiles := usagePlanCatalogFixture(t)
+	view, _ := svc.GetUsagePlan(context.Background())
+	on := true
+	if _, err := svc.UpdateUsagePlan(context.Background(), UsagePlanPatch{Revision: view.Revision, WANs: []UsagePlanWANPatch{{ID: "wan-a", AlarmEnabled: &on}}}); !errors.Is(err, ErrUsagePlanInvalid) || *writes != 0 {
+		t.Fatal("unreported WAN activated")
+	}
+	profiles["wan-a"] = map[string]any{"uuid": "wan-a", "type": "wan", "intf": "eth0"}
+	(*config)["total"] = json.Number("0")
+	delete(*config, "date")
+	wan := (*config)["wanConfs"].(map[string]any)["wan-a"].(map[string]any)
+	wan["total"] = json.Number("0")
+	delete(wan, "date")
+	wan["enable"] = false
+	view, _ = svc.GetUsagePlan(context.Background())
+	patch := UsagePlanPatch{Revision: view.Revision, WANs: []UsagePlanWANPatch{{ID: "wan-a", AlarmEnabled: &on}}}
+	if _, err := svc.UpdateUsagePlan(context.Background(), patch); !errors.Is(err, ErrUsagePlanInvalid) || *writes != 0 {
+		t.Fatal("undefined or zero quota activated")
+	}
+	n := int64(500)
+	day := 5
+	patch.UsagePlanScope = UsagePlanScope{TotalBytes: &n, ResetDay: &day}
+	result, err := svc.UpdateUsagePlan(context.Background(), patch)
+	if err != nil || !result.Changed || *writes != 1 {
+		t.Fatal("prospective global quota ignored", err)
+	}
+}
+func TestUsagePlanWANAlarmIdentityLossAfterWriteIsUncertain(t *testing.T) {
+	svc, config, writes, profiles := usagePlanCatalogFixture(t)
+	profiles["wan-a"] = map[string]any{"uuid": "wan-a", "type": "wan", "intf": "eth0"}
+	(*config)["wanConfs"].(map[string]any)["wan-a"].(map[string]any)["enable"] = false
+	view, _ := svc.GetUsagePlan(context.Background())
+	prior := svc.sendFn
+	svc.SetSendFn(func(ctx context.Context, creds Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		raw, err := prior(ctx, creds, mtype, data, target)
+		if mtype == MTypeSet {
+			delete(profiles, "wan-a")
+		}
+		return raw, err
+	})
+	on := true
+	result, err := svc.UpdateUsagePlan(context.Background(), UsagePlanPatch{Revision: view.Revision, WANs: []UsagePlanWANPatch{{ID: "wan-a", AlarmEnabled: &on}}})
+	if !errors.Is(err, ErrUsagePlanUncertain) || result.Changed || *writes != 1 {
+		t.Fatal("unverified activation confirmed/retried")
+	}
+}

@@ -29,7 +29,8 @@ type UsagePlanScope struct {
 	ResetDay   *int   `json:"reset_day,omitempty"`
 }
 type UsagePlanWAN struct {
-	ID string `json:"id"`
+	AlarmEnabled *bool  `json:"alarm_enabled,omitempty"`
+	ID           string `json:"id"`
 	UsagePlanScope
 }
 type UsagePlanView struct {
@@ -43,6 +44,7 @@ type UsagePlanView struct {
 	BlockedReason  string         `json:"blocked_reason,omitempty"`
 }
 type UsagePlanWANPatch struct {
+	AlarmEnabled    *bool  `json:"alarm_enabled,omitempty"`
 	Create          bool   `json:"create,omitempty"`
 	InheritTotal    bool   `json:"inherit_total,omitempty"`
 	InheritResetDay bool   `json:"inherit_reset_day,omitempty"`
@@ -152,7 +154,11 @@ func parseUsagePlan(raw json.RawMessage) (usagePlanState, error) {
 					view.Writable = false
 					view.BlockedReason = "Stored limits or reset days use an unsupported value."
 				}
-				view.WANs = append(view.WANs, UsagePlanWAN{ID: id, UsagePlanScope: wanScope})
+				var alarm *bool
+				if value, ok := entry["enable"].(bool); ok {
+					alarm = &value
+				}
+				view.WANs = append(view.WANs, UsagePlanWAN{ID: id, UsagePlanScope: wanScope, AlarmEnabled: alarm})
 			}
 		}
 	}
@@ -219,7 +225,7 @@ func (s *Service) UpdateUsagePlan(ctx context.Context, patch UsagePlanPatch) (Us
 	}
 	seen := map[string]bool{}
 	for _, wan := range patch.WANs {
-		if !usagePlanWANID.MatchString(wan.ID) || seen[wan.ID] || wan.Create && (wan.TotalBytes == nil || wan.ResetDay == nil || wan.InheritTotal || wan.InheritResetDay) || !validPlanScope(wan.UsagePlanScope) || wan.InheritTotal && wan.TotalBytes != nil || wan.InheritResetDay && wan.ResetDay != nil {
+		if !usagePlanWANID.MatchString(wan.ID) || seen[wan.ID] || wan.Create && (wan.TotalBytes == nil || wan.ResetDay == nil || wan.InheritTotal || wan.InheritResetDay || wan.AlarmEnabled != nil) || !validPlanScope(wan.UsagePlanScope) || wan.InheritTotal && wan.TotalBytes != nil || wan.InheritResetDay && wan.ResetDay != nil {
 			return result, ErrUsagePlanInvalid
 		}
 		seen[wan.ID] = true
@@ -264,12 +270,42 @@ func (s *Service) UpdateUsagePlan(ctx context.Context, patch UsagePlanPatch) (Us
 		} else if !exists {
 			return result, ErrUsagePlanInvalid
 		}
+		if wan.AlarmEnabled != nil {
+			if *wan.AlarmEnabled {
+				found := false
+				for _, reported := range state.view.ReportedWANs {
+					if reported.ID == wan.ID {
+						found = true
+					}
+				}
+				if !state.view.WANInventoryAvailable || !found {
+					return result, ErrUsagePlanInvalid
+				}
+			}
+			entry["enable"] = *wan.AlarmEnabled
+		}
 		setPlanScope(entry, wan.UsagePlanScope)
 		if wan.InheritTotal {
 			delete(entry, "total")
 		}
 		if wan.InheritResetDay {
 			delete(entry, "date")
+		}
+	}
+	for _, wan := range patch.WANs {
+		if wan.AlarmEnabled != nil && *wan.AlarmEnabled {
+			entry := state.config["wanConfs"].(map[string]any)[wan.ID].(map[string]any)
+			effective := func(key string) int64 {
+				n := planStoredInteger(entry[key])
+				if n == 0 {
+					n = planStoredInteger(state.config[key])
+				}
+				return n
+			}
+			total, day := effective("total"), effective("date")
+			if total <= 0 || total > maxPlanBytes || day < 1 || day > 31 {
+				return result, ErrUsagePlanInvalid
+			}
 		}
 	}
 	expected, _ := json.Marshal(state.config)
@@ -294,7 +330,7 @@ func (s *Service) UpdateUsagePlan(ctx context.Context, patch UsagePlanPatch) (Us
 	after, readErr := s.readUsagePlan(ctx)
 	actual, _ := json.Marshal(after.config)
 	for _, wan := range patch.WANs {
-		if wan.Create {
+		if wan.Create || (wan.AlarmEnabled != nil && *wan.AlarmEnabled) {
 			found := false
 			for _, reported := range after.view.ReportedWANs {
 				if reported.ID == wan.ID {
@@ -340,6 +376,9 @@ func UsagePlanHistory(view UsagePlanView, patch UsagePlanPatch) map[string]any {
 			for _, wan := range view.WANs {
 				if change.ID == wan.ID {
 					entry := fields(wan.UsagePlanScope, change.UsagePlanScope)
+					if change.AlarmEnabled != nil {
+						entry["alarm_enabled"] = wan.AlarmEnabled
+					}
 					if change.Create {
 						entry["created"] = true
 						entry["alarm_enabled"] = false
@@ -357,4 +396,17 @@ func UsagePlanHistory(view UsagePlanView, patch UsagePlanPatch) map[string]any {
 		out["wan_overrides"] = entries
 	}
 	return out
+}
+
+func planStoredInteger(value any) int64 {
+	switch n := value.(type) {
+	case json.Number:
+		v, _ := n.Int64()
+		return v
+	case int:
+		return int64(n)
+	case int64:
+		return n
+	}
+	return 0
 }
