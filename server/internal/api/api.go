@@ -14,6 +14,7 @@ import (
 	"fireproxy/server/internal/agentpkg"
 	"fireproxy/server/internal/controlhist"
 	"fireproxy/server/internal/enroll"
+	"fireproxy/server/internal/flowcache"
 	"fireproxy/server/internal/fwapp"
 	"fireproxy/server/internal/geo"
 	"fireproxy/server/internal/loghub"
@@ -26,6 +27,9 @@ import (
 
 // Server wires HTTP routes.
 type Server struct {
+	FlowSource        FlowSnapshotSource
+	FlowSnapshots     *flowcache.Store
+	flowSnapshotMu    sync.Mutex
 	Store             *store.MemoryStore
 	CatalogStore      *store.CatalogStore
 	Modules           *modules.Registry
@@ -61,6 +65,11 @@ func (s *Server) tplinkPrefs() *tplink.PrefsStore {
 }
 
 func (s *Server) Routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/agent/flows/capabilities", s.getFlowSnapshotCapabilities)
+	mux.HandleFunc("GET /v1/agent/flows/snapshot", s.captureFlowSnapshot)
+	mux.HandleFunc("GET /v1/flows/snapshots/{snapshot}", s.getFlowSnapshotPage)
+	mux.HandleFunc("GET /v1/flows/snapshots/{snapshot}/all", s.getFlowSnapshotAll)
+	mux.HandleFunc("GET /v1/flows/snapshots/{snapshot}/records/{record}", s.getFlowSnapshotRecord)
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("GET /v1/metrics/latest", s.latest)
 	mux.HandleFunc("GET /v1/metrics/stream", s.metricsStream)
