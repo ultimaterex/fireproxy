@@ -14,13 +14,13 @@ import (
 )
 
 var (
-	ErrRegionsUnavailable = errors.New("region rule configuration unavailable")
-	ErrRegionInvalid      = errors.New("invalid supported region, scope or direction")
-	ErrRegionConflict     = errors.New("region configuration changed or cannot be safely added; reload before applying")
-	ErrRegionExists       = errors.New("a country block already exists for this scope, including paused rules; manage the existing rule separately")
-	ErrRegionUncertain    = errors.New("region rule creation could not be confirmed; reload before any further action")
-	regionCode            = regexp.MustCompile(`^[A-Z]{2}$`)
-	regionMutation        sync.Mutex
+	ErrRegionsUnavailable      = errors.New("region rule configuration unavailable")
+	ErrRegionInvalid           = errors.New("invalid supported region, scope or direction")
+	ErrRegionConflict          = errors.New("region configuration changed or cannot be safely added; reload before applying")
+	ErrRegionExists            = errors.New("a country block already exists for this scope, including paused rules; manage the existing rule separately")
+	ErrRegionUncertain         = errors.New("region rule creation could not be confirmed; reload before any further action")
+	regionCode                 = regexp.MustCompile(`^[A-Z]{2}$`)
+	allowBlockCreationMutation sync.Mutex
 )
 
 type RegionScope struct {
@@ -289,8 +289,8 @@ func sameRegionScope(rule RegionRule, scope RegionScope) bool {
 	return rule.ScopeKnown && len(rule.Scopes) == 1 && rule.Scopes[0].Kind == scope.Kind && rule.Scopes[0].ID == scope.ID
 }
 func (s *Service) CreateRegionRule(ctx context.Context, request CreateRegionRequest) (CreateRegionResult, error) {
-	regionMutation.Lock()
-	defer regionMutation.Unlock()
+	allowBlockCreationMutation.Lock()
+	defer allowBlockCreationMutation.Unlock()
 	result := CreateRegionResult{}
 	if !regionCode.MatchString(request.Country) || !validProtectionScope(request.Kind, request.ID) || !ValidDoHRevision(request.Revision) || (request.Direction != "inbound" && request.Direction != "outbound" && request.Direction != "bidirection") {
 		return result, ErrRegionInvalid
