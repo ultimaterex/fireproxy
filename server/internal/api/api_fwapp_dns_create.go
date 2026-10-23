@@ -48,7 +48,7 @@ func (s *Server) postFWAppDNSCreate(w http.ResponseWriter, r *http.Request) {
 		kind, actor := s.controlActor(r)
 		outcome := controlhist.Outcome{Scheme: controlhist.SchemeFirewalla, Action: controlhist.ActionDNSRecordCreate, Target: request.Kind + ":" + request.ID, Summary: "Create DNS record " + request.Domain, ActorKind: kind, Actor: actor, Err: err}
 		if result.Record != nil {
-			outcome.After = map[string]any{"id": result.Record.ID, "target": request.Domain, "answer": request.Answer}
+			outcome.After = map[string]any{"id": result.Record.ID, "target": request.Domain, "answer": request.Answer, "action": result.Record.Action}
 		}
 		s.controlHist().Record(outcome)
 	}

@@ -21,8 +21,16 @@ func dnsCreationFixture(t *testing.T) (*Service, map[string]any, *int) {
 			t.Fatal("unexpected DNS operation")
 		}
 		value := data["value"].(map[string]any)
-		if value["action"] != "address" || value["type"] != "dns" || value["ipOnly"] != true || value["direction"] != "outbound" {
+		if (value["action"] != "address" && value["action"] != "resolve") || value["type"] != "dns" || value["direction"] != "outbound" {
 			t.Fatal("wrong DNS behavior")
+		}
+		if value["action"] == "address" && value["ipOnly"] != true {
+			t.Fatal("missing address ipOnly")
+		}
+		if value["action"] == "resolve" {
+			if _, exists := value["ipOnly"]; exists {
+				t.Fatal("address flag on resolver")
+			}
 		}
 		for key := range value {
 			switch key {
@@ -167,5 +175,71 @@ func TestDNSCreationUncertainRequiresCompleteStoredReadback(t *testing.T) {
 				t.Fatal("uncertain confirmed or retried", err)
 			}
 		})
+	}
+}
+
+func TestDNSResolverCreationNarrowScopesAndPausedDuplicates(t *testing.T) {
+	for _, scope := range []struct{ kind, id string }{{"system", "0.0.0.0"}, {"network", "lan-one"}, {"device", "02:00:00:00:00:01"}, {"tag", "7"}, {"tag", "8"}} {
+		svc, root, writes := dnsCreationFixture(t)
+		view, err := svc.GetDNSCreation(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := dnsCreationRequest(view)
+		req.Action = "resolve"
+		req.Kind, req.ID = scope.kind, scope.id
+		result, err := svc.CreateDNSRecord(context.Background(), req)
+		if err != nil || result.Record == nil || result.Record.Action != "resolve" || *writes != 1 {
+			t.Fatalf("resolver %+v %v", result, err)
+		}
+		row := root["policyRules"].([]any)[0].(map[string]any)
+		if _, exists := row["ipOnly"]; exists {
+			t.Fatal("address behavior requested")
+		}
+		if _, exists := row["domainExactMatch"]; exists {
+			t.Fatal("unsupported matching flag")
+		}
+		row["disabled"] = "1"
+		fresh, _ := svc.GetDNSCreation(context.Background())
+		req.Revision = fresh.Revision
+		_, err = svc.CreateDNSRecord(context.Background(), req)
+		if !errors.Is(err, ErrDNSCreateExists) || *writes != 1 || row["disabled"] != "1" {
+			t.Fatal("paused duplicate resumed")
+		}
+	}
+}
+func TestDNSResolverCreationRejectsUnexpectedStoredFlagsAndActions(t *testing.T) {
+	for _, flag := range []string{"ipOnly", "domainExactMatch", "action"} {
+		svc, root, writes := dnsCreationFixture(t)
+		view, _ := svc.GetDNSCreation(context.Background())
+		req := dnsCreationRequest(view)
+		req.Action = "resolve"
+		svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, _ string) (json.RawMessage, error) {
+			if mtype == MTypeGet {
+				return completeRuleFixture(t, root["policyRules"]), nil
+			}
+			*writes++
+			row := map[string]any{"pid": "100"}
+			for k, v := range data["value"].(map[string]any) {
+				row[k] = v
+			}
+			row[flag] = true
+			if flag == "action" {
+				row[flag] = "address"
+			}
+			root["policyRules"] = []any{row}
+			return queueRuleFixture(row), nil
+		})
+		result, err := svc.CreateDNSRecord(context.Background(), req)
+		if !errors.Is(err, ErrDNSCreateUncertain) || !result.Attempted || *writes != 1 || result.Record != nil {
+			t.Fatalf("unexpected %s confirmed %+v %v", flag, result, err)
+		}
+	}
+	svc, _, writes := dnsCreationFixture(t)
+	view, _ := svc.GetDNSCreation(context.Background())
+	req := dnsCreationRequest(view)
+	req.Action = "unsupported"
+	if _, err := svc.CreateDNSRecord(context.Background(), req); !errors.Is(err, ErrDNSCreateInvalid) || *writes != 0 {
+		t.Fatal("unsupported action wrote")
 	}
 }

@@ -31,6 +31,7 @@ type DNSCreationView struct {
 	MissingInventories []string            `json:"missing_inventories,omitempty"`
 }
 type DNSCreateRequest struct {
+	Action   string `json:"action,omitempty"`
 	Revision string `json:"revision"`
 	Domain   string `json:"domain"`
 	Answer   string `json:"answer"`
@@ -165,6 +166,13 @@ func (s *Service) CreateDNSRecord(ctx context.Context, request DNSCreateRequest)
 	dnsRecordsMutation.Lock()
 	defer dnsRecordsMutation.Unlock()
 	result := DNSCreateResult{}
+	action := request.Action
+	if action == "" {
+		action = "address"
+	}
+	if action != "address" && action != "resolve" {
+		return result, ErrDNSCreateInvalid
+	}
 	domain, valid := dnsDomain(request.Domain)
 	answer := net.ParseIP(request.Answer)
 	if !valid || domain != request.Domain || strings.HasPrefix(domain, "*.") || answer == nil || answer.String() != request.Answer || !utf8.ValidString(request.Notes) || len(request.Notes) > 200 || strings.ContainsAny(request.Notes, "\x00\r") || !ValidDoHRevision(request.Revision) || !validProtectionScope(request.Kind, request.ID) {
@@ -195,7 +203,10 @@ func (s *Service) CreateDNSRecord(ctx context.Context, request DNSCreateRequest)
 			return result, ErrDNSCreateExists
 		}
 	}
-	value := map[string]any{"action": "address", "type": "dns", "target": domain, "resolver": request.Answer, "direction": "outbound", "ipOnly": true}
+	value := map[string]any{"action": action, "type": "dns", "target": domain, "resolver": request.Answer, "direction": "outbound"}
+	if action == "address" {
+		value["ipOnly"] = true
+	}
 	if request.Notes != "" {
 		value["notes"] = request.Notes
 	}
@@ -251,8 +262,16 @@ func (s *Service) CreateDNSRecord(ctx context.Context, request DNSCreateRequest)
 		return result, ErrDNSCreateUncertain
 	}
 	ipOnly := protectionBool(fields["ipOnly"])
-	if dnsString(fields["resolver"]) != request.Answer || dnsString(fields["notes"]) != request.Notes || ipOnly == nil || !*ipOnly {
+	if dnsString(fields["resolver"]) != request.Answer || dnsString(fields["notes"]) != request.Notes {
 		return result, ErrDNSCreateUncertain
+	}
+	if action == "address" && (ipOnly == nil || !*ipOnly) {
+		return result, ErrDNSCreateUncertain
+	}
+	if action == "resolve" {
+		if _, unexpected := fields["ipOnly"]; unexpected {
+			return result, ErrDNSCreateUncertain
+		}
 	}
 	if _, unexpected := fields["domainExactMatch"]; unexpected {
 		return result, ErrDNSCreateUncertain
@@ -262,7 +281,7 @@ func (s *Service) CreateDNSRecord(ctx context.Context, request DNSCreateRequest)
 		if rule.ID != created.ID {
 			continue
 		}
-		if !row.ScopeKnown || rule.Action != "address" || rule.Type != "dns" || rule.Target != domain || rule.Direction != "outbound" || rule.Disabled || rule.CronTime != "" || rule.DurationSeconds != nil || rule.ExpireSeconds != nil || !sameRegionScope(row, *selected) {
+		if !row.ScopeKnown || rule.Action != action || rule.Type != "dns" || rule.Target != domain || rule.Direction != "outbound" || rule.Disabled || rule.CronTime != "" || rule.DurationSeconds != nil || rule.ExpireSeconds != nil || !sameRegionScope(row, *selected) {
 			return result, ErrDNSCreateUncertain
 		}
 		s.mu.Lock()

@@ -19,3 +19,12 @@ it('compares recognized selectors separately from missing inventory labels',()=>
  expect(dnsCreationChanges({...view,rules:[row]},draft).valid).toBe(true)
  expect(dnsCreationChanges({...view,rules:[{...row,selector_known:false}]},draft).valid).toBe(false)
 })
+
+it('distinguishes resolver creation without bypassing address duplicate guards',()=>{
+ const changes=dnsCreationChanges(view,{...draft,action:'resolve'})
+ expect(changes).toMatchObject({valid:true,patch:{action:'resolve',answer:'2001:db8::10'}})
+ expect(changes.patch).not.toHaveProperty('ipOnly')
+ expect(dnsCreationChanges(view,{...draft,action:'unknown'}).valid).toBe(false)
+ const row={rule:{id:'42',target:'synthetic.invalid',type:'dns',action:'address',section:'other' as const,disabled:true,hitCount:0},scope_known:true,scopes:view.scopes}
+ expect(dnsCreationChanges({...view,rules:[row]},{...draft,action:'resolve'})).toMatchObject({valid:false,duplicate:true})
+})
