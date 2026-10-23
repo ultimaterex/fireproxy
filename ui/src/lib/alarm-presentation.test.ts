@@ -14,5 +14,23 @@ describe('alarm presentation', () => {
     expect(alarmTime(1700000000)).toBe(alarmTime(1700000000000))
     expect(alarmTime()).toBe('Time unavailable')
     expect(alarmTime(NaN)).toBe('Time unavailable')
+    expect(alarmTime(0)).toBe('Time unavailable')
+    expect(alarmTime(-1)).toBe('Time unavailable')
   })
+  it('uses the supplied box timezone across midnight independently of the browser zone', () => {
+    const timestamp = Date.parse('2026-10-23T02:00:00Z')
+    const options = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' } as const
+    const boxTime = new Date(timestamp).toLocaleString([], { ...options, timeZone: 'America/New_York' })
+    const browserTime = new Date(timestamp).toLocaleString([], { ...options, timeZone: 'Asia/Tokyo' })
+    expect(alarmTime(timestamp, 'America/New_York')).toBe(boxTime)
+    expect(alarmTime(timestamp / 1000, 'America/New_York')).toBe(boxTime)
+    expect(boxTime).not.toBe(browserTime)
+    expect(alarmTime(timestamp)).toBe(new Date(timestamp).toLocaleString([], options))
+  })
+  it('falls back to UTC for an invalid supplied timezone', () => {
+    const timestamp = Date.parse('2026-10-23T02:00:00Z')
+    expect(alarmTime(timestamp, 'invalid/timezone')).toBe(alarmTime(timestamp, 'UTC'))
+    expect(alarmTime(NaN, 'invalid/timezone')).toBe('Time unavailable')
+  })
+
 })
