@@ -34,3 +34,16 @@ export function summarizeAlarms(alarms: AlarmSample[], days: string[], zone: str
 export function alarmDayLabel(day: string): string {
   return new Date(`${day}T12:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
 }
+
+// Chart bins describe the period; the selected day narrows every displayed count
+// and the list together. Undated records stay in All loaded, outside the chart.
+export function selectAlarmSummary(alarms: AlarmSample[], range: 'loaded' | '7' | '30', nowMs: number, zone: string, selectedDay = '') {
+  const days = range === 'loaded'
+    ? [...new Set(alarms.map((alarm) => alarmDay(alarm.timestamp, zone)).filter((day): day is string => !!day))].sort()
+    : alarmDays(nowMs, Number(range), zone)
+  const summary = summarizeAlarms(alarms, days, zone)
+  const periodRows = range === 'loaded' ? alarms : summary.rows
+  const day = days.includes(selectedDay) ? selectedDay : ''
+  const rows = day ? periodRows.filter((alarm) => alarmDay(alarm.timestamp, zone) === day) : periodRows
+  return { ...summary, rows, day, undated: rows.filter((alarm) => !alarmDay(alarm.timestamp, zone)).length }
+}
