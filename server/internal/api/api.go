@@ -113,6 +113,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /v1/fw-app/queue/rules/{id}/config", s.patchFWAppQueueRuleConfig)
 	mux.HandleFunc("GET /v1/fw-app/services/dns/records", s.getFWAppDNSRecords)
 	mux.HandleFunc("PATCH /v1/fw-app/services/dns/records", s.patchFWAppDNSRecords)
+	mux.HandleFunc("DELETE /v1/fw-app/services/dns/records/{id}", s.deleteFWAppDNSRecord)
 	mux.HandleFunc("GET /v1/fw-app/protection/scopes", s.getFWAppProtectionScopes)
 	mux.HandleFunc("PATCH /v1/fw-app/protection/scopes", s.patchFWAppProtectionScope)
 	mux.HandleFunc("GET /v1/fw-app/protection/regions", s.getFWAppRegions)
