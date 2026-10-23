@@ -15,7 +15,8 @@ import {
 } from '@/lib/anonymity'
 import { anonymitySalt, isAnonymityOn, setAnonymityOn, subscribeAnonymity } from '@/lib/anonymity-on'
 import { api } from '@/lib/api'
-import { fmtTime } from '@/lib/format'
+import { eventDate } from '@/lib/upstream-events'
+import { alarmZone } from '@/lib/alarm-summary'
 import type { ModuleInfo, NameSyncRow, NameSyncView } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { FeaturesDNSSettingsPage } from '@/tabs/FeaturesDNSSettings'
@@ -33,9 +34,11 @@ const ROW_COLS = 'grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem_9re
 
 export function SettingsTab({
   openModule = null,
+  timeZone,
   onOpenModule,
   onModulesChange,
 }: {
+  timeZone?: string
   openModule?: string | null
   onOpenModule?: (id: string | null) => void
   onModulesChange?: (modules: ModuleInfo[]) => void
@@ -266,7 +269,7 @@ export function SettingsTab({
   }
 
   if (open === 'firewalla') {
-    return <FirewallaSettings onBack={() => setOpen(null)} />
+    return <FirewallaSettings timeZone={timeZone} onBack={() => setOpen(null)} />
   }
 
   if (open === 'identity') {
@@ -604,7 +607,8 @@ function ModuleSettingsCard({
   )
 }
 
-function FirewallaSettings({ onBack }: { onBack: () => void }) {
+function FirewallaSettings({ onBack, timeZone }: { onBack: () => void; timeZone?: string }) {
+  const zone = alarmZone(timeZone)
   const [initialLoading, setInitialLoading] = useState(true)
   const [anonOn, setAnonOn] = useState(isAnonymityOn)
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
@@ -838,7 +842,7 @@ function FirewallaSettings({ onBack }: { onBack: () => void }) {
         </button>
         {logOpen ? (
           <CardContent className="space-y-3 border-t px-6 py-3">
-            <p className="text-xs text-muted-foreground">FireProxy agent lifecycle events.</p>
+            <p className="text-xs text-muted-foreground">FireProxy agent lifecycle events · {zone}.</p>
             {logError && showEvents.length > 0 ? <p className="text-sm text-destructive">Events could not be refreshed</p> : null}
             {showEvents.length === 0 ? (
               <p className="text-sm text-muted-foreground">{logBusy ? 'Loading events…' : logError ? 'Events unavailable' : 'No events'}</p>
@@ -846,7 +850,7 @@ function FirewallaSettings({ onBack }: { onBack: () => void }) {
               <ul className="space-y-1.5 text-sm">
                 {showEvents.map((e) => (
                   <li key={e.id} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 [overflow-wrap:anywhere]">
-                    <span className="text-muted-foreground tabular-nums">{fmtTime(e.ts)}</span>
+                    <span className="text-muted-foreground tabular-nums">{eventDate(e.ts, zone)}</span>
                     <span>{anon && !['updated', 'offline', 'restarted', 'enrolled', 'update_failed'].includes(e.kind) ? 'Agent event' : agentEventLabel(e)}</span>
                   </li>
                 ))}
