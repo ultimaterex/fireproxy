@@ -51,6 +51,9 @@ func TestFrozenSnapshotPagesRetainEveryTieAndSameFilterAggregate(t *testing.T) {
 		if page.Filter != "tcp" || page.Summary.Rows != 3001 || page.Summary.Blocked != 0 {
 			t.Fatal("filter aggregate does not cover whole snapshot")
 		}
+		if len(page.Summary.Histogram) != 1 || page.Summary.Histogram[0].Count != page.Summary.Rows || page.Summary.Histogram[0].Upload == nil || *page.Summary.Histogram[0].Upload != *page.Summary.Upload || page.Summary.Histogram[0].UploadRows != page.Summary.UploadRows {
+			t.Fatal("hourly bytes/counts differ from the full filtered population")
+		}
 		if total == 0 {
 			expected = page.Summary
 		} else if page.Summary.Upload == nil || *page.Summary.Upload != *expected.Upload || page.Summary.Rows != expected.Rows {
@@ -186,5 +189,37 @@ func TestSnapshotConcurrentReadersAndCaptures(t *testing.T) {
 	wg.Wait()
 	if len(store.sessions) > MaxSessions || store.bytes > MaxSerializedBytes {
 		t.Fatal("cache bounds failed")
+	}
+}
+
+func TestSnapshotHistogramByteCoverageAndPrecisionMatchFullPopulation(t *testing.T) {
+	zero, one, max := float64(0), float64(1), float64(flowread.MaxSafeNumber)
+	rows := []flowread.Record{
+		{Timestamp: 3601, Outcome: "observed", Upload: &zero, Download: &one},
+		{Timestamp: 3602, Outcome: "blocked"},
+		{Timestamp: 7201, Outcome: "blocked"},
+		{Timestamp: 10801, Outcome: "observed", Upload: &max},
+		{Timestamp: 10802, Outcome: "observed", Upload: &one},
+	}
+	s := Summarize(rows, "all")
+	if len(s.Histogram) != 3 {
+		t.Fatal("fabricated empty buckets", s.Histogram)
+	}
+	first, unknown, overflow := s.Histogram[0], s.Histogram[1], s.Histogram[2]
+	if first.Timestamp != 3600 || first.Count != 2 || first.Upload == nil || *first.Upload != 0 || first.UploadRows != 1 || first.Download == nil || *first.Download != 1 || first.DownloadRows != 1 {
+		t.Fatal("known zero/partial counter coverage lost", first)
+	}
+	if unknown.Upload != nil || unknown.Download != nil || unknown.UploadRows != 0 || unknown.Count != 1 {
+		t.Fatal("unknown became zero", unknown)
+	}
+	if overflow.Upload != nil || !overflow.UploadOverflow || overflow.UploadRows != 2 || s.Upload != nil || !s.UploadOverflow {
+		t.Fatal("unsafe bucket or overall total exposed", overflow, s)
+	}
+	count := 0
+	for _, bin := range s.Histogram {
+		count += bin.Count
+	}
+	if count != s.Rows {
+		t.Fatal("histogram denominator differs")
 	}
 }

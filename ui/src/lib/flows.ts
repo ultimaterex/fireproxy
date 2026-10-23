@@ -34,11 +34,20 @@ export function flowSampleTotals(records: FlowRecord[]) {
   }
 }
 
-export function flowHistogram(records: FlowRecord[]) {
-  const bins = new Map<number, number>()
+export type FlowBucket = { timestamp: number; count: number; upload?: number; download?: number; upload_rows?: number; download_rows?: number; upload_overflow?: boolean; download_overflow?: boolean }
+export function flowHistogram(records: FlowRecord[]): FlowBucket[] {
+  const bins = new Map<number, FlowRecord[]>()
   for (const row of records) {
     const bucket = Math.floor(row.timestamp / 3600) * 3600
-    if (Number.isFinite(bucket) && bucket > 0) bins.set(bucket, (bins.get(bucket) ?? 0) + 1)
+    if (Number.isFinite(bucket) && bucket > 0) {
+      const rows = bins.get(bucket) ?? []
+      rows.push(row); bins.set(bucket, rows)
+    }
   }
-  return [...bins.entries()].sort(([a], [b]) => a - b).map(([timestamp, count]) => ({ timestamp, count }))
+  return [...bins.entries()].sort(([a], [b]) => a - b).map(([timestamp, rows]) => {
+    const totals = flowSampleTotals(rows)
+    const safe = (value: number | undefined) => value != null && Number.isFinite(value) && value <= Number.MAX_SAFE_INTEGER ? value : undefined
+    return { timestamp, count: rows.length, upload: safe(totals.upload), download: safe(totals.download), upload_rows: totals.uploadRows, download_rows: totals.downloadRows,
+      upload_overflow: totals.upload != null && safe(totals.upload) == null || undefined, download_overflow: totals.download != null && safe(totals.download) == null || undefined }
+  })
 }

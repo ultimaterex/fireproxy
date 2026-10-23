@@ -44,8 +44,14 @@ type Metadata struct {
 	TotalRecords int                     `json:"total_records"`
 }
 type Bucket struct {
-	Timestamp int64 `json:"timestamp"`
-	Count     int   `json:"count"`
+	Timestamp        int64    `json:"timestamp"`
+	Count            int      `json:"count"`
+	Upload           *float64 `json:"upload,omitempty"`
+	Download         *float64 `json:"download,omitempty"`
+	UploadRows       int      `json:"upload_rows"`
+	DownloadRows     int      `json:"download_rows"`
+	UploadOverflow   bool     `json:"upload_overflow,omitempty"`
+	DownloadOverflow bool     `json:"download_overflow,omitempty"`
 }
 type Summary struct {
 	Rows             int      `json:"rows"`
@@ -289,45 +295,64 @@ func Match(row flowread.Record, filter string) bool {
 	}
 	return false
 }
+
+type byteCounter struct {
+	sum      float64
+	rows     int
+	overflow bool
+}
+
+func (c *byteCounter) add(value *float64) {
+	if value == nil {
+		return
+	}
+	c.rows++
+	if c.sum > flowread.MaxSafeNumber-*value {
+		c.overflow = true
+	} else {
+		c.sum += *value
+	}
+}
+func (c byteCounter) value() *float64 {
+	if c.rows == 0 || c.overflow {
+		return nil
+	}
+	value := c.sum
+	return &value
+}
 func Summarize(rows []flowread.Record, outcome string) Summary {
 	summary := Summary{Rows: len(rows), Histogram: []Bucket{}}
-	upload, download := float64(0), float64(0)
-	bins := map[int64]int{}
+	type bucketTotals struct {
+		count            int
+		upload, download byteCounter
+	}
+	bins := map[int64]*bucketTotals{}
+	var upload, download byteCounter
 	for _, row := range rows {
 		if row.Outcome == "blocked" {
 			summary.Blocked++
 		}
-		bucket := int64(math.Floor(row.Timestamp/3600)) * 3600
-		bins[bucket]++
-		if row.Upload != nil {
-			summary.UploadRows++
-			if upload > flowread.MaxSafeNumber-*row.Upload {
-				summary.UploadOverflow = true
-			} else {
-				upload += *row.Upload
-			}
+		timestamp := int64(math.Floor(row.Timestamp/3600)) * 3600
+		bin := bins[timestamp]
+		if bin == nil {
+			bin = &bucketTotals{}
+			bins[timestamp] = bin
 		}
-		if row.Download != nil {
-			summary.DownloadRows++
-			if download > flowread.MaxSafeNumber-*row.Download {
-				summary.DownloadOverflow = true
-			} else {
-				download += *row.Download
-			}
-		}
+		bin.count++
+		bin.upload.add(row.Upload)
+		bin.download.add(row.Download)
+		upload.add(row.Upload)
+		download.add(row.Download)
 	}
-	if summary.UploadRows > 0 && !summary.UploadOverflow {
-		summary.Upload = &upload
-	}
-	if summary.DownloadRows > 0 && !summary.DownloadOverflow {
-		summary.Download = &download
-	}
+	summary.Upload, summary.Download = upload.value(), download.value()
+	summary.UploadRows, summary.DownloadRows = upload.rows, download.rows
+	summary.UploadOverflow, summary.DownloadOverflow = upload.overflow, download.overflow
 	if len(rows) > 0 && outcome == "all" {
 		percent := float64(summary.Blocked) / float64(len(rows)) * 100
 		summary.BlockedPercent = &percent
 	}
-	for timestamp, count := range bins {
-		summary.Histogram = append(summary.Histogram, Bucket{timestamp, count})
+	for timestamp, bin := range bins {
+		summary.Histogram = append(summary.Histogram, Bucket{Timestamp: timestamp, Count: bin.count, Upload: bin.upload.value(), Download: bin.download.value(), UploadRows: bin.upload.rows, DownloadRows: bin.download.rows, UploadOverflow: bin.upload.overflow, DownloadOverflow: bin.download.overflow})
 	}
 	sort.Slice(summary.Histogram, func(i, j int) bool { return summary.Histogram[i].Timestamp < summary.Histogram[j].Timestamp })
 	return summary

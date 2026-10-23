@@ -1,5 +1,5 @@
 import { api } from './api'
-import { flowHistogram, flowSampleTotals, type FlowRecord } from './flows'
+import { flowHistogram, flowSampleTotals, type FlowRecord, type FlowBucket } from './flows'
 
 export type SnapshotQuery = { scope: 'network' | 'local'; outcome: 'all' | 'observed' | 'blocked'; device?: string; begin: number; end: number }
 export type SnapshotMetadata = {
@@ -7,7 +7,7 @@ export type SnapshotMetadata = {
   raw_count: number; total_records: number
   feeds: { outcome: string; retained: number; window_count: number; oldest?: number }[]
 }
-export type SnapshotSummary = { rows: number; blocked: number; blocked_percent?: number; upload?: number; download?: number; upload_rows: number; download_rows: number; histogram: { timestamp: number; count: number }[] }
+export type SnapshotSummary = { rows: number; blocked: number; blocked_percent?: number; upload?: number; download?: number; upload_rows: number; download_rows: number; histogram: FlowBucket[] }
 export type SnapshotPage = { snapshot: SnapshotMetadata; records: FlowRecord[]; filter: string; cursor: string; next_cursor?: string; offset: number; limit: number; summary: SnapshotSummary }
 export type SnapshotAll = { snapshot: SnapshotMetadata; records: FlowRecord[] }
 export type SnapshotDetail = { snapshot: SnapshotMetadata; record: FlowRecord }
