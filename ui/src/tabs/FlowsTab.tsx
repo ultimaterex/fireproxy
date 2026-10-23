@@ -5,16 +5,30 @@ import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { fmtBytes } from '@/lib/format'
-import { displayedFlows, flowHistogram, flowSampleTotals, type FlowRecord, type FlowSelection, type FlowView } from '@/lib/flows'
+import { displayedFlows, flowHistogram, flowSampleTotals, type FlowSelection, type FlowView } from '@/lib/flows'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { eventDate } from '@/lib/upstream-events'
 
+import { FlowDetails } from './FlowDetails'
+import { SnapshotFlows } from './SnapshotFlows'
+
 type FlowDevice = { mac: string; name?: string }
 
-export function FlowsTab({ anon, timeZone, devices = [], initialDevice = '', selected, onOpen, onDevice }: {
+export type FlowsTabProps = {
   anon: Anon | null; timeZone?: string; devices?: FlowDevice[]; initialDevice?: string; selected?: FlowSelection
   onOpen: (selection: FlowSelection) => void; onDevice?: (mac: string, label: string) => void
-}) {
+}
+
+export function FlowsTab(props: FlowsTabProps) {
+  const [source, setSource] = useNavigationViewState('flows.source', 'legacy')
+  const snapshot = props.selected ? props.selected.provider === 'agent-snapshot' : source === 'snapshot'
+  return <div className="space-y-3">
+    {!props.selected ? <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">Observation source<select aria-label="Flow observation source" className="max-w-full rounded-md border bg-background px-2 py-1" value={snapshot ? 'snapshot' : 'legacy'} onChange={e => setSource(e.target.value)}><option value="legacy">Paired router · returned records</option><option value="snapshot">Agent · retained snapshot</option></select></label> : null}
+    {snapshot ? <SnapshotFlows {...props} /> : <LegacyFlows {...props} />}
+  </div>
+}
+
+function LegacyFlows({ anon, timeZone, devices = [], initialDevice = '', selected, onOpen, onDevice }: FlowsTabProps) {
   const [savedScope, setScope] = useNavigationViewState('flows.scope', 'network')
   const [savedOutcome, setOutcome] = useNavigationViewState('flows.outcome', 'all')
   const [savedDevice, setDevice] = useNavigationViewState('flows.device', initialDevice)
@@ -93,9 +107,4 @@ export function FlowsTab({ anon, timeZone, devices = [], initialDevice = '', sel
       </button></li>)}</ul> : <p className="px-4 py-4 text-sm text-muted-foreground">{query ? 'No matching returned flows' : 'No flow observations returned by the source.'}</p>}{pages > 1 ? <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-xs"><Button size="sm" variant="ghost" disabled={activePage === 0} onClick={() => changePage(activePage - 1)}>Previous</Button><span>Page {activePage + 1} of {pages}</span><Button size="sm" variant="ghost" disabled={activePage + 1 >= pages} onClick={() => changePage(activePage + 1)}>Next</Button></div> : null}</CardContent></Card>
     </> : null}
   </div>
-}
-
-export function FlowDetails({ record, scope, timeZone }: { record: FlowRecord; scope: string; timeZone?: string }) {
-  const rows = [['Scope', scope === 'local' ? 'Router-observed local' : 'Network'], ['Last reported', eventDate(record.timestamp, timeZone)], ['Timezone', timeZone || 'UTC'], ['Outcome', record.outcome === 'observed' ? 'Observed connection' : record.outcome === 'blocked' ? 'Blocked observation' : 'Unknown'], ['Device', record.device_ip || record.device || 'Unknown'], ['Device MAC', record.device || 'Unknown'], ['Peer', record.peer_name || record.peer || 'Unknown'], ['Peer IP', record.peer || 'Unknown'], ['Peer MAC', record.peer_device || 'Unknown'], ['Protocol', record.protocol || 'Unknown'], ['Reported direction', record.direction || 'Unknown'], ['Device port', record.device_port == null ? '—' : String(record.device_port)], ['Peer port', record.peer_port == null ? '—' : String(record.peer_port)], ['Upload', fmtBytes(record.upload)], ['Download', fmtBytes(record.download)], ['Reported count', record.count == null ? '—' : String(record.count)], ['Duration', record.duration == null ? '—' : `${record.duration} s`], ['Rule', record.rule || 'Unknown'], ['Reason', record.reason || 'Unknown']]
-  return <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0"><p className="border-b px-4 py-3 text-xs text-muted-foreground">Bytes are relative to the listed device. Missing counters stay unavailable; source records may summarize multiple connections.</p><dl className="divide-y">{rows.map(([label, value]) => <div key={label} className="grid gap-1 px-4 py-2 text-sm sm:grid-cols-[9rem_minmax(0,1fr)]"><dt className="text-muted-foreground">{label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{value}</dd></div>)}</dl></CardContent></Card>
 }

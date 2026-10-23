@@ -57,7 +57,8 @@ function validFrame(value: unknown): value is NavFrame {
     case 'protection-scope': return ['adblock', 'safe_search'].includes(String(frame.service)) && text('id')
       && (frame.scopeKind === 'system' ? frame.id === '0.0.0.0' : frame.scopeKind === 'device' ? /^(?:[A-F0-9]{2}:){5}[A-F0-9]{2}$/.test(String(frame.id)) : ['tag', 'network'].includes(String(frame.scopeKind)) && /^[A-Za-z0-9._:-]{1,128}$/.test(String(frame.id)))
     case 'device-flows': return text('mac') && /^(?:[a-f0-9]{2}:){5}[a-f0-9]{2}$/i.test(String(frame.mac))
-    case 'flow': return text('id') && /^[a-f0-9]{64}$/.test(String(frame.id))
+    case 'flow': return (frame.provider == null && frame.snapshotID == null || frame.provider === 'agent-snapshot' && text('snapshotID') && /^[a-f0-9]{32}$/.test(String(frame.snapshotID)))
+      && text('id') && /^[a-f0-9]{64}$/.test(String(frame.id))
       && ['network', 'local'].includes(String(frame.scope)) && ['all', 'observed', 'blocked'].includes(String(frame.outcome))
       && text('device') && (!frame.device || /^(?:[a-f0-9]{2}:){5}[a-f0-9]{2}$/i.test(String(frame.device)))
       && Number.isSafeInteger(frame.begin) && Number.isSafeInteger(frame.end) && Number(frame.begin) > 0

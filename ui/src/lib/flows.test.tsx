@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { createAnon } from './anonymity'
 import { displayedFlows, flowHistogram, flowSampleTotals, type FlowRecord } from './flows'
-import { FlowDetails } from '@/tabs/FlowsTab'
+import { FlowDetails } from '@/tabs/FlowDetails'
 
 describe('flow observations', () => {
   const rows: FlowRecord[] = [{ id: 'one', timestamp: 1700000000, outcome: 'observed', device: '02:00:00:00:00:01', device_ip: '192.0.2.1', peer: '203.0.113.1', peer_name: 'private.example', protocol: 'tcp', direction: 'in', upload: 0, download: 25, rule: 'synthetic-rule', reason: 'synthetic reason' }, { id: 'two', timestamp: 1700003600, outcome: 'blocked' }]

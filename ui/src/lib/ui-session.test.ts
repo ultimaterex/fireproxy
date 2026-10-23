@@ -27,6 +27,15 @@ describe('reload UI session', () => {
     writeUiSession(session)
     expect(readUiSession().stack).toEqual(session.stack)
   })
+  it('restores frozen flow details only with a valid snapshot identity', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'flows' }, { kind: 'flow', provider: 'agent-snapshot', snapshotID: 'b'.repeat(32), id: 'a'.repeat(64), scope: 'network', outcome: 'all', device: '', begin: 1700000000000, end: 1700000900000, label: 'Flow observation' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+    storage(encodeUiSession({ ...session, stack: [{ kind: 'tab', tab: 'flows' }, { ...session.stack[1], snapshotID: '../wrong' }] }))
+    expect(readUiSession().stack).toEqual([{ kind: 'tab', tab: 'metrics' }])
+  })
   it('restores upstream event details using a bounded opaque identity', () => {
     storage()
     const session = readUiSession()

@@ -9,7 +9,7 @@ export type FlowView = {
   scope: 'network' | 'local'; outcome: string; device?: string; begin: number; end: number
   limit: number; coverage: 'returned-records'; records: FlowRecord[]; omitted?: number
 }
-export type FlowSelection = { id: string; scope: 'network' | 'local'; outcome: 'all' | 'observed' | 'blocked'; device: string; begin: number; end: number }
+export type FlowSelection = { provider?: 'agent-snapshot'; snapshotID?: string; id: string; scope: 'network' | 'local'; outcome: 'all' | 'observed' | 'blocked'; device: string; begin: number; end: number }
 
 export function displayedFlows(records: FlowRecord[], anon: Anon | null): FlowRecord[] {
   return anon ? records.map(row => ({
