@@ -1,6 +1,10 @@
 package agentws
 
+import "fireproxy/pkg/flowread"
+
 const (
+	TypeFlowRead       = "flows.read"
+	TypeFlowResult     = "flows.result"
 	TypeHello          = "hello"
 	TypeHeartbeat      = "heartbeat"
 	TypeConfig         = "config" // reserved
@@ -18,6 +22,8 @@ const (
 )
 
 type Envelope struct {
+	FlowRead       *FlowRead         `json:"flow_read,omitempty"`
+	FlowResult     *FlowResult       `json:"flow_result,omitempty"`
 	Type           string            `json:"type"`
 	Hello          *Hello            `json:"hello,omitempty"`
 	LogsFetch      *LogsFetch        `json:"logs_fetch,omitempty"`
@@ -32,11 +38,12 @@ type Envelope struct {
 }
 
 type Hello struct {
-	Host       string `json:"host,omitempty"`
-	Version    string `json:"version,omitempty"`
-	SelfUpdate bool   `json:"self_update,omitempty"`
-	Arch       string `json:"arch,omitempty"`   // GOARCH: arm64 | amd64 (self-update binary selection)
-	SHA256     string `json:"sha256,omitempty"` // running binary digest (dev builds / equal versions)
+	FlowSnapshotV1 bool   `json:"flow_snapshot_v1,omitempty"`
+	Host           string `json:"host,omitempty"`
+	Version        string `json:"version,omitempty"`
+	SelfUpdate     bool   `json:"self_update,omitempty"`
+	Arch           string `json:"arch,omitempty"`   // GOARCH: arm64 | amd64 (self-update binary selection)
+	SHA256         string `json:"sha256,omitempty"` // running binary digest (dev builds / equal versions)
 }
 
 type AgentUpdate struct {
@@ -95,4 +102,15 @@ type AgentEventsBatch struct {
 
 type AgentEventsAck struct {
 	ID string `json:"id"`
+}
+
+// FlowRead accepts typed observation filters, never arbitrary Redis keys/commands.
+type FlowRead struct {
+	ID    string         `json:"id"`
+	Query flowread.Query `json:"query"`
+}
+type FlowResult struct {
+	ID       string             `json:"id"`
+	Snapshot *flowread.Snapshot `json:"snapshot,omitempty"`
+	Error    string             `json:"error,omitempty"`
 }
