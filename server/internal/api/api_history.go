@@ -132,6 +132,7 @@ func (s *Server) getControlHistory(w http.ResponseWriter, r *http.Request) {
 				controlhist.ActionQueueRuleConfig,
 				controlhist.ActionDNSRecords,
 				controlhist.ActionDNSRecordDelete,
+				controlhist.ActionDNSRecordCreate,
 				controlhist.ActionProtectionScope,
 				controlhist.ActionRegionRule,
 				controlhist.ActionQueueRuleCreate,

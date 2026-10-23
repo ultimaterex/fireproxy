@@ -7,7 +7,7 @@ import { api } from '@/lib/api'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { dnsRecordChanges, initialDNSRecordDraft, type DNSRecordsView, type DNSRecordDraft, type DNSRecord } from '@/lib/dns-records'
 
-export function DNSRecordsEditor({ anon, selectedID, onSelect, onBack }: { anon: Anon | null; selectedID?: string; onSelect: (id: string) => void; onBack: () => void }) {
+export function DNSRecordsEditor({ anon, selectedID, onSelect, onBack, onCreate }: { anon: Anon | null; selectedID?: string; onSelect: (id: string) => void; onBack: () => void; onCreate?: () => void }) {
  const [view, setView] = useState<DNSRecordsView | null>(null)
  const selected = selectedID || ''
  const [query, setQuery] = useNavigationViewState('dns-records.query', '')
@@ -68,6 +68,7 @@ export function DNSRecordsEditor({ anon, selectedID, onSelect, onBack }: { anon:
   <p className="text-xs text-muted-foreground">Existing address mappings and upstream resolver rules. Edit one literal IPv4 or IPv6 answer at a time. Reported scope and matching settings stay unchanged; stored readback does not verify DNS enforcement.</p>
   {message?<p role="status" className="text-sm text-muted-foreground">{message}</p>:null}
   {busy&&!view?<p className="text-sm text-muted-foreground">Reading current records…</p>:view?<>
+   {!selected&&onCreate?<Button size="sm" variant="secondary" disabled={busy||saving} onClick={onCreate}>Add DNS mapping</Button>:null}
    {!selected?<Input aria-label="Search DNS records" placeholder="Search DNS records" value={query} onChange={event=>{setQuery(event.target.value);setPage(0)}}/>:null}
    {selected?<Button size="sm" variant="ghost" disabled={busy||saving} onClick={onBack}>Back to records</Button>:null}
    {record?<Card className="min-w-0 gap-0 py-0"><CardContent className="px-0"><div className="space-y-2 border-b px-4 py-3 text-sm"><h2 className="font-medium [overflow-wrap:anywhere]">{record.domain} · #{record.id}</h2><p className="text-xs text-muted-foreground">{record.action==='address'?'Literal address mapping':'Upstream resolver rule'} · {record.exact_match===true?'Exact-match setting on':record.exact_match===false?'Exact-match setting off':'Matching setting unspecified'}</p><p className="text-xs [overflow-wrap:anywhere]">Scope selectors: {record.scope_known===false?'Unknown scope':record.scopes.length?record.scopes.map(scope=>`${scope.kind}: ${scope.id}`).join(' · '):'Global selector'}</p></div>

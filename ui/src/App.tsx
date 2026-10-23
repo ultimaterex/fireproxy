@@ -117,6 +117,7 @@ import { ProtectionScopesEditor } from '@/tabs/ProtectionScopesEditor'
 import { RegionControls } from '@/tabs/RegionControls'
 import { CategoryControls } from '@/tabs/CategoryControls'
 import { QueueRuleCreate } from '@/tabs/QueueRuleCreate'
+import { DNSRecordCreate } from '@/tabs/DNSRecordCreate'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { RulesTab } from '@/tabs/RulesTab'
 import { SettingsTab } from '@/tabs/SettingsTab'
@@ -1149,6 +1150,8 @@ function App() {
             <ContentSkeleton label="Loading…" variant={['metrics', 'inventory', 'topology'].includes(tab) ? 'cards' : 'rows'} />
           ) : findLast(stack, 'settings-module') ? (
             <SettingsTab openModule="unifi-sync" onOpenModule={(id) => { if (id == null) setStack((frames) => frames.slice(0, -1)) }} />
+          ) : stack[stack.length - 1]!.kind === 'dns-create' ? (
+            <DNSRecordCreate anon={anon} onCreated={id => setStack(frames => [...frames.slice(0, -1), { kind: 'dns-record', id, label: 'Created DNS mapping' }])} />
           ) : stack[stack.length - 1]!.kind === 'queue-create' ? (
             <QueueRuleCreate anon={anon} onCreated={id => setStack(frames => [...frames.slice(0, -1), { kind: 'queue-rule', id, label: 'Created queue rule' }])} />
           ) : stack[stack.length - 1]!.kind === 'category-controls' ? (
@@ -1330,7 +1333,7 @@ function App() {
           )}
 
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'services' && <NetworkServicesDetail anon={anon} onFeatures={() => { selectTab('settings'); setSettingsOpen('features-dns') }} onResolvers={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'doh-resolvers', label: 'DoH resolvers' }))} onRecords={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'dns-records', label: 'Custom DNS records' }))} />}
-          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'dns-records' && <DNSRecordsEditor anon={anon} selectedID={findLast(stack, 'dns-record')?.id} onSelect={id => setStack(frames => pushFrame(frames, { kind: 'dns-record', id, label: 'DNS record' }))} onBack={() => setStack(frames => frames.slice(0, -1))} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'dns-records' && <DNSRecordsEditor anon={anon} selectedID={findLast(stack, 'dns-record')?.id} onCreate={() => setStack(frames => pushFrame(frames, { kind: 'dns-create', label: 'Create DNS mapping' }))} onSelect={id => setStack(frames => pushFrame(frames, { kind: 'dns-record', id, label: 'DNS record' }))} onBack={() => setStack(frames => frames.slice(0, -1))} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'doh-resolvers' && <DoHResolverEditor anon={anon} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns' && <DDNSDetail anon={anon} onEdit={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'ddns-editor', label: 'DDNS configuration' }))} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns-editor' && <DDNSConfigEditor anon={anon} />}

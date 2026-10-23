@@ -31,6 +31,7 @@ const (
 	ActionQueueRuleCreate  = "queue.rule_create"
 	ActionDNSRecords       = "service.dns_records"
 	ActionDNSRecordDelete  = "service.dns_record_delete"
+	ActionDNSRecordCreate  = "service.dns_record_create"
 	ActionProtectionScope  = "protection.scope"
 	ActionRegionRule       = "protection.region_rule"
 )
