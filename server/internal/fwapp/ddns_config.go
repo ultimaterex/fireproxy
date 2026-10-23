@@ -3,8 +3,6 @@ package fwapp
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"sync"
@@ -19,17 +17,24 @@ var (
 )
 
 type DDNSConfigView struct {
-	Enabled   *bool  `json:"enabled,omitempty"`
-	V4Enabled *bool  `json:"v4_enabled,omitempty"`
-	V6Enabled *bool  `json:"v6_enabled,omitempty"`
-	Revision  string `json:"revision"`
-	Writable  bool   `json:"writable"`
+	Enabled               *bool     `json:"enabled,omitempty"`
+	V4Enabled             *bool     `json:"v4_enabled,omitempty"`
+	V6Enabled             *bool     `json:"v6_enabled,omitempty"`
+	Revision              string    `json:"revision"`
+	Writable              bool      `json:"writable"`
+	WANMode               string    `json:"wan_mode"`
+	WANID                 string    `json:"wan_id,omitempty"`
+	AddressOverride       bool      `json:"address_override"`
+	WANs                  []DDNSWAN `json:"wans"`
+	WANSelectionAvailable bool      `json:"wan_selection_available"`
 }
 type DDNSConfigPatch struct {
-	Revision  string `json:"revision"`
-	Enabled   *bool  `json:"enabled,omitempty"`
-	V4Enabled *bool  `json:"v4_enabled,omitempty"`
-	V6Enabled *bool  `json:"v6_enabled,omitempty"`
+	WANSelection         *DDNSWANSelection `json:"wan_selection,omitempty"`
+	ClearAddressOverride bool              `json:"clear_address_override,omitempty"`
+	Revision             string            `json:"revision"`
+	Enabled              *bool             `json:"enabled,omitempty"`
+	V4Enabled            *bool             `json:"v4_enabled,omitempty"`
+	V6Enabled            *bool             `json:"v6_enabled,omitempty"`
 }
 type DDNSConfigUpdate struct {
 	View    DDNSConfigView  `json:"view"`
@@ -55,15 +60,15 @@ func parseDDNSConfig(data []byte) (ddnsConfigState, error) {
 	if decoder.Decode(&policy) != nil || policy == nil {
 		return ddnsConfigState{}, ErrDDNSConfigUnavailable
 	}
-	raw, _ := json.Marshal(policy)
-	sum := sha256.Sum256(raw)
 	explicit := func(key string) *bool {
 		if value, ok := policy[key].(bool); ok {
 			return &value
 		}
 		return nil
 	}
-	return ddnsConfigState{policy: policy, view: DDNSConfigView{Enabled: explicit("state"), V4Enabled: explicit("v4Enabled"), V6Enabled: explicit("v6Enabled"), Revision: hex.EncodeToString(sum[:]), Writable: true}}, nil
+	view := DDNSConfigView{Enabled: explicit("state"), V4Enabled: explicit("v4Enabled"), V6Enabled: explicit("v6Enabled"), Writable: true}
+	setDDNSWANView(data, policy, &view)
+	return ddnsConfigState{policy: policy, view: view}, nil
 }
 func (s *Service) readDDNSConfig(ctx context.Context) (ddnsConfigState, error) {
 	if !s.secretsReady() {
@@ -122,6 +127,9 @@ func (s *Service) UpdateDDNSConfig(ctx context.Context, patch DDNSConfigPatch) (
 		return result, ErrDDNSConfigConflict
 	}
 	original, _ := json.Marshal(state.policy)
+	if err := applyDDNSWANSelection(state.policy, state.view, patch); err != nil {
+		return result, err
+	}
 	if patch.Enabled != nil {
 		state.policy["state"] = *patch.Enabled
 	}
@@ -152,7 +160,7 @@ func (s *Service) UpdateDDNSConfig(ctx context.Context, patch DDNSConfigPatch) (
 	}
 	after, readErr := s.readDDNSConfig(ctx)
 	actual, _ := json.Marshal(after.policy)
-	if readErr != nil || !bytes.Equal(expected, actual) {
+	if readErr != nil || !bytes.Equal(expected, actual) || !ddnsWANSelectionConfirmed(after.view, patch) {
 		return result, ErrDDNSConfigUncertain
 	}
 	s.mu.Lock()
@@ -170,9 +178,13 @@ func (s *Service) UpdateDDNSConfig(ctx context.Context, patch DDNSConfigPatch) (
 	return result, nil
 }
 
-// History contains only explicitly edited booleans, never WAN/IP or hidden policy fields.
+// History contains only explicitly edited booleans and selector modes, never WAN/IP identities or hidden policy fields.
 func DDNSConfigHistory(view DDNSConfigView, patch DDNSConfigPatch) map[string]any {
 	out := map[string]any{}
+	if patch.WANSelection != nil {
+		out["wan_mode"] = view.WANMode
+		out["address_override"] = view.AddressOverride
+	}
 	if patch.Enabled != nil {
 		out["enabled"] = view.Enabled
 	}
