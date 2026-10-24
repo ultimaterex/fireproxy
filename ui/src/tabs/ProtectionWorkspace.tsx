@@ -17,6 +17,7 @@ import type { ProtectionService } from '@/lib/protection-scopes'
 
 export type ProtectionSection = 'queue' | 'controls' | 'adblock' | 'protect' | 'scan'
 export type ProtectionView = {
+  protect_inputs?: { dns_runtime_enabled?: boolean; dns_strict_policy?: boolean; msp_association_reported?: boolean }
   adblock_stats?: AdBlockStatsView
   dap_runtime_enabled?: boolean
   external_scan?: ExternalScanView
@@ -97,7 +98,9 @@ export function ProtectionContent({ view, section, anon = null, timeZone, onRule
   ]} /><p className="text-xs text-muted-foreground">Global service and system policy are separate. Effective device, group and network scope is unavailable here; a global On state does not establish protection for a device.</p>{onRules ? <Button size="sm" variant="ghost" onClick={onRules}>Open Rules</Button> : null}</div>
   if (section === 'protect') return <div className="space-y-3"><Facts title="Router engine" rows={[
     ['Reported Active Protect rules', count(view.active_protect_rules)], ['Effective enforcement', 'Unavailable'], ['Engine mode', 'Unavailable'],
-  ]} /><Facts title="Device Active Protect runtime" rows={[["Global DAP feature", status(view.dap_runtime_enabled)]]} /><p className="text-xs text-muted-foreground">Reported rule count includes configured rules and does not establish active enforcement. The global DAP runtime feature is separate from device state and does not establish enforcement. Global DAP mode, MSP engine, optimizer and Firewalla AI state are unavailable from this source.</p></div>
+  ]} /><Facts title="Device Active Protect runtime" rows={[["Global DAP feature", status(view.dap_runtime_enabled)]]} /><p className="text-xs text-muted-foreground">Reported rule count includes configured rules and does not establish active enforcement. The global DAP runtime feature is separate from device state and does not establish enforcement. Global DAP mode, MSP engine, optimizer and Firewalla AI state are unavailable from this source.</p>{view.protect_inputs ? <><Facts title="Reported router inputs" rows={[
+    ['DNS protection runtime', status(view.protect_inputs.dns_runtime_enabled)], ['DNS strict policy flag', status(view.protect_inputs.dns_strict_policy)], ['Cached MSP association', view.protect_inputs.msp_association_reported === true ? 'Reported' : 'Unknown'],
+  ]} /><p className="text-xs text-muted-foreground">The DNS runtime and stored strict flag are independent inputs; filter data and application can fail. They do not determine the router engine mode. A cached MSP association does not verify current ownership, session access or feature entitlement.</p></> : null}</div>
   if (section === 'scan') return <div className="space-y-3"><Facts title="Latest reported weak-password scan" rows={[
     ['Last completed scan', at(view.scan?.last_completed)], ['Task state', mode(view.scan?.latest?.state)], ['Started', at(view.scan?.latest?.started)], ['Ended', at(view.scan?.latest?.ended)], ['Reported device results', count(view.scan?.latest?.reported_hosts)], ['Pending device results', count(view.scan?.latest?.pending_hosts)], ['Reported finding records', count(view.scan?.latest?.findings)], ['Source truncated', status(view.scan?.latest?.truncated)],
   ]} /><p className="text-xs text-muted-foreground">Passive init metadata only; latest task and findings can be limited. Complete or zero finding records does not establish a clean vulnerability scan. Finding credentials are excluded. Device-port results are unavailable here.</p><PassiveScanResults task={view.scan?.latest} devices={devices} anon={anon} timeZone={timeZone} onOpen={onScanResult} /><PassiveExternalScan view={view.external_scan} anon={anon} timeZone={timeZone} /></div>
