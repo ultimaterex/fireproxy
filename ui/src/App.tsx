@@ -1178,6 +1178,7 @@ function App() {
               onOpen={selection => setStack(frames => pushFrame(frames, { kind: 'flow', ...selection, label: 'Flow observation' }))} />
           ) : selectedDevice ? (
             <DeviceDetail
+              timeZone={showBox?.timezone}
               trafficSource={devicesProv.source}
               writesAllowed={!anonOn}
               device={selectedDevice}
@@ -1419,6 +1420,7 @@ function App() {
 
           {tab === 'topology' && (
             <TopologyTab
+              timeZone={showBox?.timezone}
               view={showTopo}
               network={showNetwork}
               ifaces={showView?.snapshot.ifaces}

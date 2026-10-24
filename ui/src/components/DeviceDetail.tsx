@@ -181,6 +181,7 @@ export function DeviceDetail({
   unifi,
   domainSuffix,
   trafficSource,
+  timeZone,
   onRenamed,
   onDNSUpdated,
   onGroupUpdated,
@@ -197,6 +198,7 @@ export function DeviceDetail({
   labelTag?: (id: string, preferType?: string) => string
   unifi?: ModuleInfo | null
   trafficSource?: string
+  timeZone?: string
   domainSuffix?: string | null
   onRenamed?: (mac: string, name: string) => void
   onDNSUpdated?: (mac: string, hostname: string) => void
@@ -577,7 +579,7 @@ export function DeviceDetail({
         ? createPortal(<Toast message={toast} onDismiss={() => setToast(null)} />, document.body)
         : null}
 
-      <DeviceTrafficCard showHistory={section === 'activity'} history={device.traffic_24h} upload={device.upload} download={device.download} periodKnown={trafficSource === 'agent'} />
+      <DeviceTrafficCard timeZone={timeZone} showHistory={section === 'activity'} history={device.traffic_24h} upload={device.upload} download={device.download} periodKnown={trafficSource === 'agent'} />
       {section === 'activity' && onOpenFlows ? <div><Button size="sm" variant="secondary" onClick={onOpenFlows}>Explore device flows</Button></div> : null}
       <div className="grid grid-cols-3 gap-1 rounded-lg border p-1 sm:flex" role="group" aria-label="Device sections">
         {(['activity', 'protection', 'details'] as const).map((tab) => <Button key={tab} type="button" className="min-w-0 text-xs transition-colors sm:text-sm" variant={section === tab ? 'secondary' : 'ghost'} size="sm" aria-pressed={section === tab} onClick={() => setSection(tab)}>{tab[0].toUpperCase() + tab.slice(1)}</Button>)}
@@ -644,7 +646,7 @@ export function DeviceDetail({
             <FactRows rows={identity} empty={!showDomainRow} />
           </CardContent>
         </Card>) : null}
-        {section === 'protection' && device.dap ? <DeviceProtectionSummary dap={device.dap} /> : null}
+        {section === 'protection' && device.dap ? <DeviceProtectionSummary timeZone={timeZone} dap={device.dap} /> : null}
         {section === 'protection' && controlReady && hostPol ? (
           <Card className="@container gap-0 py-0">
             <CardHeader className={SECTION_HEADER}>
@@ -837,7 +839,7 @@ export function DeviceDetail({
           {!device.top_dests?.length ? <Card className="gap-0 py-0"><CardContent className="px-4 py-4 text-sm text-muted-foreground">No destination sample reported.</CardContent></Card> : null}
           <div className="hidden min-w-0 space-y-4 lg:block">
             <Card className="@container gap-0 py-0"><CardHeader className="px-4 pt-4 pb-2"><CardTitle className="text-sm font-medium">Device</CardTitle></CardHeader><CardContent className="px-0 pb-2"><FactRows rows={[...identity.slice(0, 3), ...link.filter((row) => row.label === 'Network' || row.label === 'Port')]} /><div className="px-4 pt-2"><Button size="xs" variant="ghost" onClick={() => setSection('details')}>All details</Button></div></CardContent></Card>
-            {device.dap ? <div className="space-y-1"><DeviceProtectionSummary dap={device.dap} /><Button size="xs" variant="ghost" onClick={() => setSection('protection')}>Open protection</Button></div> : null}
+            {device.dap ? <div className="space-y-1"><DeviceProtectionSummary timeZone={timeZone} dap={device.dap} /><Button size="xs" variant="ghost" onClick={() => setSection('protection')}>Open protection</Button></div> : null}
           </div>
         </> : null}
         {section === 'protection' ? <>

@@ -9,7 +9,8 @@ import { workspaceClients, workspacePorts } from '@/lib/switch-workspace'
 import type { Device, Switch } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-export function SwitchWorkspace({ sw, model, devices, onPortDetails, onOpenClients, onSelectDevice }: {
+export function SwitchWorkspace({ sw, model, devices, onPortDetails, onOpenClients, onSelectDevice, timeZone }: {
+  timeZone?: string
   sw: Switch; model: string; devices: Device[]
   onPortDetails: (id: string) => void
   onOpenClients: (info: { macs: string[]; switchMac: string; switchName: string }) => void
@@ -56,6 +57,6 @@ export function SwitchWorkspace({ sw, model, devices, onPortDetails, onOpenClien
         <details className="@container rounded-xl border bg-card px-4 py-3"><summary className="cursor-pointer text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">Hardware details</summary><dl className="mt-3 space-y-3 text-xs">{[{ label: 'MAC', value: sw.mac }, { label: 'Model', value: model }, { label: 'Firmware', value: [sw.firmware, sw.version].filter(Boolean).join(' · ') }, { label: 'Uplink', value: [sw.parent_mac, sw.parent_port && `port ${sw.parent_port}`, sw.parent_nic].filter(Boolean).join(' · ') }].filter((r) => r.value).map((r) => <div key={r.label}><dt className="text-muted-foreground">{r.label}</dt><dd className="mt-1 font-mono [overflow-wrap:anywhere]">{r.value}</dd></div>)}</dl></details>
       </div>
     </div>
-    {management ? <DeviceTrafficCard title="Switch management traffic" history={management.traffic_24h} upload={management.upload} download={management.download} periodKnown={false} /> : null}
+    {management ? <DeviceTrafficCard timeZone={timeZone} title="Switch management traffic" history={management.traffic_24h} upload={management.upload} download={management.download} periodKnown={false} /> : null}
   </div>
 }

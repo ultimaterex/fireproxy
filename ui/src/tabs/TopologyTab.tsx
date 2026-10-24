@@ -50,6 +50,7 @@ export function TopologyTab(props: Parameters<typeof TopologyContent>[0]) {
 }
 
 function TopologyContent({
+  timeZone,
   view,
   network,
   ifaces,
@@ -59,6 +60,7 @@ function TopologyContent({
   onSelectLan,
   onSelectDevice,
 }: {
+  timeZone?: string
   view: TopoView | null
   network: NetIface[]
   ifaces?: Record<string, IfaceStats>
@@ -154,6 +156,7 @@ function TopologyContent({
   if (namedSwitch) {
     return (
       <SwitchDetail
+        timeZone={timeZone}
         sw={namedSwitch}
         maker={switchMaker(namedSwitch, vendorOf(namedSwitch.mac, devices))}
         onBack={() => setSelectedMac(null)}
@@ -1664,7 +1667,8 @@ function modeLabel(mode?: string): string {
   }
 }
 
-function SwitchDetail({ sw, onBack, hideCrumb, onOpenClients, onSelectDevice, onOpenPort, devices }: {
+function SwitchDetail({ sw, onBack, hideCrumb, onOpenClients, onSelectDevice, onOpenPort, devices, timeZone }: {
+  timeZone?: string
   sw: Switch
   maker?: Maker
   onBack: () => void
@@ -1676,7 +1680,7 @@ function SwitchDetail({ sw, onBack, hideCrumb, onOpenClients, onSelectDevice, on
 }) {
   return <div className="min-w-0 space-y-4">
     {hideCrumb ? null : <DetailCrumb root="Topology" leaf={sw.name || sw.mac} onRoot={onBack} />}
-    <SwitchWorkspace sw={sw} model={switchModelSKU(sw.model)} devices={devices} onPortDetails={onOpenPort} onOpenClients={onOpenClients} onSelectDevice={onSelectDevice} />
+    <SwitchWorkspace timeZone={timeZone} sw={sw} model={switchModelSKU(sw.model)} devices={devices} onPortDetails={onOpenPort} onOpenClients={onOpenClients} onSelectDevice={onSelectDevice} />
   </div>
 }
 

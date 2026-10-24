@@ -80,7 +80,7 @@ export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; tim
       {wan ? <UsageReport wan={wan} timezone={zone} captured={shown.captured_at} historical={historical} /> : <p className="text-sm text-muted-foreground">{historical ? 'Selected stored cycle is unavailable for this WAN.' : 'Current cycle is unavailable for this WAN.'}</p>}
       {stored?.omitted ? <p className="text-xs text-muted-foreground">{stored.omitted} invalid historical records omitted.</p> : null}
     </> : null}
-    <p className="text-xs text-muted-foreground">Current and retained billing cycles only. Missing cycles and historical end boundaries are not inferred. Data plan editing is unavailable.</p>
+    <p className="text-xs text-muted-foreground">Current and retained billing cycles only. Missing cycles and historical end boundaries are not inferred. Billing plan settings are separate from observed usage.</p>
   </div>
 }
 
