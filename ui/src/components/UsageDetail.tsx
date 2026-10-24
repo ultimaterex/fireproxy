@@ -29,7 +29,10 @@ export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; tim
         if (response.status === 404) { if (!controller.signal.aborted) { setUnsupported(true); setView(null) }; return }
         if (!response.ok) throw new Error('unavailable')
         const next = await response.json() as UsageView
-        if (!controller.signal.aborted) setView(next)
+        if (!controller.signal.aborted) {
+          setView(next)
+          setId(value => value || next.wans[0]?.id || '')
+        }
       } catch { if (!controller.signal.aborted) setFailed(true) }
     }
     const historical = async () => {
@@ -44,11 +47,12 @@ export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; tim
     }
     void Promise.allSettled([current(), historical()]).finally(() => { if (!controller.signal.aborted) setBusy(false) })
     return () => controller.abort()
-  }, [revision])
+  }, [revision, setId])
   const inventory = [...(view?.wans ?? [])]
   for (const wan of history?.wans ?? []) if (!inventory.some(item => item.id === wan.id)) inventory.push({ id: wan.id, name: wan.name, points: [] })
-  const selected = Math.max(0, inventory.findIndex(wan => wan.id === id))
-  const selectedId = inventory[selected]?.id
+  const selected = id ? inventory.findIndex(wan => wan.id === id) : inventory.length ? 0 : -1
+  const unavailableSelection = !!id && selected < 0
+  const selectedId = inventory[selected]?.id ?? (id || undefined)
   const currentWAN = view?.wans.find(wan => wan.id === selectedId)
   const stored = history?.wans.find(wan => wan.id === selectedId)
   const cycles = stored?.cycles ?? []
@@ -68,8 +72,8 @@ export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; tim
     {unsupported ? <p className="text-sm text-muted-foreground">Daily WAN usage is unavailable on this server.</p> : null}
     {busy && !view && !history ? <ContentSkeleton label="Loading WAN usage" variant="cards" rows={2} /> : view || history ? <>
       {shown.wans.length ? <div className="flex flex-wrap items-center justify-between gap-2">
-        {shown.wans.length > 1 ? <select aria-label="Usage WAN" value={selected} onChange={e => setId(inventory[Number(e.target.value)]!.id)} className="max-w-full rounded-md border bg-background px-2 py-1.5 text-sm">{shown.wans.map((item, index) => <option key={item.id} value={index}>{item.name || item.id}</option>)}</select> : <p className="text-sm font-medium [overflow-wrap:anywhere]">{shown.wans[0]?.name || shown.wans[0]?.id}</p>}
-        <select aria-label="Billing cycle" value={historical ? String(cycles.findIndex(item => String(item.begin) === cycle)) : 'current'} onChange={e => setCycle(e.target.value === 'current' ? 'current' : String(cycles[Number(e.target.value)]?.begin))} className="max-w-full rounded-md border bg-background px-2 py-1.5 text-sm">
+        {shown.wans.length > 1 || unavailableSelection ? <select aria-label="Usage WAN" value={selected} onChange={e => { const next = inventory[Number(e.target.value)]; if (next) setId(next.id) }} className="max-w-full rounded-md border bg-background px-2 py-1.5 text-sm">{unavailableSelection ? <option value={-1} disabled>Selected WAN unavailable</option> : null}{shown.wans.map((item, index) => <option key={item.id} value={index}>{item.name || item.id}</option>)}</select> : <p className="text-sm font-medium [overflow-wrap:anywhere]">{shown.wans[0]?.name || shown.wans[0]?.id}</p>}
+        <select aria-label="Billing cycle" value={historical ? String(cycles.findIndex(item => String(item.begin) === cycle)) : 'current'} onChange={e => { if (selectedId) setId(selectedId); setCycle(e.target.value === 'current' ? 'current' : String(cycles[Number(e.target.value)]?.begin)) }} className="max-w-full rounded-md border bg-background px-2 py-1.5 text-sm">
           <option value="current">Current cycle</option>{historical && !rawWAN ? <option value="-1" disabled>Selected stored cycle unavailable</option> : null}{shownCycles.map((item, index) => <option key={index} value={index}>Cycle starting {eventDate(item.begin, zone)}</option>)}
         </select>
         <Button size="sm" variant="ghost" disabled={!wan} onClick={() => {
@@ -78,7 +82,7 @@ export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; tim
           const link = document.createElement('a'); link.href = url; link.download = 'fireproxy-wan-usage.csv'; document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000)
         }}>Download CSV</Button>
       </div> : <p className="text-sm text-muted-foreground">No WAN usage reported by the source.</p>}
-      {wan ? <UsageReport wan={wan} timezone={zone} captured={shown.captured_at} historical={historical} /> : <p className="text-sm text-muted-foreground">{historical ? 'Selected stored cycle is unavailable for this WAN.' : 'Current cycle is unavailable for this WAN.'}</p>}
+      {wan ? <UsageReport wan={wan} timezone={zone} captured={shown.captured_at} historical={historical} /> : <p className="text-sm text-muted-foreground">{unavailableSelection ? busy ? 'Reading selected WAN usage…' : 'Selected WAN is no longer reported. Choose another WAN to view its usage.' : historical ? 'Selected stored cycle is unavailable for this WAN.' : 'Current cycle is unavailable for this WAN.'}</p>}
       {stored?.omitted ? <p className="text-xs text-muted-foreground">{stored.omitted} invalid historical records omitted.</p> : null}
     </> : null}
     <p className="text-xs text-muted-foreground">Current and retained billing cycles only. Missing cycles and historical end boundaries are not inferred. Billing plan settings are separate from observed usage.</p>
