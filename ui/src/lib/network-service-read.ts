@@ -10,7 +10,7 @@ export type NetworkServicesView = {
   radius_client_entries?: number; radius_user_entries?: number
   ntp_networks?: { id: string; label: string; state: string }[] | null; ntp_networks_omitted?: number
 }
-export type DDNSView = { hostname?: string; enabled?: boolean; ipv4_enabled?: boolean; ipv6_enabled?: boolean }
+export type DDNSView = { hostname?: string; enabled?: boolean; ipv4_enabled?: boolean; ipv6_enabled?: boolean; wan_binding?: { mode: 'automatic' | 'wan' | 'unreported'; wan?: { id: string; name: string }; address_override: boolean } }
 export type ServicesResponse = { services: NetworkServicesView | null; refreshed_at?: string }
 export type DDNSResponse = { ddns: DDNSView | null; refreshed_at?: string }
 

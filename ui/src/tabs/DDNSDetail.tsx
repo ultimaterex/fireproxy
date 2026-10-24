@@ -1,6 +1,7 @@
 import { CopyButton } from '@/components/CopyText'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { ContentSkeleton } from '@/components/Skeleton'
 import type { Anon } from '@/lib/anonymity'
 import { ddnsFamily, serviceState, useNetworkServiceRead, type DDNSResponse, type DDNSView } from '@/lib/network-service-read'
 
@@ -10,7 +11,7 @@ export function DDNSDetail({ anon, onEdit }: { anon: Anon | null; onEdit?: () =>
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">DDNS</h1><Button size="sm" variant="secondary" disabled={loading} onClick={reload}>Reload status</Button></div>
     {onEdit ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onEdit}>Edit DDNS configuration</Button> : null}
     {failed ? <p role="status" className="text-sm text-destructive">DDNS could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
-    {loading && !view ? <p className="text-sm text-muted-foreground">Loading DDNS…</p> : view?.ddns ? <DDNSSnapshot view={view.ddns} anon={anon} /> : !failed ? <p className="text-sm text-muted-foreground">{unsupported ? 'DDNS reads are unavailable on this server.' : 'DDNS settings are unavailable in this snapshot.'}</p> : null}
+    {loading && !view ? <ContentSkeleton label="Loading DDNS" rows={3} /> : view?.ddns ? <DDNSSnapshot view={view.ddns} anon={anon} /> : !failed ? <p className="text-sm text-muted-foreground">{unsupported ? 'DDNS reads are unavailable on this server.' : 'DDNS settings are unavailable in this snapshot.'}</p> : null}
     <p className="text-xs text-muted-foreground">Reload reads the existing snapshot. It does not request a DDNS update.</p>
     {view?.refreshed_at ? <p className="text-xs text-muted-foreground">Snapshot {anon ? 'Time hidden' : new Date(view.refreshed_at).toLocaleString()}</p> : null}
   </div>
@@ -18,10 +19,12 @@ export function DDNSDetail({ anon, onEdit }: { anon: Anon | null; onEdit?: () =>
 
 export function DDNSSnapshot({ view, anon }: { view: DDNSView; anon: Anon | null }) {
   const hostname = view.hostname ? anon ? anon.fakeDest(view.hostname).domain : view.hostname : ''
-  const rows = [['Reported hostname', hostname || 'Unavailable'], ['Configured state', serviceState(view.enabled)], ['Configured IP families', ddnsFamily(view)], ['WAN binding', 'Unavailable'], ['Published addresses', 'Unavailable']]
+  const binding = view.wan_binding
+  const selection = binding?.mode === 'automatic' ? 'Automatic' : binding?.mode === 'wan' && binding.wan ? anon ? 'Selected WAN (identity hidden)' : binding.wan.name || binding.wan.id : binding?.mode === 'unreported' ? 'Selected WAN unresolved in this snapshot' : 'Unavailable'
+  const rows = [['Reported hostname', hostname || 'Unavailable'], ['Configured state', serviceState(view.enabled)], ['Configured IP families', ddnsFamily(view)], ['Configured WAN selection', selection], ['Address override', binding ? binding.address_override ? 'Configured (address withheld)' : 'Not configured' : 'Unavailable'], ['Published addresses', 'Unavailable']]
   return <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3"><h2 className="text-sm font-medium">Reported DDNS settings</h2>{hostname ? <CopyButton value={hostname} label="Copy hostname" /> : null}</div>
     <dl className="divide-y">{rows.map(([label, value]) => <div key={label} className="grid gap-1 px-4 py-3 text-sm sm:grid-cols-[11rem_minmax(0,1fr)]"><dt className="text-muted-foreground">{label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{value}</dd></div>)}</dl>
-    <p className="border-t px-4 py-3 text-xs text-muted-foreground">The reported hostname and router public IP do not establish DNS propagation. Published records and update outcomes are unavailable.</p>
+    <div className="space-y-2 border-t px-4 py-3 text-xs text-muted-foreground"><p>Configured selection does not verify the active outgoing WAN. Published records and update outcomes are unavailable.</p><details><summary className="cursor-pointer">Selection and publication limits</summary><p className="pt-2">An address override takes precedence over the WAN selector; unmatched selectors can fall back to default WAN discovery. The reported hostname and router public IP do not establish DNS propagation.</p></details></div>
   </CardContent></Card>
 }

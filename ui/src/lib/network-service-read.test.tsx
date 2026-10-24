@@ -6,6 +6,20 @@ import { NetworkServicesSnapshot } from '@/tabs/NetworkServicesDetail'
 import { DDNSSnapshot } from '@/tabs/DDNSDetail'
 
 describe('network service read models', () => {
+  it('reports configured WAN selection separately from override and publication, masking identities', () => {
+    const view = { wan_binding: { mode: 'wan' as const, wan: { id: 'private-wan-id', name: 'Synthetic private WAN' }, address_override: true } }
+    const html = renderToStaticMarkup(<DDNSSnapshot view={view} anon={null} />)
+    expect(html).toContain('Synthetic private WAN')
+    expect(html).toContain('Configured (address withheld)')
+    expect(html).toContain('does not verify the active outgoing WAN')
+    expect(html).toContain('takes precedence')
+    const hidden = renderToStaticMarkup(<DDNSSnapshot view={view} anon={createAnon('ddns-binding')} />)
+    expect(hidden).not.toContain('private-wan-id')
+    expect(hidden).not.toContain('Synthetic private WAN')
+    expect(hidden).toContain('Selected WAN (identity hidden)')
+    expect(renderToStaticMarkup(<DDNSSnapshot view={{ wan_binding: { mode: 'automatic', address_override: false } }} anon={null} />)).toContain('Automatic')
+    expect(renderToStaticMarkup(<DDNSSnapshot view={{ wan_binding: { mode: 'unreported', address_override: false } }} anon={null} />)).toContain('Selected WAN unresolved')
+  })
   it('keeps absent state and configured false distinct', () => {
     expect(serviceState()).toBe('Unavailable')
     expect(serviceState(false)).toBe('Disabled')
