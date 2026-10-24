@@ -843,9 +843,9 @@ function FirewallaSettings({ onBack, timeZone }: { onBack: () => void; timeZone?
         {logOpen ? (
           <CardContent className="space-y-3 border-t px-6 py-3">
             <p className="text-xs text-muted-foreground">FireProxy agent lifecycle events · {zone}.</p>
-            {logError && showEvents.length > 0 ? <p className="text-sm text-destructive">Events could not be refreshed</p> : null}
+            {logError && showEvents.length > 0 ? <p role="status" className="text-sm text-destructive">Events could not be refreshed; showing the previous response.</p> : null}
             {showEvents.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{logBusy ? 'Loading events…' : logError ? 'Events unavailable' : 'No events'}</p>
+              logBusy ? <ContentSkeleton label="Loading agent events" rows={2} /> : <p className="text-sm text-muted-foreground">{logError ? 'Events unavailable' : 'No events'}</p>
             ) : (
               <ul className="space-y-1.5 text-sm">
                 {showEvents.map((e) => (
