@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertDialog } from 'radix-ui'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { ShieldAlert } from 'lucide-react'
 
@@ -47,6 +48,7 @@ export function AlarmsTab({
   const [detailFailed, setDetailFailed] = useState(false)
   const [detailRetry, setDetailRetry] = useState(0)
   const [confirmAll, setConfirmAll] = useState(false)
+  const ignoreAllTrigger = useRef<HTMLButtonElement>(null)
 
   const load = useCallback(async () => {
     setBusy(true)
@@ -183,6 +185,7 @@ export function AlarmsTab({
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Button type="button" size="sm" variant="outline" disabled={busy || busyAid != null} onClick={() => void load()}>Reload alarms</Button>
           <Button
+            ref={ignoreAllTrigger}
             type="button"
             size="sm"
             variant="outline"
@@ -212,41 +215,19 @@ export function AlarmsTab({
           )}
       </div>
 
-      {confirmAll ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={() => setConfirmAll(false)}
-        >
-          <div
-            className="w-full max-w-sm overflow-hidden rounded-lg border bg-popover shadow-md"
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-labelledby="ignore-all-title"
-          >
-            <div className="border-b px-6 py-4">
-              <h2 id="ignore-all-title" className="text-base font-medium">
-                Ignore all
-              </h2>
-            </div>
-            <div className="px-6 py-5 text-sm text-muted-foreground">
-              Ignore every active alarm, including any not shown here?
-            </div>
+      <AlertDialog.Root open={confirmAll} onOpenChange={setConfirmAll}>
+        <AlertDialog.Portal>
+          <AlertDialog.Overlay className="fixed inset-0 z-50 bg-black/50" />
+          <AlertDialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border bg-popover shadow-md" onCloseAutoFocus={event => { event.preventDefault(); ignoreAllTrigger.current?.focus() }}>
+            <div className="border-b px-6 py-4"><AlertDialog.Title className="text-base font-medium">Ignore all</AlertDialog.Title></div>
+            <AlertDialog.Description className="px-6 py-5 text-sm text-muted-foreground">Ignore every active alarm, including any not shown here?</AlertDialog.Description>
             <div className="flex justify-end gap-2 border-t px-6 py-3">
-              <Button type="button" size="sm" variant="outline" onClick={() => setConfirmAll(false)}>
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={!!anon || !controlLanOk || busy || readFailed || unsupported || busyAid != null}
-                onClick={() => void ignoreAll()}
-              >
-                Ignore all
-              </Button>
+              <AlertDialog.Cancel asChild><Button type="button" size="sm" variant="outline">Cancel</Button></AlertDialog.Cancel>
+              <Button type="button" size="sm" disabled={!!anon || !controlLanOk || busy || readFailed || unsupported || busyAid != null} onClick={() => void ignoreAll()}>Ignore all</Button>
             </div>
-          </div>
-        </div>
-      ) : null}
+          </AlertDialog.Content>
+        </AlertDialog.Portal>
+      </AlertDialog.Root>
     </div>
   )
 }
