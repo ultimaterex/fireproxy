@@ -3,6 +3,7 @@ import { FlowHistogram } from '@/components/FlowHistogram'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { fmtBytes } from '@/lib/format'
@@ -68,7 +69,9 @@ function LegacyFlows({ anon, timeZone, devices = [], initialDevice = '', selecte
     })()
     return () => controller.abort()
   }, [scope, outcome, device, begin, end, retry])
-  const current = view?.scope === scope && view.outcome === outcome && (view.device || '') === device && view.begin === begin && view.end === end ? view : null
+  const sameSelection = view?.scope === scope && view.outcome === outcome && (view.device || '') === device
+  const exact = sameSelection && view.begin === begin && view.end === end ? view : null
+  const current = exact ?? (!selected && sameSelection && view.end - view.begin === end - begin ? view : null)
   const rows = useMemo(() => displayedFlows(current?.records ?? [], anon), [current, anon])
   const filtered = useMemo(() => rows.filter(row => !query.trim() || [row.device, row.device_ip, row.peer, row.peer_name, row.protocol, row.reason, row.rule].some(value => value?.toLowerCase().includes(query.trim().toLowerCase()))), [rows, query])
   const totals = useMemo(() => flowSampleTotals(filtered), [filtered])
@@ -82,7 +85,7 @@ function LegacyFlows({ anon, timeZone, devices = [], initialDevice = '', selecte
   if (selected) return <div className="space-y-3">
     <h1 className="text-lg font-semibold">Flow observation</h1>
     {error ? <p role="status" className="text-sm text-destructive">Flow could not be refreshed{detail ? '; showing the previous response.' : '.'}</p> : null}
-    {busy ? <p className="text-sm text-muted-foreground">Loading flow…</p> : detail ? <FlowDetails record={detail} scope={scope} timeZone={timeZone} /> : <p className="text-sm text-muted-foreground">Flow is unavailable in the returned source window.</p>}
+    {busy && !detail ? <ContentSkeleton label="Loading flow" rows={3} /> : detail ? <FlowDetails record={detail} scope={scope} timeZone={timeZone} /> : <p className="text-sm text-muted-foreground">{unsupported ? 'Flow reads are unavailable on this server.' : 'Flow is unavailable in the returned source window.'}</p>}
     {rawDetail?.device && devices.some(entry => entry.mac.toUpperCase() === rawDetail.device?.toUpperCase()) && onDevice ? <Button size="sm" variant="secondary" onClick={() => onDevice(rawDetail.device!, 'Device')}>Open device</Button> : null}
     {error ? <Button size="sm" variant="secondary" onClick={() => setRetry(value => value + 1)}>Retry</Button> : null}
   </div>
@@ -98,12 +101,12 @@ function LegacyFlows({ anon, timeZone, devices = [], initialDevice = '', selecte
       {query ? <Button size="sm" variant="ghost" onClick={() => { setQuery(''); setPage(0) }}>Clear search</Button> : null}
     </div>
     <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Returned observations only · up to 500 per read</summary><p className="pt-1">Retention, audit tracking and timestamp-based source limits can omit records. Device, scope, outcome and time filters query the source; search and pagination cover returned records. Counts and bytes below are not network-wide aggregates. Empty results do not prove no traffic occurred.</p></details>
-    <p className="text-xs text-muted-foreground">Window ends {eventDate(anon ? anon.shiftTS(end / 1000) : end / 1000, timeZone)} · {timeZone || 'UTC'}{current?.omitted ? ` · ${current.omitted} duplicate, invalid or out-of-scope rows omitted` : ''}</p>
+    <p className="text-xs text-muted-foreground">Window ends {eventDate(anon ? anon.shiftTS((current?.end ?? end) / 1000) : (current?.end ?? end) / 1000, timeZone)} · {timeZone || 'UTC'}{busy && current && !exact ? ' · previous response while refreshing' : ''}{current?.omitted ? ` · ${current.omitted} duplicate, invalid or out-of-scope rows omitted` : ''}</p>
     {error ? <p role="status" className="text-sm text-destructive">Flows could not be refreshed{current ? '; showing the previous response.' : '.'} <button type="button" className="underline" onClick={() => setRetry(value => value + 1)}>Retry</button></p> : null}
-    {unsupported ? <p className="text-sm text-muted-foreground">Flow reads are unavailable on this server.</p> : busy && !current ? <p className="text-sm text-muted-foreground">Loading flows…</p> : current ? <>
+    {unsupported ? <p className="text-sm text-muted-foreground">Flow reads are unavailable on this server.</p> : busy && !current ? <ContentSkeleton label="Loading flows" /> : current ? <>
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground"><span>{totals.rows} matching · {rows.length} returned</span><span>{totals.blocked} blocked rows</span><span>Upload {fmtBytes(totals.upload)} · {totals.uploadRows} rows</span><span>Download {fmtBytes(totals.download)} · {totals.downloadRows} rows</span></div>
       <FlowHistogram bins={histogram} timeZone={timeZone} coverage="Returned records" stateKey="flows.histogram" countLabel="Returned flow records by hour" />
-      <Card ref={list} className="min-w-0 gap-0 py-0"><CardContent className="px-0">{filtered.length ? <ul className="divide-y">{filtered.slice(activePage * 25, (activePage + 1) * 25).map(row => <li key={row.id}><button type="button" onClick={() => onOpen({ id: row.id, scope, outcome, device, begin, end })} className="grid w-full min-w-0 gap-1 px-4 py-3 text-left text-sm hover:bg-muted/40 sm:grid-cols-[minmax(0,1fr)_auto]">
+      <Card ref={list} className="min-w-0 gap-0 py-0"><CardContent className="px-0">{filtered.length ? <ul className="divide-y">{filtered.slice(activePage * 25, (activePage + 1) * 25).map(row => <li key={row.id}><button type="button" onClick={() => onOpen({ id: row.id, scope, outcome, device, begin: current.begin, end: current.end })} className="grid w-full min-w-0 gap-1 px-4 py-3 text-left text-sm hover:bg-muted/40 sm:grid-cols-[minmax(0,1fr)_auto]">
         <span className="min-w-0 [overflow-wrap:anywhere]">{row.device_ip || row.device || 'Unknown device'} <span className="text-muted-foreground">↔</span> {row.peer_name || row.peer || 'Unknown peer'}</span><span className="text-xs text-muted-foreground">{eventDate(row.timestamp, timeZone)}</span><span className="text-xs text-muted-foreground">{row.outcome === 'blocked' ? 'Blocked' : row.outcome === 'observed' ? 'Observed' : 'Unknown outcome'}{row.protocol ? ` · ${row.protocol}` : ''} · ↑ {fmtBytes(row.upload)} · ↓ {fmtBytes(row.download)}</span>
       </button></li>)}</ul> : <p className="px-4 py-4 text-sm text-muted-foreground">{query ? 'No matching returned flows' : 'No flow observations returned by the source.'}</p>}{pages > 1 ? <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-xs"><Button size="sm" variant="ghost" disabled={activePage === 0} onClick={() => changePage(activePage - 1)}>Previous</Button><span>Page {activePage + 1} of {pages}</span><Button size="sm" variant="ghost" disabled={activePage + 1 >= pages} onClick={() => changePage(activePage + 1)}>Next</Button></div> : null}</CardContent></Card>
     </> : null}
