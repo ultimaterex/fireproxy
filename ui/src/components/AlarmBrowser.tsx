@@ -4,6 +4,7 @@ import { useMemo, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { useRecordHeadingFocus, useRecordReturnFocus } from '@/lib/record-navigation-focus'
 import { alarmTime, alarmTypeLabel } from '@/lib/alarm-presentation'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import type { AlarmSample } from '@/lib/types'
@@ -29,6 +30,7 @@ export function AlarmBrowser({ alarms, activeCount, onOpen, timeZone, nowMs = Da
   const [selectedDay, setDay] = useNavigationViewState('alarms.day', '')
   const zone = alarmZone(timeZone)
   const listRef = useRef<HTMLDivElement>(null)
+  const { container: listFocus, remember } = useRecordReturnFocus<HTMLDivElement>('alarms.returnFocus', true, true)
   const typeLabel = (key: string) => alarmTypeLabel(key === '__unknown' ? undefined : key)
   const types = useMemo(() => [...new Set(alarms.map((a) => a.type || '__unknown'))].sort((a, b) => alarmTypeLabel(a).localeCompare(alarmTypeLabel(b))), [alarms])
   const matches = useMemo(() => alarms.filter((a) => (!type || (type === '__unknown' ? !a.type : a.type === type)) && [alarmTypeLabel(a.type), a.message, a.device_name, a.device_ip, a.device_mac].some((field) => field?.toLowerCase().includes(query.trim().toLowerCase()))), [alarms, query, type])
@@ -70,9 +72,9 @@ export function AlarmBrowser({ alarms, activeCount, onOpen, timeZone, nowMs = Da
       <label className="flex items-center gap-2">Per page<select aria-label="Alarms per page" className="rounded border bg-background px-2 py-1" value={size} onChange={(e) => { setSize(Number(e.target.value)); setPage(0) }}>{[10, 25, 50, 100].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
     </div>
     <Card ref={listRef} className="@container min-w-0 scroll-mt-20 gap-0 py-0">
-      <CardContent className="divide-y px-0">
+      <CardContent ref={listFocus} className="divide-y px-0">
         <div className="hidden grid-cols-[9rem_12rem_minmax(0,1fr)] gap-3 px-4 py-2 text-xs text-muted-foreground @min-[44rem]:grid"><span>Time</span><span>Type</span><span>Summary</span></div>
-        {rows.length ? visible.map((a) => <button key={a.aid} type="button" className="grid w-full min-w-0 gap-2 px-4 py-3 text-left text-sm hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring @min-[44rem]:grid-cols-[9rem_12rem_minmax(0,1fr)] @min-[44rem]:items-start @min-[44rem]:gap-3" onClick={() => onOpen(a)}>
+        {rows.length ? visible.map((a) => <button key={a.aid} type="button" data-record-focus={String(a.aid)} className="grid w-full min-w-0 gap-2 px-4 py-3 text-left text-sm hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring @min-[44rem]:grid-cols-[9rem_12rem_minmax(0,1fr)] @min-[44rem]:items-start @min-[44rem]:gap-3" onClick={() => { remember(String(a.aid)); onOpen(a) }}>
           <span className="order-2 text-xs tabular-nums text-muted-foreground @min-[44rem]:order-none">{alarmTime(a.timestamp, zone)}</span>
           <span className="flex items-center gap-2 font-medium"><AlarmIcon type={a.type} />{alarmTypeLabel(a.type)}</span>
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 [overflow-wrap:anywhere]"><span className="min-w-0 line-clamp-2">{a.message?.trim() || a.device_name || 'Alarm details unavailable'}</span>{a.device_name && a.message && !a.message.toLocaleLowerCase().includes(a.device_name.toLocaleLowerCase()) ? <span className="text-xs text-muted-foreground">{a.device_name}</span> : null}</span>
@@ -90,10 +92,11 @@ export function AlarmBrowser({ alarms, activeCount, onOpen, timeZone, nowMs = Da
 export function AlarmDetail({ alarm, onDevice, onIgnore, ignoreDisabled, timeZone }: {
   alarm: AlarmSample; onDevice?: (mac: string, label: string) => void; onIgnore: () => void; ignoreDisabled: boolean; timeZone?: string
 }) {
+  const heading = useRecordHeadingFocus(String(alarm.aid))
   const fields = [{ label: 'Name', value: alarm.device_name }, { label: 'IP', value: alarm.device_ip }, { label: 'MAC', value: alarm.device_mac }, { label: 'Manufacturer', value: alarm.event?.device_vendor }, { label: 'Network', value: alarm.event?.network }].filter((field) => field.value)
   return <div className="min-w-0 space-y-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0"><h1 className="flex items-center gap-2 text-lg font-semibold"><AlarmIcon type={alarm.type} />{alarmTypeLabel(alarm.type)}</h1><p className="mt-1 text-xs text-muted-foreground">{alarmTime(alarm.timestamp, timeZone)}</p></div>
+      <div className="min-w-0"><h1 ref={heading} tabIndex={-1} className="flex items-center gap-2 text-lg font-semibold outline-none"><AlarmIcon type={alarm.type} />{alarmTypeLabel(alarm.type)}</h1><p className="mt-1 text-xs text-muted-foreground">{alarmTime(alarm.timestamp, timeZone)}</p></div>
       <Button variant="outline" disabled={ignoreDisabled} onClick={onIgnore}>Ignore</Button>
     </div>
     {alarm.message ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-4 py-4 text-sm [overflow-wrap:anywhere]">{alarm.message}</CardContent></Card> : null}
