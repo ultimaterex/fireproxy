@@ -78,7 +78,7 @@ export function InventoryTab({
           </div>
         ) : null}
       </div>
-      {active === 'access' ? <AccessPane /> : active === 'firewalla' ? (
+      {active === 'access' ? <AccessPane timeZone={box?.timezone} /> : active === 'firewalla' ? (
         <FirewallaPane
           box={box}
           source={source}
