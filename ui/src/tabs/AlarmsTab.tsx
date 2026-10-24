@@ -11,10 +11,12 @@ import { alarmCountLimited, formatAlarmCount } from '@/lib/alarms'
 import { api } from '@/lib/api'
 import type { AlarmsView } from '@/lib/types'
 
-const emptyView = (): AlarmsView => ({
-  active_alarm_count: 0,
-  new_alarms: [],
-})
+export function AlarmReadStatus({ busy, hasView, failed, unsupported }: { busy: boolean; hasView: boolean; failed: boolean; unsupported: boolean }) {
+  if (busy && hasView) return <p role="status" className="text-sm text-muted-foreground">Refreshing alarms; showing the previous response.</p>
+  if (unsupported) return <p role="status" className="text-sm text-muted-foreground">Alarm reads are unavailable on this server.{hasView ? ' Showing the previous response.' : ' The active alarm count is unknown.'}</p>
+  if (failed) return <p role="status" className="text-sm text-destructive">Alarms could not be refreshed.{hasView ? ' Showing the previous response.' : ' The active alarm count is unknown.'}</p>
+  return null
+}
 
 export function AlarmsTab({
   controlLanOk, timeZone, nowMs,
@@ -37,6 +39,8 @@ export function AlarmsTab({
   const [view, setView] = useState<AlarmsView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(true)
+  const [readFailed, setReadFailed] = useState(false)
+  const [unsupported, setUnsupported] = useState(false)
   const [busyAid, setBusyAid] = useState<number | null>(null)
   const [detail, setDetail] = useState<AlarmSample | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -46,17 +50,18 @@ export function AlarmsTab({
 
   const load = useCallback(async () => {
     setBusy(true)
-    setError(null)
+    setReadFailed(false)
+    setUnsupported(false)
     try {
       const r = await api('/v1/alarms')
       if (r.status === 404) {
-        setView(emptyView())
-        onAlarmCount?.(0, false)
+        setUnsupported(true)
         return
       }
       if (!r.ok) throw new Error(`alarms ${r.status}`)
       const data = (await r.json()) as AlarmsView
-      const count = data.active_alarm_count ?? 0
+      if (!Number.isInteger(data.active_alarm_count) || data.active_alarm_count < 0 || !Array.isArray(data.new_alarms)) throw new Error('invalid alarm response')
+      const count = data.active_alarm_count
       setView({
         active_alarm_count: count,
         new_alarms: data.new_alarms ?? [],
@@ -67,8 +72,8 @@ export function AlarmsTab({
         enriched_from: data.enriched_from,
       })
       onAlarmCount?.(count, alarmCountLimited(data.source, count))
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+    } catch {
+      setReadFailed(true)
     } finally {
       setBusy(false)
     }
@@ -97,7 +102,7 @@ export function AlarmsTab({
   }, [selectedAid, detailRetry])
 
   const ignoreOne = async (aid: number) => {
-    if (anon || !controlLanOk || busyAid != null) return
+    if (anon || !controlLanOk || busy || readFailed || unsupported || busyAid != null) return
     setBusyAid(aid)
     setError(null)
     try {
@@ -119,7 +124,7 @@ export function AlarmsTab({
   }
 
   const ignoreAll = async () => {
-    if (anon || !controlLanOk || busyAid != null) return
+    if (anon || !controlLanOk || busy || readFailed || unsupported || busyAid != null) return
     setConfirmAll(false)
     setBusyAid(-1)
     setError(null)
@@ -154,7 +159,8 @@ export function AlarmsTab({
     if ((!view && busy) || (!selected && detailLoading)) return <ContentSkeleton label="Loading alarm" />
     if (!selected) return <p role="status" className="text-sm text-muted-foreground">{error || 'Alarm unavailable'}</p>
     return <div className="space-y-3">
-      <AlarmDetail timeZone={timeZone ?? 'UTC'} alarm={selected} onDevice={onSelectDevice} onIgnore={() => void ignoreOne(selected.aid)} ignoreDisabled={!!anon || !controlLanOk || busyAid != null} />
+      <AlarmDetail timeZone={timeZone ?? 'UTC'} alarm={selected} onDevice={onSelectDevice} onIgnore={() => void ignoreOne(selected.aid)} ignoreDisabled={!!anon || !controlLanOk || busy || readFailed || unsupported || busyAid != null} />
+      <AlarmReadStatus busy={busy} hasView={!!view} failed={readFailed} unsupported={unsupported} />
       {detailLoading && !selected.event ? <ContentSkeleton label="Loading event details" rows={1} /> : null}
       {detailFailed ? <p role="status" className="text-xs text-muted-foreground">More details unavailable. <button type="button" className="underline underline-offset-4" onClick={() => setDetailRetry((n) => n + 1)}>Retry</button></p> : null}
     </div>
@@ -165,7 +171,7 @@ export function AlarmsTab({
       <div className="flex flex-wrap items-center gap-2">
         <ShieldAlert className="size-5 text-muted-foreground" />
         <h1 className="text-lg font-semibold tracking-tight">Alarms</h1>
-        <span className="text-sm tabular-nums text-muted-foreground">{formatAlarmCount(count, limited)}</span>
+        <span className="text-sm tabular-nums text-muted-foreground">{view ? formatAlarmCount(count, limited) : busy ? 'Loading…' : 'Unavailable'}</span>
         {showSource ? (
           <SourceBadge
             source={source}
@@ -174,12 +180,13 @@ export function AlarmsTab({
             reason={view?.reason}
           />
         ) : null}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline" disabled={busy || busyAid != null} onClick={() => void load()}>Reload alarms</Button>
           <Button
             type="button"
             size="sm"
             variant="outline"
-            disabled={!!anon || !controlLanOk || busy || busyAid != null || count === 0}
+            disabled={!!anon || !controlLanOk || busy || readFailed || unsupported || busyAid != null || count === 0}
             onClick={() => {
               if (busyAid != null) return
               setConfirmAll(true)
@@ -190,6 +197,7 @@ export function AlarmsTab({
         </div>
       </div>
 
+      <AlarmReadStatus busy={busy} hasView={!!view} failed={readFailed} unsupported={unsupported} />
       {limited ? <p className="text-sm text-muted-foreground">Showing the latest 500 alarms. More may be active.</p> : null}
       {anon ? <p className="text-sm text-muted-foreground">Alarm actions are disabled in anonymity mode.</p> : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
@@ -200,7 +208,7 @@ export function AlarmsTab({
           ) : busy ? (
             <ContentSkeleton label="Loading alarms" />
           ) : (
-            <p className="px-6 py-8 text-sm text-muted-foreground">No alarms</p>
+            null
           )}
       </div>
 
@@ -230,7 +238,7 @@ export function AlarmsTab({
               <Button
                 type="button"
                 size="sm"
-                disabled={!!anon || !controlLanOk || busy || busyAid != null}
+                disabled={!!anon || !controlLanOk || busy || readFailed || unsupported || busyAid != null}
                 onClick={() => void ignoreAll()}
               >
                 Ignore all
