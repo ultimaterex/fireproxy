@@ -36,6 +36,7 @@ const (
 	ActionDNSRecordCreate    = "service.dns_record_create"
 	ActionProtectionScope    = "protection.scope"
 	ActionRegionRule         = "protection.region_rule"
+	ActionAppBlockCreate     = "protection.app_block_create"
 )
 
 // Actor kind values stored in control_events.actor_kind.
