@@ -1,3 +1,4 @@
+import { useInlineReviewFocus } from '@/lib/inline-review-focus'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -23,6 +24,7 @@ export function DoHResolverEditor({ anon }: { anon: Anon | null }) {
   const [saved, setSaved] = useState(false)
   const [revision, setRevision] = useState(0)
   const [needsReload, setNeedsReload] = useState(false)
+ const reviewFocus = useInlineReviewFocus(review)
   const anonymous = !!anon
   useEffect(() => {
     const controller = new AbortController()
@@ -61,7 +63,7 @@ export function DoHResolverEditor({ anon }: { anon: Anon | null }) {
     finally { setSaving(false) }
   }
   if (anon) return <p className="text-sm text-muted-foreground">Resolver editing is unavailable in anonymity mode.</p>
-  return <div className="space-y-3">
+  return <div {...reviewFocus} className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">DoH resolver selection</h1><Button size="sm" variant="secondary" disabled={loading || saving} onClick={() => { setRevision(value => value + 1); setReview(false) }}>Reload configuration</Button></div>
     <p className="text-xs text-muted-foreground">Global resolver selection only. This does not enable DoH or change device/network policies, custom resolver definitions or the kill switch.</p>
     {failed ? <p role="status" className="text-sm text-destructive">Resolver configuration could not be loaded{view ? '; showing the previous response.' : '.'}</p> : null}
@@ -77,5 +79,5 @@ export function DoHResolverEditor({ anon }: { anon: Anon | null }) {
 }
 
 export function ResolverReview({ changes, preserved }: { changes: ResolverDraftChanges; preserved: number }) {
-  return <div className="space-y-3 px-4 py-3 text-sm"><h2 className="font-medium">Review global resolver changes</h2><dl className="space-y-2">{[['Add', changes.add], ['Remove', changes.remove]].map(([label, entries]) => <div key={String(label)} className="grid gap-1 sm:grid-cols-[5rem_minmax(0,1fr)]"><dt className="text-muted-foreground">{label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{(entries as string[]).length ? (entries as string[]).join(' · ') : 'None'}</dd></div>)}</dl><p className="text-xs text-muted-foreground">{preserved ? `${preserved} other selected entries retained. ` : ''}All other DoH settings stay unchanged. Apply sends one selection update, then reads it back.</p></div>
+  return <div className="space-y-3 px-4 py-3 text-sm"><h2 data-review-heading tabIndex={-1} className="font-medium">Review global resolver changes</h2><dl className="space-y-2">{[['Add', changes.add], ['Remove', changes.remove]].map(([label, entries]) => <div key={String(label)} className="grid gap-1 sm:grid-cols-[5rem_minmax(0,1fr)]"><dt className="text-muted-foreground">{label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{(entries as string[]).length ? (entries as string[]).join(' · ') : 'None'}</dd></div>)}</dl><p className="text-xs text-muted-foreground">{preserved ? `${preserved} other selected entries retained. ` : ''}All other DoH settings stay unchanged. Apply sends one selection update, then reads it back.</p></div>
 }

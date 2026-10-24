@@ -23,6 +23,8 @@ describe('device policy input presentation', () => {
     expect(html).toContain('2 policy scopes omitted')
     expect(html).toContain('Absent inputs are not evidence')
     expect(html).toContain('Open scope')
+    expect(html).toContain('aria-label="Open scope: Ad Block · Direct device · Synthetic private device"')
+    expect(html).toContain('aria-label="Open scope: Ad Block · Group membership · Synthetic private group"')
     expect(html).not.toContain('Protected')
     expect(html).not.toContain('PATCH')
   })

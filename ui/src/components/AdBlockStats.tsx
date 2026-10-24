@@ -18,7 +18,7 @@ export function AdBlockStats({ view, anon, timeZone }: { view: AdBlockStatsView;
       ['Last reported hit', at(view.last_hit)], ['Last reported reset', at(view.last_reset)],
     ].map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm [overflow-wrap:anywhere]">{value}</dd></div>)}</dl>
     <p className="text-xs text-muted-foreground">Router-reported counters can return zero after a metrics read failure. Totals may be adjusted by the router; they do not establish complete coverage or effective device protection.</p>
-    <details><summary className="cursor-pointer text-sm">Reported daily buckets</summary>
+    <details><summary className="min-h-6 cursor-pointer text-sm">Reported daily buckets</summary>
       <p className="my-2 text-xs text-muted-foreground">Exact bucket timestamps in {timeZone || 'browser timezone'}. The current bucket can be partial; missing buckets are not filled with zero.</p>
       {view.daily == null ? <p className="text-sm text-muted-foreground">Daily buckets unavailable.</p> : view.daily.length === 0 ? <p className="text-sm text-muted-foreground">No daily buckets reported.</p> : <dl className="mt-2 space-y-2">{view.daily.slice(0, 7).map((row, index) => <div key={index} className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm"><dt>{at(row.timestamp)}</dt><dd>{count(row.hits)} hits</dd></div>)}</dl>}
       {view.daily_omitted ? <p className="mt-2 text-xs text-muted-foreground">{view.daily_omitted.toLocaleString()} invalid, duplicate or additional bucket rows omitted.</p> : null}
