@@ -11,7 +11,7 @@ import { categoryLabel, categoryRules, type CategoryControlsView } from '@/lib/c
 import { regionDirectionLabel, regionScopeKey } from '@/lib/regions'
 import { ruleScheduleLabel } from '@/lib/rule-metadata'
 
-export function CategoryControls({ anon, onRule, onEdit }: { anon: Anon | null; onRule: (id: string) => void; onEdit: (id: string) => void }) {
+export function CategoryControls({ anon, onRule, onEdit, onCreate }: { anon: Anon | null; onRule: (id: string) => void; onEdit: (id: string) => void; onCreate: () => void }) {
   const [view, setView] = useState<CategoryControlsView | null>(null)
   const [busy, setBusy] = useState(true), [failed, setFailed] = useState(false), [revision, setRevision] = useState(0)
   const [query, setQuery] = useNavigationViewState('categories.query', '')
@@ -46,6 +46,7 @@ export function CategoryControls({ anon, onRule, onEdit }: { anon: Anon | null; 
     <p className="text-xs text-muted-foreground">Only categories already present in this response are listed. An absent category is not evidence that filtering is off or unsupported. VPN or DNS category rules alone do not establish bypass prevention.</p>
     {failed ? <p role="status" className="text-sm text-destructive">Category rules could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
     {busy && !view ? <ContentSkeleton label="Loading category rules" /> : view ? <>
+      <Button size="sm" variant="secondary" onClick={onCreate}>Add app block</Button>
       <CategoryAppCapabilities view={view.app_capabilities} anonymous={anonymous} />
       {view.inventory_rules!=null?<p className="text-xs text-muted-foreground">Active policy index · {view.inventory_rules} source rules checked, including paused rules and inactive scopes. Scope identities can remain unresolved.</p>:null}
       <Input aria-label="Search category rules" placeholder="Search category, scope or rule ID" value={query} maxLength={256} onChange={event => { setQuery(event.target.value); setPage(0) }} />

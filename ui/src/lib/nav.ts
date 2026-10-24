@@ -18,6 +18,7 @@ export type NavFrame =
   | { kind: 'protection-scopes'; service: ProtectionService; label: string }
   | { kind: 'region-controls'; label: string }
   | { kind: 'category-controls'; label: string }
+  | { kind: 'app-block-create'; label: string }
   | { kind: 'category-rule'; id: string; label: string }
   | { kind: 'category-config'; id: string; label: string }
   | ({ kind: 'protection-scope'; label: string } & ProtectionScopeSelection)
@@ -80,6 +81,7 @@ export function crumbLabel(f: NavFrame, tabLabel: (t: Tab) => string): string {
     case 'dns-record':
     case 'protection-scopes':
     case 'region-controls':
+    case 'app-block-create':
     case 'category-controls':
     case 'category-config':
     case 'category-rule':

@@ -116,6 +116,7 @@ import { PassiveScanResultDetail } from '@/components/PassiveScanResultDetail'
 import { DevicePolicyInputs } from '@/components/DevicePolicyInputs'
 import { ProtectionWorkspace } from '@/tabs/ProtectionWorkspace'
 import { ProtectionScopesEditor } from '@/tabs/ProtectionScopesEditor'
+import { AppBlockCreate } from '@/tabs/AppBlockCreate'
 import { RegionControls } from '@/tabs/RegionControls'
 import { CategoryRuleEditor } from '@/tabs/CategoryRuleEditor'
 import { CategoryControls } from '@/tabs/CategoryControls'
@@ -1162,7 +1163,9 @@ function App() {
           ) : stack[stack.length - 1]!.kind === 'category-config' ? (
             <CategoryRuleEditor id={findLast(stack, 'category-config')!.id} anon={anon} timeZone={showBox?.timezone} />
           ) : stack[stack.length - 1]!.kind === 'category-controls' ? (
-            <CategoryControls anon={anon} onEdit={id => setStack(frames => pushFrame(frames, { kind: 'category-config', id, label: 'Category metadata' }))} onRule={id => setStack(frames => pushFrame(frames, { kind: 'category-rule', id, label: 'Category rule' }))} />
+            <CategoryControls anon={anon} onCreate={() => setStack(frames => pushFrame(frames, { kind: 'app-block-create', label: 'Add app block' }))} onEdit={id => setStack(frames => pushFrame(frames, { kind: 'category-config', id, label: 'Category metadata' }))} onRule={id => setStack(frames => pushFrame(frames, { kind: 'category-rule', id, label: 'Category rule' }))} />
+          ) : stack[stack.length - 1]!.kind === 'app-block-create' ? (
+            <AppBlockCreate anon={anon} onCancel={() => setStack(frames => frames.slice(0, -1))} onRule={id => setStack(frames => pushFrame(frames, { kind: 'category-rule', id, label: 'Category rule' }))} />
           ) : stack[stack.length - 1]!.kind === 'category-rule' ? (
             <RulesTab mode={modes.rules} devices={showDevices} tags={showTags} labelTag={labelTag} focusedRuleId={findLast(stack, 'category-rule')!.id} onCloseFocusedRule={() => setStack(frames => frames.slice(0, -1))} onOpenControl={() => { setSettingsOpen('fw-app'); selectTab('settings') }} />
           ) : stack[stack.length - 1]!.kind === 'region-controls' ? (

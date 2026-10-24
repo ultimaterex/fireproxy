@@ -22,6 +22,15 @@ describe('reload UI session', () => {
     storage(encodeUiSession({ ...session, stack: [{ kind: 'tab', tab: 'protection' }, { kind: 'scan-result', id: '../wrong', label: 'Scan result' }] }))
     expect(readUiSession().stack).toEqual([{ kind: 'tab', tab: 'metrics' }])
   })
+  it('restores app creation and retained exact selections without restoring review', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'protection' }, { kind: 'category-controls', label: 'Category rules' }, { kind: 'app-block-create', label: 'Add app block' }]
+    session.viewStates = new Map([['app-block-create', new Map<string, unknown>([['app-block.app', 'video'], ['app-block.scope', '["tag","7","user"]'], ['app-block.needsReload', true]])]])
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+    expect(readUiSession().viewStates).toEqual(session.viewStates)
+  })
   it('restores category metadata under its original filtered list', () => {
     storage()
     const session = readUiSession()

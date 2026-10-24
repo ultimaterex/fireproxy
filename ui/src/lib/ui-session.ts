@@ -50,6 +50,7 @@ function validFrame(value: unknown): value is NavFrame {
     case 'queue-create': return true
     case 'region-controls': return true
     case 'category-controls': return true
+    case 'app-block-create': return true
     case 'category-rule': return text('id') && /^[0-9]{1,20}$/.test(String(frame.id))
     case 'category-config':
     case 'queue-rule': return text('id') && /^[0-9]{1,20}$/.test(String(frame.id))
