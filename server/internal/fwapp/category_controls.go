@@ -8,11 +8,12 @@ import (
 )
 
 type CategoryControlsView struct {
-	Rules              []ScopedControlRule `json:"rules"`
-	InventoryRules     int                 `json:"inventory_rules"`
-	RulesOmitted       int                 `json:"rules_omitted,omitempty"`
-	ScopesOmitted      int                 `json:"scopes_omitted,omitempty"`
-	MissingInventories []string            `json:"missing_inventories,omitempty"`
+	AppCapabilities    *CategoryAppCapabilities `json:"app_capabilities,omitempty"`
+	Rules              []ScopedControlRule      `json:"rules"`
+	InventoryRules     int                      `json:"inventory_rules"`
+	RulesOmitted       int                      `json:"rules_omitted,omitempty"`
+	ScopesOmitted      int                      `json:"scopes_omitted,omitempty"`
+	MissingInventories []string                 `json:"missing_inventories,omitempty"`
 }
 
 // GetCategoryControls reads configured category rules, not the router's available
@@ -63,6 +64,7 @@ func parseCategoryControls(data []byte) (CategoryControlsView, error) {
 	if json.Unmarshal(data, &root) != nil || root == nil {
 		return view, ErrProtectionScopesUnavailable
 	}
+	view.AppCapabilities = parseCategoryAppCapabilities(root["appConfs"])
 	var rows []json.RawMessage
 	if raw, exists := root["policyRules"]; !exists || string(raw) == "null" || json.Unmarshal(raw, &rows) != nil {
 		return view, ErrProtectionScopesUnavailable

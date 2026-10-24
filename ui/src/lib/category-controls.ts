@@ -1,6 +1,7 @@
 import type { RegionRule } from './regions'
+import type { CategoryAppCapabilities } from './category-app-capabilities'
 
-export type CategoryControlsView = { rules: RegionRule[]; inventory_rules?: number; rules_omitted?: number; scopes_omitted?: number; missing_inventories?: string[] }
+export type CategoryControlsView = { rules: RegionRule[]; app_capabilities?: CategoryAppCapabilities; inventory_rules?: number; rules_omitted?: number; scopes_omitted?: number; missing_inventories?: string[] }
 // Display labels for source identifiers. This is not a supported-category picker.
 export const categoryLabel = (id: string) => ({ porn: 'Adult content', gamble: 'Gambling', games: 'Gaming', social: 'Social', av: 'Video', shopping: 'Shopping', p2p: 'Peer-to-peer', vpn: 'VPN', doh: 'DNS over HTTPS', lookalike_domain: 'Lookalike domains', nrd: 'NRD category', default_c: 'Active Protect category' }[id] || id)
 export function categoryRules(view: CategoryControlsView, query: string, target: string, state: string, scope: string) {
