@@ -148,7 +148,7 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
       <div className="flex items-center gap-3">
         <button
           type="button"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          className="inline-flex min-h-6 items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
           onClick={onBack}
         >
           <ArrowLeft className="size-4" />
@@ -157,7 +157,7 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
         <h1 className="text-lg font-semibold tracking-tight">Features & DNS</h1>
       </div>
 
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p role="status" className="text-sm text-destructive">{error}</p> : null}
       {view && !lanOK ? (
         <p className="rounded-md border px-3 py-2 text-sm text-muted-foreground">
           {statusLabel(view.status.state)}

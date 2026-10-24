@@ -3,6 +3,14 @@ import { dnsRecordChanges, initialDNSRecordDraft, isDNSLiteralIP, type DNSRecord
 
 const record: DNSRecord = { id: '42', domain: 'old.example.test', answer: '192.0.2.10', action: 'address', type: 'dns', scopes: [], revision: 'a'.repeat(64), writable: true }
 describe('custom DNS record drafts', () => {
+  it('identifies the invalid field without marking valid sibling values invalid', () => {
+    const change = dnsRecordChanges(record, { ...initialDNSRecordDraft(record), answer: 'https://resolver.invalid' })
+    expect(change.valid).toBe(false)
+    expect(change.errors.answer).toContain('literal IPv4 or IPv6')
+    expect(change.errors.domain).toBeUndefined()
+    expect(change.errors.notes).toBeUndefined()
+    expect(dnsRecordChanges(record, { ...initialDNSRecordDraft(record), notes: 'é'.repeat(101) }).errors.notes).toContain('UTF-8 bytes')
+  })
   it('submits only changed fields and retains untouched scope and matching settings', () => {
     const draft = { ...initialDNSRecordDraft(record), answer: '2001:db8::1' }
     const change = dnsRecordChanges(record, draft)
