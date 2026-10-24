@@ -1,3 +1,4 @@
+import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -75,7 +76,7 @@ export function ProtectionScopesEditor({ service, selected, anon, onSelect, onBa
     {failed ? <p role="status" className="text-sm text-destructive">Scope policies could not be loaded{current ? '; showing the previous response.' : '.'}</p> : null}
     {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
     {selected ? <Button size="sm" variant="ghost" disabled={saving} onClick={onBack}>Back</Button> : null}
-    {busy && !current ? <p className="text-sm text-muted-foreground">Reading scope policies…</p> : selected ? scope ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
+    {busy && !current ? <ContentSkeleton label="Loading scope policies" rows={3} /> : selected ? scope ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
       <div className="space-y-1 border-b px-4 py-3 text-sm"><h2 className="font-medium [overflow-wrap:anywhere]">{scope.label}</h2><p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{protectionScopeLabel(scope)} · {scope.id}</p><p>Stored setting: {protectionOverrideLabel(scope.state)}</p></div>
       {review && changes ? <div className="space-y-2 px-4 py-3 text-sm"><h3 className="font-medium">Review scope override</h3><p className="[overflow-wrap:anywhere]">{protectionServiceLabel(service)} · {scope.label}: {protectionOverrideLabel(scope.state)} → {protectionOverrideLabel(draft)}</p><p className="text-xs text-muted-foreground">Only this scope's {protectionServiceLabel(service)} policy changes. Other settings and scope memberships are retained. Stored readback does not establish effective protection.</p></div> : <fieldset className="px-4 py-3" disabled={busy || saving || !scope.writable}><label className="space-y-1 text-sm"><span>Scope setting</span><select aria-label="Protection scope setting" className="block w-full rounded-md border bg-background px-2 py-1.5" value={draft} onChange={event => setDraft(event.target.value)}><option value="" disabled>Choose explicit setting</option><option value="on">On override</option>{scope.kind === 'system' ? <option value="off">Off default</option> : <><option value="inherit">Inherit</option><option value="exclude">Excluded</option></>}</select></label></fieldset>}
       {!scope.writable ? <p className="px-4 py-2 text-xs text-muted-foreground">This policy is missing or has an unsupported shape; editing cannot preserve it.</p> : null}

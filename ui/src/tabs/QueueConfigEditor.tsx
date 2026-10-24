@@ -1,3 +1,4 @@
+import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -55,7 +56,7 @@ export function QueueConfigEditor({ anon }: { anon: Anon | null }) {
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Edit Smart Queue</h1><Button size="sm" variant="secondary" disabled={busy || saving} title="Reload discards the current draft" onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
     <p className="text-xs text-muted-foreground">Edit global defaults and existing WAN overrides. Unrelated policies are retained; WAN overrides may take precedence. Platform shaping is not verified by a configuration readback.</p>
     {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
-    {busy && !view ? <p className="text-sm text-muted-foreground">Reading current configuration…</p> : view ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
+    {busy && !view ? <ContentSkeleton label="Loading queue configuration" rows={3} /> : view ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
       {review && changes ? <div className="space-y-3 px-4 py-3 text-sm"><h2 className="font-medium">Review queue configuration changes</h2><dl className="divide-y">{changes.rows.map(row => <div key={row.label} className="grid gap-1 py-2 sm:grid-cols-[12rem_minmax(0,1fr)]"><dt className="text-muted-foreground">{row.label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{row.before} → {row.after}</dd></div>)}</dl></div> : <fieldset disabled={busy || saving || !view.writable} className="grid gap-3 px-4 py-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm"><span>Global state</span><select aria-label="Global queue state" className="block w-full rounded-md border bg-background px-2 py-1.5" value={draft.enabled} onChange={e => update('enabled', e.target.value)}><option value="" disabled>Unknown</option><option value="on">On</option><option value="off">Off</option></select></label>
         <label className="space-y-1 text-sm"><span>Mode</span><select aria-label="Queue mode" className="block w-full rounded-md border bg-background px-2 py-1.5" value={draft.mode} onChange={e => update('mode', e.target.value)}><option value="" disabled>Unknown</option><option value="adaptive">Adaptive</option><option value="static">Static</option></select></label>

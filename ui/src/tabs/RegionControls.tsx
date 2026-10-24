@@ -1,3 +1,4 @@
+import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -66,7 +67,7 @@ export function RegionControls({ anon, onRules }: { anon: Anon | null; onRules: 
     <div className="flex flex-wrap gap-2"><Button size="sm" variant={mode === 'rules' ? 'secondary' : 'ghost'} disabled={saving} onClick={() => { setMode('rules'); setReview(false) }}>Reported rules</Button><Button size="sm" variant={mode === 'add' ? 'secondary' : 'ghost'} disabled={saving} onClick={() => { setMode('add'); setReview(false) }}>Add region block</Button><Button size="sm" variant="ghost" disabled={saving} onClick={onRules}>Open Rules</Button></div>
     {failed ? <p role="status" className="text-sm text-destructive">Region configuration could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
     {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
-    {busy && !view ? <p className="text-sm text-muted-foreground">Reading configured regions…</p> : view ? mode !== 'add' ? <>
+    {busy && !view ? <ContentSkeleton label="Loading configured regions" rows={3} /> : view ? mode !== 'add' ? <>
       <Input aria-label="Search region rules" placeholder="Search regions, scopes or rule IDs" value={ruleQuery} maxLength={256} onChange={event => { setRuleQuery(event.target.value); setPage(0) }} />
       <p className="text-xs text-muted-foreground">{rows.length} matching · {view.rules.length} reported rules{view.rules_omitted ? ` · ${view.rules_omitted} additional rules omitted` : ''}</p>
       <Card className="min-w-0 gap-0 py-0"><CardContent className="divide-y px-0">{rows.slice(activePage * 25, (activePage + 1) * 25).map(row => <div key={row.rule.id} className="space-y-1 px-4 py-3 text-sm"><p className="flex items-center gap-2"><Flag cc={row.rule.target} /><span>{countryLabel(row.rule.target)} ({row.rule.target})</span></p><p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{row.rule.action || 'Action unknown'} · {row.rule.disabled ? 'Paused' : 'Not paused'} · {regionDirectionLabel(row.rule.direction)} · Rule {row.rule.id}{row.rule.readOnly ? ' · Read-only owner' : ''}</p><p className="[overflow-wrap:anywhere]">{row.scope_known ? row.rule.scopeLabel : 'Scope not fully identified'}</p><p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{ruleScheduleLabel(row.rule)}</p></div>)}{!rows.length ? <p className="px-4 py-3 text-sm text-muted-foreground">No matching reported country rules.</p> : null}</CardContent></Card>

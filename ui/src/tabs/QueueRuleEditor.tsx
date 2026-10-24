@@ -1,3 +1,4 @@
+import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -55,7 +56,7 @@ export function QueueRuleEditor({ id, anon, timeZone }: { id: string; anon: Anon
   <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Edit queue rule</h1><Button size="sm" variant="secondary" title="Reload discards the current draft" disabled={loading || saving} onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
   <p className="text-xs text-muted-foreground">Priority, positive rate cap, discipline and recurring schedule for this existing rule. Matching, scope, shaping direction, expiry and pause state are retained. Stored readback does not verify shaping or effective throughput.</p>
   {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
-  {loading && !view ? <p className="text-sm text-muted-foreground">Reading current rule…</p> : view ? <>
+  {loading && !view ? <ContentSkeleton label="Loading queue rule" rows={3} /> : view ? <>
    <dl className="grid min-w-0 gap-2 rounded-md border px-4 py-3 text-sm sm:grid-cols-2">{[['Rule', view.rule.id], ['Matching', view.rule.target || 'Unknown'], ['Scope', view.rule.scopeLabel || 'Unknown'], ['Shaping direction', view.rule.trafficDirection || 'Unknown'], ['Schedule', ruleScheduleLabel({ ...view.rule, scheduleTimezone: view.rule.scheduleTimezone || timeZone })], ['Stored pause state', view.rule.disabled ? 'Paused' : 'Not paused']].map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="[overflow-wrap:anywhere]">{value}</dd></div>)}</dl>
    {!view.writable ? <p role="status" className="text-sm text-muted-foreground">This rule is not editable here. Only ordinary user QoS rules with an explicit upload/download direction are supported; automatic, device-protection and network-emulation rules remain read-only.</p> : null}
    <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">

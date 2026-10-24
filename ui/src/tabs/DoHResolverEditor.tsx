@@ -1,3 +1,4 @@
+import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -66,7 +67,7 @@ export function DoHResolverEditor({ anon }: { anon: Anon | null }) {
     {failed ? <p role="status" className="text-sm text-destructive">Resolver configuration could not be loaded{view ? '; showing the previous response.' : '.'}</p> : null}
     {error ? <p role="status" className="text-sm text-destructive">{error}</p> : null}
     {saved ? <p role="status" className="text-sm text-muted-foreground">Resolver selection verified by readback.</p> : null}
-    {loading && !view ? <p className="text-sm text-muted-foreground">Loading resolver configuration…</p> : view ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
+    {loading && !view ? <ContentSkeleton label="Loading resolver configuration" rows={3} /> : view ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
       {review ? <ResolverReview changes={changes} preserved={view.preserved_selected} /> : <fieldset disabled={saving || loading || !view.writable} className="divide-y"><legend className="w-full border-b px-4 py-3 text-sm font-medium">Available resolver labels</legend>{view.candidates.length ? view.candidates.map(candidate => <label key={candidate.id} className="flex cursor-pointer items-start gap-3 px-4 py-3 text-sm"><input type="checkbox" className="mt-0.5 shrink-0" checked={chosen.has(candidate.id)} onChange={() => toggle(candidate.id)} /><span className="min-w-0 [overflow-wrap:anywhere]">{candidate.id}</span></label>) : <p className="px-4 py-3 text-sm text-muted-foreground">No editable resolver labels reported.</p>}</fieldset>}
       {view.preserved_selected > 0 ? <p className="border-t px-4 py-3 text-xs text-muted-foreground">{view.preserved_selected} other selected entries will be preserved. Their labels or definitions are not exposed here.</p> : null}
       {empty ? <p className="border-t px-4 py-3 text-xs text-muted-foreground">Choose at least one resolver. Empty selections make the router fall back to all known resolvers.</p> : null}

@@ -1,3 +1,4 @@
+import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -67,7 +68,7 @@ export function DNSRecordsEditor({ anon, selectedID, onSelect, onBack, onCreate 
   <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Custom DNS records</h1><Button size="sm" variant="secondary" disabled={busy||saving} title="Reload discards the current draft" onClick={()=>setRevision(value=>value+1)}>Reload records</Button></div>
   <p className="text-xs text-muted-foreground">Existing address mappings and upstream resolver rules. Edit one address answer or literal upstream resolver IP at a time. Reported scope and matching settings stay unchanged; stored readback does not verify DNS enforcement.</p>
   {message?<p role="status" className="text-sm text-muted-foreground">{message}</p>:null}
-  {busy&&!view?<p className="text-sm text-muted-foreground">Reading current records…</p>:view?<>
+  {busy&&!view?<ContentSkeleton label="Loading DNS records" rows={3} />:view?<>
    {!selected&&onCreate?<Button size="sm" variant="secondary" disabled={busy||saving} onClick={onCreate}>Add DNS rule</Button>:null}
    {!selected?<Input aria-label="Search DNS records" placeholder="Search DNS records" value={query} onChange={event=>{setQuery(event.target.value);setPage(0)}}/>:null}
    {selected?<Button size="sm" variant="ghost" disabled={busy||saving} onClick={onBack}>Back to records</Button>:null}
