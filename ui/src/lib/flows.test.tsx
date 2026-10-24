@@ -11,6 +11,22 @@ describe('flow observations', () => {
     expect(flowSampleTotals([rows[1]!]).upload).toBeUndefined()
     expect(flowHistogram(rows).reduce((sum, bin) => sum + bin.count, 0)).toBe(2)
   })
+  it('withholds unsafe totals across otherwise safe hourly buckets without losing row coverage', () => {
+    const input = [{ ...rows[0]!, upload: Number.MAX_SAFE_INTEGER }, { ...rows[1]!, upload: 1, download: 0 }]
+    const totals = flowSampleTotals(input)
+    expect(totals.upload).toBeUndefined()
+    expect(totals.uploadOverflow).toBe(true)
+    expect(totals.uploadRows).toBe(2)
+    expect(totals.download).toBe(25)
+    expect(totals.downloadRows).toBe(2)
+    const bins = flowHistogram(input)
+    expect(bins[0].upload).toBe(Number.MAX_SAFE_INTEGER)
+    expect(bins[1].upload).toBe(1)
+    const sameHour = flowHistogram(input.map(row => ({ ...row, timestamp: rows[0]!.timestamp })))[0]
+    expect(sameHour.upload).toBeUndefined()
+    expect(sameHour.upload_overflow).toBe(true)
+    expect(flowSampleTotals([{ ...rows[0]!, upload: -1, download: Infinity }])).toMatchObject({ upload: undefined, download: undefined, uploadRows: 0, downloadRows: 0 })
+  })
   it('masks endpoint identities and free text without modifying source readings', () => {
     const shown = displayedFlows(rows, createAnon('synthetic-flow-test'))
     expect(shown[0]!.device_ip).not.toBe(rows[0]!.device_ip)

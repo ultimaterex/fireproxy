@@ -24,13 +24,18 @@ export function displayedFlows(records: FlowRecord[], anon: Anon | null): FlowRe
 }
 
 export function flowSampleTotals(records: FlowRecord[]) {
-  const upload = records.filter(row => row.upload != null && Number.isFinite(row.upload))
-  const download = records.filter(row => row.download != null && Number.isFinite(row.download))
+  const upload = records.filter(row => row.upload != null && Number.isFinite(row.upload) && row.upload >= 0)
+  const download = records.filter(row => row.download != null && Number.isFinite(row.download) && row.download >= 0)
+  const uploadSum = upload.reduce((sum, row) => sum + row.upload!, 0)
+  const downloadSum = download.reduce((sum, row) => sum + row.download!, 0)
+  const uploadOverflow = !Number.isFinite(uploadSum) || uploadSum > Number.MAX_SAFE_INTEGER
+  const downloadOverflow = !Number.isFinite(downloadSum) || downloadSum > Number.MAX_SAFE_INTEGER
   return {
     rows: records.length, blocked: records.filter(row => row.outcome === 'blocked').length,
-    upload: upload.length ? upload.reduce((sum, row) => sum + row.upload!, 0) : undefined,
-    download: download.length ? download.reduce((sum, row) => sum + row.download!, 0) : undefined,
+    upload: upload.length && !uploadOverflow ? uploadSum : undefined,
+    download: download.length && !downloadOverflow ? downloadSum : undefined,
     uploadRows: upload.length, downloadRows: download.length,
+    ...(uploadOverflow ? { uploadOverflow: true } : {}), ...(downloadOverflow ? { downloadOverflow: true } : {}),
   }
 }
 
@@ -46,8 +51,7 @@ export function flowHistogram(records: FlowRecord[]): FlowBucket[] {
   }
   return [...bins.entries()].sort(([a], [b]) => a - b).map(([timestamp, rows]) => {
     const totals = flowSampleTotals(rows)
-    const safe = (value: number | undefined) => value != null && Number.isFinite(value) && value <= Number.MAX_SAFE_INTEGER ? value : undefined
-    return { timestamp, count: rows.length, upload: safe(totals.upload), download: safe(totals.download), upload_rows: totals.uploadRows, download_rows: totals.downloadRows,
-      upload_overflow: totals.upload != null && safe(totals.upload) == null || undefined, download_overflow: totals.download != null && safe(totals.download) == null || undefined }
+    return { timestamp, count: rows.length, upload: totals.upload, download: totals.download, upload_rows: totals.uploadRows, download_rows: totals.downloadRows,
+      upload_overflow: totals.uploadOverflow || undefined, download_overflow: totals.downloadOverflow || undefined }
   })
 }
