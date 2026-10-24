@@ -5,6 +5,15 @@ import { ProtectionContent, type ProtectionView } from './ProtectionWorkspace'
 
 const view: ProtectionView = { controls: [{ id: 'adblock', label: 'Ad block', runtime_enabled: true, system_policy: false }], queue: { enabled: false, mode: 'adaptive', upload_mbps: 0, wans: [{ id: 'private-wan-id', upload_mbps: 200 }] }, scan: { latest: { state: 'complete', findings: 0, truncated: true } }, country_rules: [{ country: 'GB', rule_id: 'private-rule-id' }] }
 describe('read-only queue and protection posture', () => {
+  it('shows passive aggregate counters only in Ad Block and never browsing context', () => {
+    const withStats: ProtectionView = { ...view, adblock_stats: { total_24h: 12, total_7d: 24, daily: [] } }
+    const html = renderToStaticMarkup(<ProtectionContent view={withStats} section="adblock" />)
+    expect(html).toContain('Reported Ad Block hits')
+    expect(html).toContain('>12<')
+    expect(html).toContain('Global service')
+    expect(renderToStaticMarkup(<ProtectionContent view={withStats} section="protect" />)).not.toContain('Reported Ad Block hits')
+    expect(renderToStaticMarkup(<ProtectionContent view={view} section="adblock" />)).not.toContain('Reported Ad Block hits')
+  })
   it('keeps global DAP runtime separate from engine mode and device counts', () => {
     const html = renderToStaticMarkup(<ProtectionContent view={{ ...view, dap_runtime_enabled: false }} section="protect" />)
     expect(html).toContain('Global DAP feature')

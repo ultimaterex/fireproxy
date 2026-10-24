@@ -7,6 +7,7 @@ import type { PassiveScanTask } from '@/lib/passive-scan'
 import { PassiveExternalScan, type ExternalScanView } from '@/components/PassiveExternalScan'
 import { QueueRulesPanel } from '@/components/QueueRulesPanel'
 import { DAPCatalogSummary } from '@/components/DAPCatalogSummary'
+import { AdBlockStats, type AdBlockStatsView } from '@/components/AdBlockStats'
 import type { Device } from '@/lib/types'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
@@ -16,6 +17,7 @@ import type { ProtectionService } from '@/lib/protection-scopes'
 
 export type ProtectionSection = 'queue' | 'controls' | 'adblock' | 'protect' | 'scan'
 export type ProtectionView = {
+  adblock_stats?: AdBlockStatsView
   dap_runtime_enabled?: boolean
   external_scan?: ExternalScanView
   queue?: { enabled?: boolean; mode?: string; discipline?: string; default_rules?: boolean; dscp_override?: boolean; upload_mbps?: number; download_mbps?: number; reported_rules?: number; wans?: QueueWAN[]; wans_omitted?: number }
@@ -90,7 +92,7 @@ export function ProtectionContent({ view, section, anon = null, timeZone, onRule
     <p className="text-xs text-muted-foreground">Effective WAN fallback, live shaping, rule priority, schedules and caps are not supplied by this view.{view.queue?.wans_omitted ? ` ${view.queue.wans_omitted} additional WAN overrides omitted.` : ''}</p>
     {onRules ? <Button size="sm" variant="ghost" onClick={onRules}>Open Rules</Button> : null}
   </div>
-  if (section === 'adblock') return <div className="space-y-3"><Facts title="Reported Ad Block settings" rows={[
+  if (section === 'adblock') return <div className="space-y-3">{view.adblock_stats ? <AdBlockStats view={view.adblock_stats} anon={anon} timeZone={timeZone} /> : null}<Facts title="Reported Ad Block settings" rows={[
     ['Global service', status(adblock?.runtime_enabled)], ['System policy override', status(adblock?.system_policy)], ['Filter mode', mode(view.adblock_mode)],
   ]} /><p className="text-xs text-muted-foreground">Global service and system policy are separate. Effective device, group and network scope is unavailable here; a global On state does not establish protection for a device.</p>{onRules ? <Button size="sm" variant="ghost" onClick={onRules}>Open Rules</Button> : null}</div>
   if (section === 'protect') return <div className="space-y-3"><Facts title="Router engine" rows={[

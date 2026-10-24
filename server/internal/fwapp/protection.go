@@ -13,6 +13,7 @@ import (
 // ProtectionView contains allowlisted configuration and passive scan metadata from init.
 // It does not assert effective protection, enforcement, MSP entitlement or scan coverage.
 type ProtectionView struct {
+	AdBlockStats       *AdBlockStats     `json:"adblock_stats,omitempty"`
 	DAPRuntimeEnabled  *bool             `json:"dap_runtime_enabled,omitempty"`
 	ExternalScan       *ExternalScanView `json:"external_scan,omitempty"`
 	Queue              *QueuePosture     `json:"queue,omitempty"`
@@ -115,13 +116,15 @@ func parseProtectionInit(data []byte) *ProtectionView {
 	_, haveScan := root["weakPasswordScanResult"]
 	_, haveExternalScan := root["extScan"]
 	_, haveRules := root["policyRules"]
-	if !havePolicy && !haveRuntime && !haveDynamic && !haveSearch && !haveScan && !haveExternalScan && !haveRules {
+	stats := parseAdBlockStats(protectionObject(root["extension"])["adblockStats"])
+	if !havePolicy && !haveRuntime && !haveDynamic && !haveSearch && !haveScan && !haveExternalScan && !haveRules && stats == nil {
 		return nil
 	}
 	policy := protectionObject(root["policy"])
 	runtime := protectionObject(root["runtimeFeatures"])
 	dynamic := protectionObject(root["runtimeDynamicFeatures"])
 	out := &ProtectionView{Controls: []ControlPosture{}, ExternalScan: parseExternalScan(root["extScan"]), DAPRuntimeEnabled: protectionRuntimeFeature(runtime, dynamic, "dap")}
+	out.AdBlockStats = stats
 	for _, meta := range []struct{ id, label, policy string }{{"adblock", "Ad block", "adblock"}, {"safe_search", "Safe search", "safeSearch"}, {"family_protect", "Family protect", "family"}} {
 		enabled := protectionRuntimeFeature(runtime, dynamic, meta.id)
 		systemPolicy := policy[meta.policy]
