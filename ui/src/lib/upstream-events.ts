@@ -7,6 +7,7 @@ export type UpstreamEvent = {
 export type UpstreamEventsView = {
   source: 'system' | 'activity'; begin: number; end: number; limit: number
   events: UpstreamEvent[]; omitted?: number; coverage: 'bounded'
+  response_rows?: number; response_limit_reached?: boolean; rows_omitted?: number; read_at?: string
 }
 
 // Unknown event types/targets may contain private identifiers. Avoid free-text substitutions.

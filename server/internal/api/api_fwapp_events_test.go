@@ -29,5 +29,8 @@ func TestUpstreamEventsEndpoint(t *testing.T) {
 		if rr.Code != test.status || rr.Header().Get("Cache-Control") != "no-store" || strings.Contains(rr.Body.String(), "SECRET") {
 			t.Fatalf("response %d %s", rr.Code, rr.Body.String())
 		}
+		if rr.Code == http.StatusOK && (!strings.Contains(rr.Body.String(), `"response_rows":1`) || !strings.Contains(rr.Body.String(), `"response_limit_reached":false`) || !strings.Contains(rr.Body.String(), `"read_at":`)) {
+			t.Fatal("event response coverage metadata missing")
+		}
 	}
 }
