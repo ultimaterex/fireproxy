@@ -1,12 +1,54 @@
 package collect
 
 import (
+	"errors"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"fireproxy/pkg/inventory"
 )
+
+type directionFailureRedis struct {
+	*memRedis
+	failed string
+}
+
+func (r directionFailureRedis) HMGet(key string, fields ...string) ([]string, error) {
+	if strings.Contains(key, "timedTraffic:"+r.failed+":") {
+		return nil, errors.New("synthetic direction unavailable")
+	}
+	return r.memRedis.HMGet(key, fields...)
+}
+
+func TestDeviceTrafficDirectionFailureRetainsOtherObservations(t *testing.T) {
+	for _, failed := range []string{"upload", "download"} {
+		now := time.Unix(1_700_000_400, 0)
+		hour := roundTime(hourSec, now.Unix())
+		bucket := strconv.FormatInt(roundTime(hourTTL, hour), 10)
+		mac := "02:00:00:00:00:01"
+		r := directionFailureRedis{memRedis: &memRedis{hgetall: map[string]map[string]string{}}, failed: failed}
+		for _, direction := range []string{"upload", "download"} {
+			r.hgetall["timedTraffic:"+direction+":"+mac+":1hour:"+bucket] = map[string]string{strconv.FormatInt(hour, 10): "42"}
+		}
+		devices := []inventory.Device{{}}
+		devices[0].MAC = mac
+		c := &Collector{Redis: r}
+		c.attachDeviceTraffic(now, devices)
+		history := devices[0].Traffic24h
+		if history == nil || len(history.Points) != 24 {
+			t.Fatal("one failed direction discarded the available history")
+		}
+		unknown, known := history.Upload, history.Download
+		if failed == "download" {
+			unknown, known = history.Download, history.Upload
+		}
+		if unknown != nil || known == nil || *known != 42 {
+			t.Fatalf("failed %s became zero or valid observations lost: %+v", failed, history)
+		}
+	}
+}
 
 func TestDeviceTrafficRetainsObservedZeroAndMissingDirections(t *testing.T) {
 	now := time.Unix(1_700_000_400, 0)
@@ -32,8 +74,14 @@ func TestDeviceTrafficRetainsObservedZeroAndMissingDirections(t *testing.T) {
 	if history.Points[0].Upload != nil || history.Begin != hour-23*hourSec || history.End != now.Unix() {
 		t.Fatal("missing bucket or window fabricated")
 	}
-	if devices[1].Traffic24h != nil {
-		t.Fatal("must not reuse another device or network history")
+	missing := devices[1].Traffic24h
+	if missing == nil || missing.Upload != nil || missing.Download != nil {
+		t.Fatal("missing device observations must remain unknown instead of scalar zero")
+	}
+	for _, point := range missing.Points {
+		if point.Upload != nil || point.Download != nil {
+			t.Fatal("must not reuse another device or network history")
+		}
 	}
 }
 

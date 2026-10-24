@@ -19,7 +19,7 @@ export function DeviceTrafficCard({ history, upload, download, periodKnown, show
   const points = showHistory ? deviceTrafficPoints(history) : []
   const up = history ? known(history.upload) : known(upload)
   const down = history ? known(history.download) : known(download)
-  if (up == null && down == null && !points.length) return null
+  if (up == null && down == null && !points.some((p) => p.upload != null || p.download != null)) return null
   const maximum = Math.max(1, ...points.flatMap((p) => [p.upload ?? 0, p.download ?? 0]))
   const start = points[0]?.ts || 0
   const span = Math.max(1, (points.at(-1)?.ts || 0) - start)

@@ -48,6 +48,15 @@ describe('device workspace data states', () => {
     expect(deviceTrafficPoints({ begin: 1, end: 2, points: [{ ts: NaN, upload: 1 }, { ts: 1, upload: -2 }] })).toEqual([{ ts: 1, upload: undefined, download: undefined }])
   })
 
+  it('does not use scalar zero when timed observations are unavailable', () => {
+    const history = { begin: 100, end: 7300, points: [{ ts: 100 }, { ts: 3700 }] }
+    expect(renderToStaticMarkup(<DeviceTrafficCard history={history} upload={0} download={0} periodKnown />)).toBe('')
+    const partial = renderToStaticMarkup(<DeviceTrafficCard history={{ ...history, upload: 42, points: [{ ts: 100, upload: 42 }] }} upload={42} download={0} periodKnown />)
+    expect(partial).toContain('42 B')
+    expect(partial).toContain('—')
+    expect(partial).not.toContain('0 B')
+  })
+
   it('distinguishes unknown DAP counts from explicit zero', () => {
     const dap = { status: 'learning', learned: 0, trusted: 0, blocked: 0, count_coverage: { learned: true, trusted: false, blocked: false } }
     expect(dapCounts(dap).map((c) => c.value)).toEqual([undefined, 0, undefined])
