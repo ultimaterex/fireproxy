@@ -21,6 +21,8 @@ describe('current billing usage coverage', () => {
     expect(html).toContain('0 B')
     expect(html).toContain('—')
     expect(html).toContain('Bucket values · 2')
+    expect(html).toContain('Upload 0 B · download 5 B')
+    expect(html).toContain('Upload Unknown · download 5 B')
     expect(html).toContain('Reported daily WAN traffic')
     const complete = { ...wan, points: [{ timestamp: 1700000000, upload: 0, download: 10 }] }
     expect(usageCoverage(complete)).toEqual({ average: 10, mismatch: false })
