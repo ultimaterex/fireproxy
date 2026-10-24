@@ -11,7 +11,7 @@ export function CategoryCustomDefinitions({ view, anonymous = false, onSelect }:
   const rows = view.categories.filter(entry => `${entry.id} ${entry.name ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()))
   const pages = Math.max(1, Math.ceil(rows.length / 25)), activePage = Math.max(0, Math.min(page, pages - 1))
   return <details className="min-w-0 rounded-xl border bg-card px-4 py-3 text-sm">
-    <summary className="cursor-pointer font-medium">Reported custom category definitions · {view.categories.length}</summary>
+    <summary className="min-h-6 cursor-pointer font-medium">Reported custom category definitions · {view.categories.length}</summary>
     <div className="space-y-3 pt-3">
       <p className="text-xs text-muted-foreground">Locally configured definitions, separate from native categories and app capability flags. Element counts describe stored list entries, not active rules or blocked traffic. List contents remain private. Filtering rules matches their reported primary category target.</p>
       <Input aria-label="Search custom category definitions" placeholder="Search definition name or ID" value={query} maxLength={256} onChange={event => { setQuery(event.target.value); setPage(0) }} />

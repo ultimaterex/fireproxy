@@ -12,7 +12,7 @@ import { categoryLabel, configuredCategoryLabel, categoryRules, type CategoryCon
 import { regionDirectionLabel, regionScopeKey } from '@/lib/regions'
 import { ruleScheduleLabel } from '@/lib/rule-metadata'
 
-export function CategoryControls({ anon, onRule, onEdit, onCreate }: { anon: Anon | null; onRule: (id: string) => void; onEdit: (id: string) => void; onCreate: () => void }) {
+export function CategoryControls({ anon, onRule, onEdit, onCreate, returnRuleID, onReturnFocused }: { anon: Anon | null; onRule: (id: string) => void; onEdit: (id: string) => void; onCreate: () => void; returnRuleID?: string; onReturnFocused?: () => void }) {
   const [view, setView] = useState<CategoryControlsView | null>(null)
   const [busy, setBusy] = useState(true), [failed, setFailed] = useState(false), [revision, setRevision] = useState(0)
   const [query, setQuery] = useNavigationViewState('categories.query', '')
@@ -36,18 +36,27 @@ export function CategoryControls({ anon, onRule, onEdit, onCreate }: { anon: Ano
     })()
     return () => controller.abort()
   }, [anonymous, revision])
+  useEffect(() => {
+    if (busy || !returnRuleID || anonymous) return
+    const frame = requestAnimationFrame(() => {
+      const button = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-category-rule-trigger]')).find(button => button.dataset.categoryRuleTrigger === returnRuleID)
+      const target = button ?? document.querySelector<HTMLElement>('[data-category-heading]')
+      target?.focus(); onReturnFocused?.()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [view, busy, returnRuleID, anonymous, onReturnFocused])
   const targets = [...new Set(view?.rules.map(row => row.rule.target) ?? [])].sort()
   const scopes = [...new Map(view?.rules.filter(row => row.scope_known).flatMap(row => row.scopes.map(item => [regionScopeKey(item), item] as const)) ?? []).values()].sort((a, b) => a.label.localeCompare(b.label))
   const rows = view ? categoryRules(view, query, target, state, scope) : []
   const pages = Math.max(1, Math.ceil(rows.length / 25)), activePage = Math.max(0, Math.min(page, pages - 1))
   if (anonymous) return <p className="text-sm text-muted-foreground">Category rule controls are unavailable in anonymity mode.</p>
   return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Category rules</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reload category rules</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 data-category-heading tabIndex={-1} className="text-lg font-semibold">Category rules</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reload category rules</Button></div>
     <p className="text-xs text-muted-foreground">Configured category rules, including native content and any reported security or custom categories. Paused rules, allow rules, schedules and scope are shown separately. A configured block does not establish effective filtering.</p>
     <p className="text-xs text-muted-foreground">Only categories already present in this response are listed. An absent category is not evidence that filtering is off or unsupported. VPN or DNS category rules alone do not establish bypass prevention.</p>
+    <Button data-app-block-trigger size="sm" variant="secondary" onClick={onCreate}>Add app block</Button>
     {failed ? <p role="status" className="text-sm text-destructive">Category rules could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
     {busy && !view ? <ContentSkeleton label="Loading category rules" /> : view ? <>
-      <Button size="sm" variant="secondary" onClick={onCreate}>Add app block</Button>
       <CategoryAppCapabilities view={view.app_capabilities} anonymous={anonymous} />
       <CategoryCustomDefinitions view={view.custom_definitions} anonymous={anonymous} onSelect={id => { setTarget(id); setQuery(''); setState(''); setScope(''); setPage(0) }} />
       {view.inventory_rules!=null?<p className="text-xs text-muted-foreground">Active policy index · {view.inventory_rules} source rules checked, including paused rules and inactive scopes. Scope identities can remain unresolved.</p>:null}
@@ -60,7 +69,7 @@ export function CategoryControls({ anon, onRule, onEdit, onCreate }: { anon: Ano
       <p className="text-xs text-muted-foreground">{rows.length} matching · {view.rules.length} reported category rules{view.rules_omitted ? ` · ${view.rules_omitted} additional rules omitted` : ''}</p>
       <Card className="min-w-0 gap-0 py-0"><CardContent className="divide-y px-0">{rows.slice(activePage * 25, (activePage + 1) * 25).map(row => <div key={row.rule.id} className="space-y-1 px-4 py-3 text-sm">
         <p className="font-medium [overflow-wrap:anywhere]">{configuredCategoryLabel(view, row.rule.target)}</p><p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{row.rule.target} · {row.rule.action || 'Action unknown'} · {row.rule.disabled ? 'Paused' : 'Not paused'} · {regionDirectionLabel(row.rule.direction)}{row.rule.readOnly ? ' · Read-only owner' : ''}</p>
-        <p className="[overflow-wrap:anywhere]">{row.scope_known ? row.rule.scopeLabel : 'Scope not fully identified'}</p>{!row.scope_known&&(row.rule.scope?.length||row.rule.tags?.length)?<p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Reported selectors: {[...(row.rule.scope??[]).map(id=>`device ${id}`),...(row.rule.tags??[])].join(' · ')}</p>:null}<p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{ruleScheduleLabel(row.rule)}</p><Button size="sm" variant="ghost" onClick={() => onRule(row.rule.id)}>Open rule {row.rule.id}</Button>{row.rule.action === 'block' && !row.rule.readOnly ? <Button size="sm" variant="ghost" onClick={() => onEdit(row.rule.id)}>Edit notes / schedule</Button> : null}
+        <p className="[overflow-wrap:anywhere]">{row.scope_known ? row.rule.scopeLabel : 'Scope not fully identified'}</p>{!row.scope_known&&(row.rule.scope?.length||row.rule.tags?.length)?<p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Reported selectors: {[...(row.rule.scope??[]).map(id=>`device ${id}`),...(row.rule.tags??[])].join(' · ')}</p>:null}<p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{ruleScheduleLabel(row.rule)}</p><Button data-category-rule-trigger={row.rule.id} size="sm" variant="ghost" onClick={() => onRule(row.rule.id)}>Open rule {row.rule.id}</Button>{row.rule.action === 'block' && !row.rule.readOnly ? <Button size="sm" variant="ghost" onClick={() => onEdit(row.rule.id)}>Edit notes / schedule</Button> : null}
       </div>)}{!rows.length ? <p className="px-4 py-3 text-sm text-muted-foreground">No matching reported category rules.</p> : null}</CardContent></Card>
       {pages > 1 ? <div className="flex flex-wrap items-center justify-between gap-2 text-xs"><Button size="sm" variant="ghost" disabled={!activePage} onClick={() => setPage(activePage - 1)}>Previous category rules</Button><span>Page {activePage + 1} of {pages}</span><Button size="sm" variant="ghost" disabled={activePage + 1 >= pages} onClick={() => setPage(activePage + 1)}>Next category rules</Button></div> : null}
       {view.scopes_omitted || view.missing_inventories?.length ? <p className="text-xs text-muted-foreground">Some scope inventories are unavailable or truncated. Unresolved selectors remain unidentified.</p> : null}

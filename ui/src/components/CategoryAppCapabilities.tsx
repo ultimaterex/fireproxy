@@ -11,7 +11,7 @@ export function CategoryAppCapabilities({ view, anonymous = false }: { view?: Ca
   const rows = matchingCategoryApps(view, query)
   const pages = Math.max(1, Math.ceil(rows.length / 25)), activePage = Math.max(0, Math.min(page, pages - 1))
   return <details className="min-w-0 rounded-xl border bg-card px-4 py-3 text-sm">
-    <summary className="cursor-pointer font-medium">Reported app capability flags · {view.apps.length}</summary>
+    <summary className="min-h-6 cursor-pointer font-medium">Reported app capability flags · {view.apps.length}</summary>
     <div className="space-y-3 pt-3">
       <p className="text-xs text-muted-foreground">Explicit flags from cached cloud app metadata. ACL and time usage are separate flags, not configured protection or effective enforcement. This is not a native-category catalog or proof that an app rule can be created.</p>
       <Input aria-label="Search reported app capabilities" placeholder="Search reported app ID" value={query} maxLength={128} onChange={event => { setQuery(event.target.value); setPage(0) }} />

@@ -144,6 +144,7 @@ function App() {
   const debugOn = isDebugEnabled()
   const [savedUi] = useState(readUiSession)
   const [stack, setStack] = useState<NavFrame[]>(savedUi.stack)
+  const [categoryReturnRuleID, setCategoryReturnRuleID] = useState('')
   const tab = tabOf(stack)
   const [modes, setModes] = useState<Record<Tab, ViewMode>>(() => loadAllViewModes(TABS))
   const [wirelessMode, setWirelessMode] = useState<WirelessMode>(savedUi.wirelessMode)
@@ -1163,11 +1164,11 @@ function App() {
           ) : stack[stack.length - 1]!.kind === 'category-config' ? (
             <CategoryRuleEditor id={findLast(stack, 'category-config')!.id} anon={anon} timeZone={showBox?.timezone} />
           ) : stack[stack.length - 1]!.kind === 'category-controls' ? (
-            <CategoryControls anon={anon} onCreate={() => setStack(frames => pushFrame(frames, { kind: 'app-block-create', label: 'Add app block' }))} onEdit={id => setStack(frames => pushFrame(frames, { kind: 'category-config', id, label: 'Category metadata' }))} onRule={id => setStack(frames => pushFrame(frames, { kind: 'category-rule', id, label: 'Category rule' }))} />
+            <CategoryControls anon={anon} returnRuleID={categoryReturnRuleID} onReturnFocused={() => setCategoryReturnRuleID('')} onCreate={() => setStack(frames => pushFrame(frames, { kind: 'app-block-create', label: 'Add app block' }))} onEdit={id => setStack(frames => pushFrame(frames, { kind: 'category-config', id, label: 'Category metadata' }))} onRule={id => setStack(frames => pushFrame(frames, { kind: 'category-rule', id, label: 'Category rule' }))} />
           ) : stack[stack.length - 1]!.kind === 'app-block-create' ? (
-            <AppBlockCreate anon={anon} onCancel={() => setStack(frames => frames.slice(0, -1))} onRule={id => setStack(frames => pushFrame(frames, { kind: 'category-rule', id, label: 'Category rule' }))} />
+            <AppBlockCreate anon={anon} onCancel={() => { setStack(frames => frames.slice(0, -1)); requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-app-block-trigger]')?.focus()) }} onRule={id => setStack(frames => pushFrame(frames, { kind: 'category-rule', id, label: 'Category rule' }))} />
           ) : stack[stack.length - 1]!.kind === 'category-rule' ? (
-            <RulesTab mode={modes.rules} devices={showDevices} tags={showTags} labelTag={labelTag} focusedRuleId={findLast(stack, 'category-rule')!.id} onCloseFocusedRule={() => setStack(frames => frames.slice(0, -1))} onOpenControl={() => { setSettingsOpen('fw-app'); selectTab('settings') }} />
+            <RulesTab mode={modes.rules} devices={showDevices} tags={showTags} labelTag={labelTag} focusedRuleId={findLast(stack, 'category-rule')!.id} onCloseFocusedRule={() => { const id = findLast(stack, 'category-rule')!.id; if (stack[stack.length - 2]?.kind === 'category-controls') setCategoryReturnRuleID(id); setStack(frames => frames.slice(0, -1)); requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-app-created-rule-trigger]')?.focus()) }} onOpenControl={() => { setSettingsOpen('fw-app'); selectTab('settings') }} />
           ) : stack[stack.length - 1]!.kind === 'region-controls' ? (
             <RegionControls anon={anon} onRules={() => selectTab('rules')} />
           ) : stack[stack.length - 1]!.kind === 'protection-scopes' || stack[stack.length - 1]!.kind === 'protection-scope' ? (
