@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
@@ -46,7 +47,10 @@ export function EventsTab({ anon, timeZone, selected, onOpen, onHistory, onAgent
     })()
     return () => controller.abort()
   }, [source, begin, end, retry])
-  const current = view?.source === source && view.begin === begin && view.end === end ? view : null
+  const exact = view?.source === source && view.begin === begin && view.end === end ? view : null
+  // An explicit refresh advances the window. Keep the previous same-source,
+  // same-duration response labelled with its own bounds until that read lands.
+  const current = exact ?? (!selected && view?.source === source && view.end - view.begin === end - begin ? view : null)
   const rows = useMemo(() => displayedEvents(current?.events ?? [], anon), [current, anon])
   const types = useMemo(() => [...new Set(rows.map(row => row.kind))].sort(), [rows])
   const activeKind = types.includes(kind) ? kind : ''
@@ -58,7 +62,7 @@ export function EventsTab({ anon, timeZone, selected, onOpen, onHistory, onAgent
   if (selected) return <div className="space-y-3">
     <h1 className="text-lg font-semibold">{source === 'system' ? 'System event' : 'User activity'}</h1>
     {failed && detail ? <p role="status" className="text-sm text-destructive">Event could not be refreshed; showing the previous response.</p> : null}
-    {busy ? <p className="text-sm text-muted-foreground">Loading event…</p> : detail ? <EventDetails event={detail} source={source} timeZone={timeZone} /> : <p className="text-sm text-muted-foreground">{failed ? 'Event could not be loaded.' : 'Event is no longer in the returned source window.'}</p>}
+    {busy && !detail ? <ContentSkeleton label="Loading event" rows={3} /> : detail ? <EventDetails event={detail} source={source} timeZone={timeZone} /> : <p className="text-sm text-muted-foreground">{unsupported ? 'Upstream event reads are unavailable on this server.' : failed ? 'Event could not be loaded.' : 'Event is no longer in the returned source window.'}</p>}
     {failed ? <Button size="sm" variant="secondary" onClick={() => setRetry(n => n + 1)}>Retry</Button> : null}
   </div>
   return <div className="space-y-3">
@@ -72,11 +76,11 @@ export function EventsTab({ anon, timeZone, selected, onOpen, onHistory, onAgent
       {query || kind ? <Button size="sm" variant="ghost" onClick={() => { setQuery(''); setKind(''); setPage(0) }}>Clear filters</Button> : null}
     </div>
     <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Returned records only · up to 500 per read</summary><p className="pt-1">Source retention, hidden records and upstream error handling limit coverage. Empty results do not prove no events occurred. Pagination and filters cover returned records only.</p></details>
-    <p className="text-xs text-muted-foreground">Window ends {eventDate(anon ? anon.shiftTS(end / 1000) : end / 1000, timeZone)} · {timeZone || 'UTC'}{current?.omitted ? ` · ${current.omitted} duplicate, invalid or out-of-window records omitted` : ''}</p>
+    <p className="text-xs text-muted-foreground">Window ends {eventDate(anon ? anon.shiftTS((current?.end ?? end) / 1000) : (current?.end ?? end) / 1000, timeZone)} · {timeZone || 'UTC'}{busy && current && !exact ? ' · previous response while refreshing' : ''}{current?.omitted ? ` · ${current.omitted} duplicate, invalid or out-of-window records omitted` : ''}</p>
     {failed ? <p role="status" className="text-sm text-destructive">Events could not be refreshed{current ? '; showing the previous response.' : '.'} <button type="button" className="underline" onClick={() => setRetry(n => n + 1)}>Retry</button></p> : null}
-    {unsupported ? <p className="text-sm text-muted-foreground">Upstream event reads are unavailable on this server.</p> : busy && !current ? <p className="text-sm text-muted-foreground">Loading events…</p> : current ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
+    {unsupported ? <p className="text-sm text-muted-foreground">Upstream event reads are unavailable on this server.</p> : busy && !current ? <ContentSkeleton label="Loading events" /> : current ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
       <p className="border-b px-4 py-2 text-xs text-muted-foreground">{filtered.length} matching · {rows.length} returned</p>
-      {filtered.length ? <ul className="divide-y">{filtered.slice(activePage * 25, (activePage + 1) * 25).map(row => <li key={row.id}><button type="button" onClick={() => onOpen(row.id, source, begin, end)} className="grid w-full min-w-0 gap-1 px-4 py-3 text-left text-sm hover:bg-muted/40 sm:grid-cols-[minmax(0,1fr)_auto]">
+      {filtered.length ? <ul className="divide-y">{filtered.slice(activePage * 25, (activePage + 1) * 25).map(row => <li key={row.id}><button type="button" onClick={() => onOpen(row.id, source, current.begin, current.end)} className="grid w-full min-w-0 gap-1 px-4 py-3 text-left text-sm hover:bg-muted/40 sm:grid-cols-[minmax(0,1fr)_auto]">
         <span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-medium">{row.kind}</span>{row.target ? <span className="ml-3 text-muted-foreground">{row.target}</span> : null}</span><span className="text-xs text-muted-foreground">{eventDate(row.timestamp, timeZone)}</span><span className="text-xs text-muted-foreground">{row.actor || 'Unknown actor'} · {eventOutcome(row)}</span>
       </button></li>)}</ul> : <p className="px-4 py-4 text-sm text-muted-foreground">{query || kind ? 'No matching returned events' : 'No events returned by the source.'}</p>}
       {pages > 1 ? <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-xs"><Button size="sm" variant="ghost" disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>Previous</Button><span>Page {activePage + 1} of {pages}</span><Button size="sm" variant="ghost" disabled={activePage + 1 >= pages} onClick={() => setPage(activePage + 1)}>Next</Button></div> : null}

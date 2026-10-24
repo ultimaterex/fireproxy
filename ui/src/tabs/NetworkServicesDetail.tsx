@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import type { Anon } from '@/lib/anonymity'
 import { globalServicePolicy, serviceState, useNetworkServiceRead, type NetworkServicesView, type ServiceObservation, type ServicesResponse } from '@/lib/network-service-read'
@@ -13,7 +14,7 @@ export function NetworkServicesDetail({ anon, onFeatures, onResolvers, onRecords
     {failed ? <p role="status" className="text-sm text-destructive">Services could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
     {onResolvers ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onResolvers}>Select DoH resolvers</Button> : null}
     {onRecords ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onRecords}>Custom DNS records</Button> : null}
-    {loading && !view ? <p className="text-sm text-muted-foreground">Loading services…</p> : view?.services ? <NetworkServicesSnapshot services={view.services} anon={anon} /> : !failed ? <p className="text-sm text-muted-foreground">{unsupported ? 'Service reads are unavailable on this server.' : 'Service settings are unavailable in this snapshot.'}</p> : null}
+    {loading && !view ? <ContentSkeleton label="Loading services" variant="cards" rows={2} /> : view?.services ? <NetworkServicesSnapshot services={view.services} anon={anon} /> : !failed ? <p className="text-sm text-muted-foreground">{unsupported ? 'Service reads are unavailable on this server.' : 'Service settings are unavailable in this snapshot.'}</p> : null}
     <p className="text-xs text-muted-foreground">Reported settings and NTP network overrides. Effective scope is unavailable.</p>
     {view?.refreshed_at ? <p className="text-xs text-muted-foreground">Snapshot {anon ? 'Time hidden' : new Date(view.refreshed_at).toLocaleString()}</p> : null}
   </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { fmtBytes } from '@/lib/format'
@@ -65,7 +66,7 @@ export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; tim
     {historyFailed ? <p role="status" className="text-sm text-muted-foreground">Stored cycles could not be refreshed{history ? '; showing the previous response.' : '.'}</p> : null}
     {historyUnavailable ? <p className="text-xs text-muted-foreground">Stored billing cycles are unavailable on this server.</p> : null}
     {unsupported ? <p className="text-sm text-muted-foreground">Daily WAN usage is unavailable on this server.</p> : null}
-    {busy && !view && !history ? <p className="text-sm text-muted-foreground">Loading WAN usage…</p> : view || history ? <>
+    {busy && !view && !history ? <ContentSkeleton label="Loading WAN usage" variant="cards" rows={2} /> : view || history ? <>
       {shown.wans.length ? <div className="flex flex-wrap items-center justify-between gap-2">
         {shown.wans.length > 1 ? <select aria-label="Usage WAN" value={selected} onChange={e => setId(inventory[Number(e.target.value)]!.id)} className="max-w-full rounded-md border bg-background px-2 py-1.5 text-sm">{shown.wans.map((item, index) => <option key={item.id} value={index}>{item.name || item.id}</option>)}</select> : <p className="text-sm font-medium [overflow-wrap:anywhere]">{shown.wans[0]?.name || shown.wans[0]?.id}</p>}
         <select aria-label="Billing cycle" value={historical ? String(cycles.findIndex(item => String(item.begin) === cycle)) : 'current'} onChange={e => setCycle(e.target.value === 'current' ? 'current' : String(cycles[Number(e.target.value)]?.begin))} className="max-w-full rounded-md border bg-background px-2 py-1.5 text-sm">

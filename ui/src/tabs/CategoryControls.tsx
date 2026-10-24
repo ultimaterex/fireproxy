@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
@@ -43,7 +44,7 @@ export function CategoryControls({ anon, onRule, onEdit }: { anon: Anon | null; 
     <p className="text-xs text-muted-foreground">Configured category rules, including native content and any reported security or custom categories. Paused rules, allow rules, schedules and scope are shown separately. A configured block does not establish effective filtering.</p>
     <p className="text-xs text-muted-foreground">Only categories already present in this response are listed. An absent category is not evidence that filtering is off or unsupported. VPN or DNS category rules alone do not establish bypass prevention.</p>
     {failed ? <p role="status" className="text-sm text-destructive">Category rules could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
-    {busy && !view ? <p className="text-sm text-muted-foreground">Reading category rules…</p> : view ? <>
+    {busy && !view ? <ContentSkeleton label="Loading category rules" /> : view ? <>
       {view.inventory_rules!=null?<p className="text-xs text-muted-foreground">Active policy index · {view.inventory_rules} source rules checked, including paused rules and inactive scopes. Scope identities can remain unresolved.</p>:null}
       <Input aria-label="Search category rules" placeholder="Search category, scope or rule ID" value={query} maxLength={256} onChange={event => { setQuery(event.target.value); setPage(0) }} />
       <div className="grid min-w-0 gap-2 sm:grid-cols-3">
