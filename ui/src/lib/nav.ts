@@ -8,6 +8,7 @@ export type NavFrame =
   | { kind: 'tab'; tab: Tab }
   | { kind: 'settings-module'; module: 'unifi-sync'; label: string }
   | { kind: 'alarm'; aid: number; label: string }
+  | { kind: 'scan-result'; id: string; label: string }
   | { kind: 'usage'; label: string }
   | { kind: 'usage-plan'; label: string }
   | { kind: 'queue-create'; label: string }
@@ -70,6 +71,7 @@ export function crumbLabel(f: NavFrame, tabLabel: (t: Tab) => string): string {
     case 'tab':
       return tabLabel(f.tab)
     case 'alarm':
+    case 'scan-result':
     case 'usage':
     case 'usage-plan':
     case 'queue-create':

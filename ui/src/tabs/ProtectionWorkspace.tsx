@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { ContentSkeleton } from '@/components/Skeleton'
+import { PassiveScanResults } from '@/components/PassiveScanResults'
+import type { PassiveScanTask } from '@/lib/passive-scan'
 import { PassiveExternalScan, type ExternalScanView } from '@/components/PassiveExternalScan'
 import { QueueRulesPanel } from '@/components/QueueRulesPanel'
 import { DAPCatalogSummary } from '@/components/DAPCatalogSummary'
@@ -21,10 +23,10 @@ export type ProtectionView = {
   safe_search?: { id: string; mode?: string }[]
   adblock_mode?: string; family_mode?: string; active_protect_rules?: number
   country_rules?: { country: string; rule_id?: string }[]
-  scan?: { last_completed?: number; latest?: { state?: string; started?: number; ended?: number; reported_hosts?: number; pending_hosts?: number; findings?: number; truncated?: boolean } }
+  scan?: { last_completed?: number; latest?: PassiveScanTask }
 }
 type QueueWAN = { id: string; upload_enabled?: boolean; download_enabled?: boolean; upload_mbps?: number; download_mbps?: number }
-type ProtectionEnvelope = { status: { paired: boolean }; snapshot?: ProtectionView; refreshed_at?: string }
+export type ProtectionEnvelope = { status: { paired: boolean }; snapshot?: ProtectionView; refreshed_at?: string }
 
 const SECTIONS: { id: ProtectionSection; label: string }[] = [{ id: 'controls', label: 'Controls' }, { id: 'adblock', label: 'Ad block' }, { id: 'protect', label: 'Protect' }, { id: 'scan', label: 'Scan results' }]
 const TITLE: Record<ProtectionSection, string> = { queue: 'Smart Queue', controls: 'Controls', adblock: 'Ad block', protect: 'Protect', scan: 'Scan results' }
@@ -33,7 +35,7 @@ const count = (value?: number) => value == null ? '—' : value.toLocaleString()
 const rate = (value?: number) => value == null ? '—' : `${value.toLocaleString()} Mbps`
 const mode = (value?: string) => value ? ({ adaptive: 'Adaptive', static: 'Static', fq_codel: 'FQ-CoDel', cake: 'CAKE', native: 'Native', cloud: 'Cloud', on: 'On', off: 'Off', strict: 'Strict', default: 'Default', moderate: 'Moderate', queued: 'Queued', scanning: 'Scanning', complete: 'Complete', stopped: 'Stopped' }[value] ?? 'Unknown') : 'Unknown'
 
-export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZone, onRules, onEditQueue, onCreateQueue, onEditSafeSearch, onEditAdBlock, onEditQueueRule, onScopes, onRegions, onCategories, devices = [], deviceCatalogAvailable = false, deviceCatalogStale = false, onDevice }: { section?: ProtectionSection; anon?: Anon | null; timeZone?: string; onRules?: () => void; onEditQueue?: () => void; onCreateQueue?: () => void; onEditSafeSearch?: () => void; onEditAdBlock?: () => void; onEditQueueRule?: (id: string) => void; onScopes?: (service: ProtectionService) => void; onRegions?: () => void; onCategories?: () => void; devices?: Device[]; deviceCatalogAvailable?: boolean; deviceCatalogStale?: boolean; onDevice?: (mac: string, label: string) => void }) {
+export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZone, onRules, onEditQueue, onCreateQueue, onEditSafeSearch, onEditAdBlock, onEditQueueRule, onScopes, onRegions, onCategories, onScanResult, devices = [], scanDevices, deviceCatalogAvailable = false, deviceCatalogStale = false, onDevice }: { section?: ProtectionSection; anon?: Anon | null; timeZone?: string; onRules?: () => void; onEditQueue?: () => void; onCreateQueue?: () => void; onEditSafeSearch?: () => void; onEditAdBlock?: () => void; onEditQueueRule?: (id: string) => void; onScopes?: (service: ProtectionService) => void; onRegions?: () => void; onCategories?: () => void; onScanResult?: (id: string) => void; devices?: Device[]; scanDevices?: Device[]; deviceCatalogAvailable?: boolean; deviceCatalogStale?: boolean; onDevice?: (mac: string, label: string) => void }) {
   const [storedSection, setSection] = useNavigationViewState<ProtectionSection>('protection.section', 'controls')
   const section = fixedSection ?? (SECTIONS.some(item => item.id === storedSection) ? storedSection : 'controls')
   const [view, setView] = useState<ProtectionEnvelope | null>(null)
@@ -69,13 +71,13 @@ export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZo
     {section === 'controls' && onRegions ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onRegions}>Region rules</Button> : null}
     {failed ? <p role="status" className="text-sm text-destructive">Settings could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
     {view?.refreshed_at ? <p className="text-xs text-muted-foreground">Control snapshot · {eventDate(shownTime && anon ? anon.shiftTS(shownTime) : shownTime, timeZone)}</p> : null}
-    {busy && !view ? <ContentSkeleton label="Loading reported settings" /> : unsupported ? <p className="text-sm text-muted-foreground">These read-only settings are unavailable on this server.</p> : view?.snapshot ? <ProtectionContent view={view.snapshot} section={section} anon={anon} timeZone={timeZone} onRules={onRules} /> : <p className="text-sm text-muted-foreground">{view && !view.status.paired ? 'Pairing is unavailable for this connector.' : 'Reported settings are unavailable from the current source.'}</p>}
+    {busy && !view ? <ContentSkeleton label="Loading reported settings" /> : unsupported ? <p className="text-sm text-muted-foreground">These read-only settings are unavailable on this server.</p> : view?.snapshot ? <ProtectionContent view={view.snapshot} section={section} anon={anon} timeZone={timeZone} onRules={onRules} devices={scanDevices ?? devices} onScanResult={onScanResult} /> : <p className="text-sm text-muted-foreground">{view && !view.status.paired ? 'Pairing is unavailable for this connector.' : 'Reported settings are unavailable from the current source.'}</p>}
     {section === 'protect' ? <DAPCatalogSummary devices={devices} available={deviceCatalogAvailable} stale={deviceCatalogStale} anon={anon} timeZone={timeZone} onDevice={onDevice} /> : null}
     {section === 'queue' ? <QueueRulesPanel anon={anon} onEdit={onEditQueueRule} /> : null}
   </div>
 }
 
-export function ProtectionContent({ view, section, anon = null, timeZone, onRules }: { view: ProtectionView; section: ProtectionSection; anon?: Anon | null; timeZone?: string; onRules?: () => void }) {
+export function ProtectionContent({ view, section, anon = null, timeZone, onRules, devices = [], onScanResult }: { view: ProtectionView; section: ProtectionSection; anon?: Anon | null; timeZone?: string; onRules?: () => void; devices?: Device[]; onScanResult?: (id: string) => void }) {
   const at = (value?: number) => value ? eventDate(anon ? anon.shiftTS(value) : value, timeZone) : 'Unknown'
   const adblock = view.controls.find(item => item.id === 'adblock')
   if (section === 'queue') return <div className="space-y-3">
@@ -96,7 +98,7 @@ export function ProtectionContent({ view, section, anon = null, timeZone, onRule
   ]} /><Facts title="Device Active Protect runtime" rows={[["Global DAP feature", status(view.dap_runtime_enabled)]]} /><p className="text-xs text-muted-foreground">Reported rule count includes configured rules and does not establish active enforcement. The global DAP runtime feature is separate from device state and does not establish enforcement. Global DAP mode, MSP engine, optimizer and Firewalla AI state are unavailable from this source.</p></div>
   if (section === 'scan') return <div className="space-y-3"><Facts title="Latest reported weak-password scan" rows={[
     ['Last completed scan', at(view.scan?.last_completed)], ['Task state', mode(view.scan?.latest?.state)], ['Started', at(view.scan?.latest?.started)], ['Ended', at(view.scan?.latest?.ended)], ['Reported device results', count(view.scan?.latest?.reported_hosts)], ['Pending device results', count(view.scan?.latest?.pending_hosts)], ['Reported finding records', count(view.scan?.latest?.findings)], ['Source truncated', status(view.scan?.latest?.truncated)],
-  ]} /><p className="text-xs text-muted-foreground">Passive init metadata only; latest task and findings can be limited. Complete or zero finding records does not establish a clean vulnerability scan. Finding credentials are excluded. Device-port results are unavailable here.</p><PassiveExternalScan view={view.external_scan} anon={anon} timeZone={timeZone} /></div>
+  ]} /><p className="text-xs text-muted-foreground">Passive init metadata only; latest task and findings can be limited. Complete or zero finding records does not establish a clean vulnerability scan. Finding credentials are excluded. Device-port results are unavailable here.</p><PassiveScanResults task={view.scan?.latest} devices={devices} anon={anon} timeZone={timeZone} onOpen={onScanResult} /><PassiveExternalScan view={view.external_scan} anon={anon} timeZone={timeZone} /></div>
   return <div className="space-y-3">
     {view.controls.map(control => <Facts key={control.id} title={control.label} rows={[["Global service", status(control.runtime_enabled)], ["System policy override", status(control.system_policy)]]} />)}
     <Facts title="Content filtering" rows={[["Configured backend", mode(view.family_mode)], ["Effective scope", 'Unavailable']]} />

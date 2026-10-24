@@ -112,6 +112,7 @@ import { QueueConfigEditor } from '@/tabs/QueueConfigEditor'
 import { QueueRuleEditor } from '@/tabs/QueueRuleEditor'
 import { SafeSearchConfigEditor } from '@/tabs/SafeSearchConfigEditor'
 import { AdBlockConfigEditor } from '@/tabs/AdBlockConfigEditor'
+import { PassiveScanResultDetail } from '@/components/PassiveScanResultDetail'
 import { ProtectionWorkspace } from '@/tabs/ProtectionWorkspace'
 import { ProtectionScopesEditor } from '@/tabs/ProtectionScopesEditor'
 import { RegionControls } from '@/tabs/RegionControls'
@@ -1151,6 +1152,8 @@ function App() {
             <ContentSkeleton label="Loading…" variant={['metrics', 'inventory', 'topology'].includes(tab) ? 'cards' : 'rows'} />
           ) : findLast(stack, 'settings-module') ? (
             <SettingsTab openModule="unifi-sync" onOpenModule={(id) => { if (id == null) setStack((frames) => frames.slice(0, -1)) }} />
+          ) : stack[stack.length - 1]!.kind === 'scan-result' ? (
+            <PassiveScanResultDetail id={findLast(stack, 'scan-result')!.id} devices={devices} anon={anon} timeZone={showBox?.timezone} onDevice={openDevice} />
           ) : stack[stack.length - 1]!.kind === 'dns-create' ? (
             <DNSRecordCreate anon={anon} onCreated={id => setStack(frames => [...frames.slice(0, -1), { kind: 'dns-record', id, label: 'Created DNS rule' }])} />
           ) : stack[stack.length - 1]!.kind === 'queue-create' ? (
@@ -1479,7 +1482,7 @@ function App() {
           )}
 
           {tab === 'history' && <HistoryTab timeZone={showBox?.timezone} />}
-          {tab === 'protection' && (findLast(stack, 'network-detail')?.section === 'safe-search-editor' ? <SafeSearchConfigEditor anon={anon} /> : findLast(stack, 'network-detail')?.section === 'adblock-editor' ? <AdBlockConfigEditor anon={anon} /> : <ProtectionWorkspace anon={anon} timeZone={showBox?.timezone} devices={showDevices} deviceCatalogAvailable={!!devicesProv.source && devicesProv.source !== 'empty'} deviceCatalogStale={devicesProv.stale} onDevice={openDevice} onRules={() => selectTab('rules')} onEditSafeSearch={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'safe-search-editor', label: 'Safe Search preferences' }))} onEditAdBlock={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'adblock-editor', label: 'Ad Block filter mode' }))} onScopes={service => setStack(frames => pushFrame(frames, { kind: 'protection-scopes', service, label: service === 'adblock' ? 'Ad Block scopes' : 'Safe Search scopes' }))} onRegions={() => setStack(frames => pushFrame(frames, { kind: 'region-controls', label: 'Region rules' }))} onCategories={() => setStack(frames => pushFrame(frames, { kind: 'category-controls', label: 'Category rules' }))} />)}
+          {tab === 'protection' && (findLast(stack, 'network-detail')?.section === 'safe-search-editor' ? <SafeSearchConfigEditor anon={anon} /> : findLast(stack, 'network-detail')?.section === 'adblock-editor' ? <AdBlockConfigEditor anon={anon} /> : <ProtectionWorkspace onScanResult={id => setStack(frames => pushFrame(frames, { kind: 'scan-result', id, label: 'Scan result' }))} anon={anon} timeZone={showBox?.timezone} devices={showDevices} scanDevices={devices} deviceCatalogAvailable={!!devicesProv.source && devicesProv.source !== 'empty'} deviceCatalogStale={devicesProv.stale} onDevice={openDevice} onRules={() => selectTab('rules')} onEditSafeSearch={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'safe-search-editor', label: 'Safe Search preferences' }))} onEditAdBlock={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'adblock-editor', label: 'Ad Block filter mode' }))} onScopes={service => setStack(frames => pushFrame(frames, { kind: 'protection-scopes', service, label: service === 'adblock' ? 'Ad Block scopes' : 'Safe Search scopes' }))} onRegions={() => setStack(frames => pushFrame(frames, { kind: 'region-controls', label: 'Region rules' }))} onCategories={() => setStack(frames => pushFrame(frames, { kind: 'category-controls', label: 'Category rules' }))} />)}
           {tab === 'flows' && <FlowsTab anon={anon} timeZone={showBox?.timezone} devices={devices} selected={findLast(stack, 'flow')}
             onOpen={selection => setStack(frames => pushFrame(frames, { kind: 'flow', ...selection, label: 'Flow observation' }))}
             onDevice={openDevice} />}

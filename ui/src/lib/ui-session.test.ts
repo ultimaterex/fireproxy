@@ -13,6 +13,15 @@ function storage(raw: string | null = null) {
 }
 
 describe('reload UI session', () => {
+  it('restores exact scan results and device drilldown, rejecting malformed IDs', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'protection' }, { kind: 'scan-result', id: 'a'.repeat(64), label: 'Scan result' }, { kind: 'device', mac: '02:00:00:00:00:01', label: 'Test' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+    storage(encodeUiSession({ ...session, stack: [{ kind: 'tab', tab: 'protection' }, { kind: 'scan-result', id: '../wrong', label: 'Scan result' }] }))
+    expect(readUiSession().stack).toEqual([{ kind: 'tab', tab: 'metrics' }])
+  })
   it('restores category metadata under its original filtered list', () => {
     storage()
     const session = readUiSession()

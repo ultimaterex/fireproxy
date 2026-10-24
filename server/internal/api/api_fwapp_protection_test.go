@@ -31,6 +31,13 @@ func TestProtectionReadEndpoint(t *testing.T) {
 	if view.Snapshot == nil || view.Snapshot.Queue == nil || view.Snapshot.Queue.Enabled == nil || !*view.Snapshot.Queue.Enabled {
 		t.Fatal("missing reported queue state")
 	}
+	if view.Snapshot.Scan == nil || view.Snapshot.Scan.Latest.ResultRows == nil {
+		t.Fatal("missing passive result rows")
+	}
+	rows := *view.Snapshot.Scan.Latest.ResultRows
+	if len(rows) != 1 || len(rows[0].ID) != 64 || rows[0].Device != "" || rows[0].FindingRecords == nil || *rows[0].FindingRecords != 1 {
+		t.Fatal("passive result identity or unknown target lost")
+	}
 	rr = httptest.NewRecorder()
 	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/fw-app/protection", nil))
 	if rr.Code != http.StatusMethodNotAllowed {

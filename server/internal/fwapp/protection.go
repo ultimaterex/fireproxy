@@ -62,13 +62,15 @@ type PassiveScan struct {
 	Latest        *PassiveScanTask `json:"latest,omitempty"`
 }
 type PassiveScanTask struct {
-	State         string   `json:"state,omitempty"`
-	Started       *float64 `json:"started,omitempty"`
-	Ended         *float64 `json:"ended,omitempty"`
-	ReportedHosts *int     `json:"reported_hosts,omitempty"`
-	PendingHosts  *int     `json:"pending_hosts,omitempty"`
-	Findings      *int     `json:"findings,omitempty"`
-	Truncated     *bool    `json:"truncated,omitempty"`
+	ResultRows     *[]PassiveScanHost `json:"result_rows,omitempty"`
+	ResultsOmitted int                `json:"results_omitted,omitempty"`
+	State          string             `json:"state,omitempty"`
+	Started        *float64           `json:"started,omitempty"`
+	Ended          *float64           `json:"ended,omitempty"`
+	ReportedHosts  *int               `json:"reported_hosts,omitempty"`
+	PendingHosts   *int               `json:"pending_hosts,omitempty"`
+	Findings       *int               `json:"findings,omitempty"`
+	Truncated      *bool              `json:"truncated,omitempty"`
 }
 type ProtectionEnvelope struct {
 	Status      Status          `json:"status"`
@@ -257,6 +259,12 @@ func parsePassiveScan(raw json.RawMessage) *PassiveScan {
 		if raw, ok := task["results"]; ok && string(raw) != "null" && json.Unmarshal(raw, &results) == nil {
 			n := len(results)
 			latestTask.ReportedHosts = &n
+			// Init may reuse the literal "latest" task key. Include task time so
+			// a new scan cannot reuse a result URL when a target time is absent.
+			identity, _ := json.Marshal([]any{key, started})
+			rows, omitted := passiveScanHosts(string(identity), results)
+			latestTask.ResultRows = &rows
+			latestTask.ResultsOmitted = omitted
 			findings := 0
 			known := true
 			for _, raw := range results {
