@@ -3,11 +3,12 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 import { ContentSkeleton } from '@/components/Skeleton'
+import { CategoryCustomDefinitions } from '@/components/CategoryCustomDefinitions'
 import { CategoryAppCapabilities } from '@/components/CategoryAppCapabilities'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
-import { categoryLabel, categoryRules, type CategoryControlsView } from '@/lib/category-controls'
+import { categoryLabel, configuredCategoryLabel, categoryRules, type CategoryControlsView } from '@/lib/category-controls'
 import { regionDirectionLabel, regionScopeKey } from '@/lib/regions'
 import { ruleScheduleLabel } from '@/lib/rule-metadata'
 
@@ -48,16 +49,17 @@ export function CategoryControls({ anon, onRule, onEdit, onCreate }: { anon: Ano
     {busy && !view ? <ContentSkeleton label="Loading category rules" /> : view ? <>
       <Button size="sm" variant="secondary" onClick={onCreate}>Add app block</Button>
       <CategoryAppCapabilities view={view.app_capabilities} anonymous={anonymous} />
+      <CategoryCustomDefinitions view={view.custom_definitions} anonymous={anonymous} onSelect={id => { setTarget(id); setQuery(''); setState(''); setScope(''); setPage(0) }} />
       {view.inventory_rules!=null?<p className="text-xs text-muted-foreground">Active policy index · {view.inventory_rules} source rules checked, including paused rules and inactive scopes. Scope identities can remain unresolved.</p>:null}
       <Input aria-label="Search category rules" placeholder="Search category, scope or rule ID" value={query} maxLength={256} onChange={event => { setQuery(event.target.value); setPage(0) }} />
       <div className="grid min-w-0 gap-2 sm:grid-cols-3">
-        <select aria-label="Category filter" className="min-w-0 max-w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={target} onChange={event => { setTarget(event.target.value); setPage(0) }}><option value="">All reported categories</option>{target && !targets.includes(target) ? <option value={target}>{categoryLabel(target)} · no longer reported</option> : null}{targets.map(value => <option key={value} value={value}>{categoryLabel(value)} ({value})</option>)}</select>
+        <select aria-label="Category filter" className="min-w-0 max-w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={target} onChange={event => { setTarget(event.target.value); setPage(0) }}><option value="">All reported categories</option>{target && !targets.includes(target) ? <option value={target}>{categoryLabel(target)} · no longer reported</option> : null}{targets.map(value => <option key={value} value={value}>{configuredCategoryLabel(view, value)} ({value})</option>)}</select>
         <select aria-label="Category rule state" className="min-w-0 rounded-md border bg-background px-2 py-1.5 text-sm" value={state} onChange={event => { setState(event.target.value); setPage(0) }}><option value="">Any pause state</option><option value="paused">Paused</option><option value="enabled">Not paused</option></select>
         <select aria-label="Category scope filter" className="min-w-0 max-w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={scope} onChange={event => { setScope(event.target.value); setPage(0) }}><option value="">All reported scopes</option><option value="unknown">Scope not fully identified</option>{scope && scope !== 'unknown' && !scopes.some(item => regionScopeKey(item) === scope) ? <option value={scope}>Selected scope no longer reported</option> : null}{scopes.map(item => <option key={regionScopeKey(item)} value={regionScopeKey(item)}>{item.label} · {item.kind}{item.tag_type ? `/${item.tag_type}` : ''}</option>)}</select>
       </div>
       <p className="text-xs text-muted-foreground">{rows.length} matching · {view.rules.length} reported category rules{view.rules_omitted ? ` · ${view.rules_omitted} additional rules omitted` : ''}</p>
       <Card className="min-w-0 gap-0 py-0"><CardContent className="divide-y px-0">{rows.slice(activePage * 25, (activePage + 1) * 25).map(row => <div key={row.rule.id} className="space-y-1 px-4 py-3 text-sm">
-        <p className="font-medium [overflow-wrap:anywhere]">{categoryLabel(row.rule.target)}</p><p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{row.rule.target} · {row.rule.action || 'Action unknown'} · {row.rule.disabled ? 'Paused' : 'Not paused'} · {regionDirectionLabel(row.rule.direction)}{row.rule.readOnly ? ' · Read-only owner' : ''}</p>
+        <p className="font-medium [overflow-wrap:anywhere]">{configuredCategoryLabel(view, row.rule.target)}</p><p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{row.rule.target} · {row.rule.action || 'Action unknown'} · {row.rule.disabled ? 'Paused' : 'Not paused'} · {regionDirectionLabel(row.rule.direction)}{row.rule.readOnly ? ' · Read-only owner' : ''}</p>
         <p className="[overflow-wrap:anywhere]">{row.scope_known ? row.rule.scopeLabel : 'Scope not fully identified'}</p>{!row.scope_known&&(row.rule.scope?.length||row.rule.tags?.length)?<p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Reported selectors: {[...(row.rule.scope??[]).map(id=>`device ${id}`),...(row.rule.tags??[])].join(' · ')}</p>:null}<p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{ruleScheduleLabel(row.rule)}</p><Button size="sm" variant="ghost" onClick={() => onRule(row.rule.id)}>Open rule {row.rule.id}</Button>{row.rule.action === 'block' && !row.rule.readOnly ? <Button size="sm" variant="ghost" onClick={() => onEdit(row.rule.id)}>Edit notes / schedule</Button> : null}
       </div>)}{!rows.length ? <p className="px-4 py-3 text-sm text-muted-foreground">No matching reported category rules.</p> : null}</CardContent></Card>
       {pages > 1 ? <div className="flex flex-wrap items-center justify-between gap-2 text-xs"><Button size="sm" variant="ghost" disabled={!activePage} onClick={() => setPage(activePage - 1)}>Previous category rules</Button><span>Page {activePage + 1} of {pages}</span><Button size="sm" variant="ghost" disabled={activePage + 1 >= pages} onClick={() => setPage(activePage + 1)}>Next category rules</Button></div> : null}
