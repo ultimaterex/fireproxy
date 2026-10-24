@@ -113,6 +113,7 @@ import { QueueRuleEditor } from '@/tabs/QueueRuleEditor'
 import { SafeSearchConfigEditor } from '@/tabs/SafeSearchConfigEditor'
 import { AdBlockConfigEditor } from '@/tabs/AdBlockConfigEditor'
 import { PassiveScanResultDetail } from '@/components/PassiveScanResultDetail'
+import { DevicePolicyInputs } from '@/components/DevicePolicyInputs'
 import { ProtectionWorkspace } from '@/tabs/ProtectionWorkspace'
 import { ProtectionScopesEditor } from '@/tabs/ProtectionScopesEditor'
 import { RegionControls } from '@/tabs/RegionControls'
@@ -1182,6 +1183,7 @@ function App() {
               trafficSource={devicesProv.source}
               writesAllowed={!anonOn}
               device={selectedDevice}
+              policyInputs={<DevicePolicyInputs device={devices.find(entry => entry.mac.toUpperCase() === selectedDeviceMac!.toUpperCase()) ?? { mac: '' }} anon={anon} timeZone={showBox?.timezone} catalogStale={devicesProv.stale} onOpenScope={selection => setStack(frames => pushFrame(frames, { kind: 'protection-scope', ...selection, label: 'Policy input scope' }))} />}
               onOpenFlows={() => setStack(frames => pushFrame(frames, { kind: 'device-flows', mac: selectedDeviceMac!, label: 'Device flows' }))}
               onOpenProtectionScope={service => setStack(frames => pushFrame(frames, { kind: 'protection-scope', service, scopeKind: 'device', id: selectedDeviceMac!.toUpperCase(), label: service === 'adblock' ? 'Ad Block override' : 'Safe Search override' }))}
               nowMs={showNowMs}

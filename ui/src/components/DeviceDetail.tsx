@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 import { DeviceTrafficCard, DeviceProtectionSummary } from '@/components/DeviceActivity'
@@ -187,6 +187,7 @@ export function DeviceDetail({
   onGroupUpdated,
   onOpenFlows,
   onOpenProtectionScope,
+  policyInputs,
 }: {
   device: DeviceDetailModel
   nowMs: number
@@ -205,6 +206,7 @@ export function DeviceDetail({
   onGroupUpdated?: (mac: string, tagIds: string[]) => void
   onOpenFlows?: () => void
   onOpenProtectionScope?: (service: ProtectionService) => void
+  policyInputs?: ReactNode
 }) {
   const [sectionValue, setSection] = useNavigationViewState('device.section', 'activity')
   const section = ['protection', 'details'].includes(sectionValue) ? sectionValue : 'activity'
@@ -647,6 +649,7 @@ export function DeviceDetail({
           </CardContent>
         </Card>) : null}
         {section === 'protection' && device.dap ? <DeviceProtectionSummary timeZone={timeZone} dap={device.dap} /> : null}
+        {section === 'protection' ? policyInputs : null}
         {section === 'protection' && controlReady && hostPol ? (
           <Card className="@container gap-0 py-0">
             <CardHeader className={SECTION_HEADER}>
