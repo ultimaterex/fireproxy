@@ -1,14 +1,32 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createAnon } from './anonymity'
-import { displayedEvents, eventDate, eventOutcome } from './upstream-events'
+import { adjacentEventWindowEnd, eventWindowRange, displayedEvents, eventDate, eventOutcome } from './upstream-events'
 import { EventCoverage, EventDetails } from '@/tabs/EventsTab'
 
 describe('upstream event display', () => {
+  it('navigates explicit adjacent ranges and clamps forward reads to the present', () => {
+    const now = Date.parse('2026-10-24T16:00:00Z')
+    const hour = eventWindowRange('1h').milliseconds
+    expect(hour).toBe(3600000)
+    expect(eventWindowRange('6h').milliseconds).toBe(21600000)
+    expect(eventWindowRange('bad').value).toBe('7')
+    const earlier = adjacentEventWindowEnd(now, hour, 'earlier', now)!
+    expect(earlier).toBe(now - hour)
+    expect(adjacentEventWindowEnd(earlier, hour, 'later', now)).toBe(now)
+    expect(adjacentEventWindowEnd(now - 1000, hour, 'later', now)).toBe(now)
+    expect(adjacentEventWindowEnd(now, hour, 'later', now)).toBeNull()
+    expect(adjacentEventWindowEnd(hour * 2, hour, 'earlier', now)).toBeNull()
+    expect(adjacentEventWindowEnd(NaN, hour, 'earlier', now)).toBeNull()
+    expect(adjacentEventWindowEnd(now, -1, 'earlier', now)).toBeNull()
+  })
   it('reports response saturation before validation without asserting complete short histories', () => {
     const view = { source: 'system' as const, begin: 1699999999000, end: 1700000001000, limit: 500, events: [], coverage: 'bounded' as const, response_rows: 503, response_limit_reached: true, rows_omitted: 3, read_at: '2026-10-24T16:00:00Z' }
     const html = renderToStaticMarkup(<EventCoverage view={view} anon={null} timeZone="UTC" />)
     expect(html).toContain('Source response reached the 500-row read limit')
+    expect(html).toContain('Choose a shorter window')
+    expect(html).toContain('System windows include both boundaries')
+    expect(html).toContain('user activity excludes the beginning')
     expect(html).toContain('503 rows supplied by the source')
     expect(html).toContain('3 rows omitted by the local read bound')
     expect(html).toContain('not an event timestamp or retention boundary')

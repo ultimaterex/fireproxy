@@ -33,3 +33,23 @@ export function eventOutcome(event: UpstreamEvent): string {
   if (event.value != null) return event.previous == null ? String(event.value) : `${event.previous} → ${event.value}`
   return '—'
 }
+
+
+export const EVENT_WINDOW_RANGES = [
+  { value: '1h', label: '1 hour', milliseconds: 3600000 },
+  { value: '6h', label: '6 hours', milliseconds: 21600000 },
+  { value: '1', label: '24 hours', milliseconds: 86400000 },
+  { value: '7', label: '7 days', milliseconds: 7 * 86400000 },
+  { value: '30', label: '30 days', milliseconds: 30 * 86400000 },
+] as const
+
+export function eventWindowRange(value: string) {
+  return EVENT_WINDOW_RANGES.find(range => range.value === value) ?? EVENT_WINDOW_RANGES[3]
+}
+
+// Navigate bounded time windows, not a claim of exhaustive cursor pagination.
+export function adjacentEventWindowEnd(end: number, duration: number, direction: 'earlier' | 'later', nowMs: number): number | null {
+  if (!Number.isSafeInteger(end) || !Number.isSafeInteger(duration) || duration <= 0 || !Number.isSafeInteger(nowMs)) return null
+  const next = direction === 'earlier' ? end - duration : Math.min(end + duration, nowMs)
+  return next > duration && next !== end ? next : null
+}

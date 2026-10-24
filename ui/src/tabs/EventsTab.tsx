@@ -6,7 +6,7 @@ import { ContentSkeleton } from '@/components/Skeleton'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
-import { displayedEvents, eventDate, eventOutcome, type UpstreamEvent, type UpstreamEventsView } from '@/lib/upstream-events'
+import { adjacentEventWindowEnd, EVENT_WINDOW_RANGES, eventWindowRange, displayedEvents, eventDate, eventOutcome, type UpstreamEvent, type UpstreamEventsView } from '@/lib/upstream-events'
 
 export function EventsTab({ anon, timeZone, selected, onOpen, onHistory, onAgent }: {
   anon: Anon | null; timeZone?: string; selected?: { id: string; source: 'system' | 'activity'; begin: number; end: number }; onOpen: (id: string, source: 'system' | 'activity', begin: number, end: number) => void; onHistory: () => void; onAgent: () => void
@@ -14,9 +14,10 @@ export function EventsTab({ anon, timeZone, selected, onOpen, onHistory, onAgent
   const [savedSource, setSource] = useNavigationViewState('events.source', 'system')
   const source = selected?.source ?? (savedSource === 'activity' ? 'activity' : 'system')
   const [days, setDays] = useNavigationViewState('events.days', '7')
-  const range = ['1', '7', '30'].includes(days) ? days : '7'
+  const range = eventWindowRange(days)
   const [savedEnd, setEnd] = useNavigationViewState('events.end', () => Date.now())
   const end = selected?.end ?? savedEnd
+  const [windowNow, setWindowNow] = useState(() => Date.now())
   useEffect(() => { setEnd(value => value) }, [setEnd])
   const [privateQuery, setPrivateQuery] = useNavigationViewState('events.query', '')
   const [anonymousQuery, setAnonymousQuery] = useNavigationViewState('events.anonymousQuery', '')
@@ -30,7 +31,7 @@ export function EventsTab({ anon, timeZone, selected, onOpen, onHistory, onAgent
   const [unsupported, setUnsupported] = useState(false)
   const [retry, setRetry] = useState(0)
   // A response belongs to exactly one source/window. Never relabel retained rows after a failed source change.
-  const begin = selected?.begin ?? end - Number(range) * 86400000
+  const begin = selected?.begin ?? end - range.milliseconds
   useEffect(() => {
     const controller = new AbortController()
     void (async () => {
@@ -58,6 +59,12 @@ export function EventsTab({ anon, timeZone, selected, onOpen, onHistory, onAgent
   const pages = Math.max(1, Math.ceil(filtered.length / 25))
   const activePage = Math.max(0, Math.min(page, pages - 1))
   const detail = selected ? rows.find(row => row.id === selected.id) : undefined
+  const navigateWindow = (direction: 'earlier' | 'later', now: number) => {
+    const next = adjacentEventWindowEnd(end, range.milliseconds, direction, now)
+    if (next != null) { setWindowNow(now); setEnd(next); setPage(0) }
+  }
+  const canEarlier = adjacentEventWindowEnd(end, range.milliseconds, 'earlier', windowNow) != null
+  const canLater = end < windowNow - 1000
   const changeSource = (next: string) => { setSource(next); setKind(''); setPage(0) }
   if (selected) return <div className="space-y-3">
     <h1 className="text-lg font-semibold">{source === 'system' ? 'System event' : 'User activity'}</h1>
@@ -67,17 +74,18 @@ export function EventsTab({ anon, timeZone, selected, onOpen, onHistory, onAgent
     {failed ? <Button size="sm" variant="secondary" onClick={() => setRetry(n => n + 1)}>Retry</Button> : null}
   </div>
   return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Events</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => { setEnd(Date.now()); setPage(0); setRetry(n => n + 1) }}>Refresh</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Events</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => { const now = Date.now(); setWindowNow(now); setEnd(now); setPage(0); setRetry(n => n + 1) }}>Refresh</Button></div>
     <div className="flex flex-wrap gap-2" role="group" aria-label="Upstream event source">{[['system', 'System'], ['activity', 'User activity']].map(([id, label]) => <Button key={id} size="sm" variant={source === id ? 'secondary' : 'ghost'} aria-pressed={source === id} onClick={() => changeSource(id!)}>{label}</Button>)}<Button size="sm" variant="ghost" onClick={onHistory}>FireProxy History</Button><Button size="sm" variant="ghost" onClick={onAgent}>Agent log</Button></div>
     <p className="text-xs text-muted-foreground">Router {source === 'system' ? 'state and action events' : 'user activities'}, separate from local FireProxy History and agent lifecycle events.</p>
     <div className="flex flex-wrap gap-2">
       <Input aria-label="Search returned events" placeholder="Search returned events" value={query} onChange={e => { setQuery(e.target.value); setPage(0) }} className="h-8 min-w-0 max-w-sm text-sm" />
-      <select aria-label="Event time range" value={range} className="rounded-md border bg-background px-2 py-1 text-xs" onChange={e => { setDays(e.target.value); setPage(0) }}><option value="1">Past 24 hours</option><option value="7">Past 7 days</option><option value="30">Past 30 days</option></select>
+      <select aria-label="Event time range" value={range.value} className="rounded-md border bg-background px-2 py-1 text-xs" onChange={e => { setDays(e.target.value); setPage(0) }}>{EVENT_WINDOW_RANGES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
       <select aria-label="Event type" value={types.includes(kind) ? kind : ''} className="max-w-full rounded-md border bg-background px-2 py-1 text-xs" onChange={e => { setKind(e.target.value); setPage(0) }}><option value="">All types</option>{types.map(type => <option key={type} value={type}>{type}</option>)}</select>
       {query || kind ? <Button size="sm" variant="ghost" onClick={() => { setQuery(''); setKind(''); setPage(0) }}>Clear filters</Button> : null}
     </div>
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Event history windows"><Button size="sm" variant="outline" disabled={busy || !canEarlier} onClick={() => navigateWindow('earlier', Date.now())}>Earlier window</Button><Button size="sm" variant="outline" disabled={busy || !canLater} onClick={() => navigateWindow('later', Date.now())}>Later window</Button><span className="text-xs text-muted-foreground">Time windows · Refresh returns to the latest window</span></div>
     <EventCoverage view={current} anon={anon} timeZone={timeZone} />
-    <p className="text-xs text-muted-foreground">Window ends {eventDate(anon ? anon.shiftTS((current?.end ?? end) / 1000) : (current?.end ?? end) / 1000, timeZone)} · {timeZone || 'UTC'}{busy && current && !exact ? ' · previous response while refreshing' : ''}{current?.omitted ? ` · ${current.omitted} duplicate, invalid or out-of-window records omitted` : ''}</p>
+    <p className="text-xs text-muted-foreground">Window {eventDate(anon ? anon.shiftTS((current?.begin ?? begin) / 1000) : (current?.begin ?? begin) / 1000, timeZone)} → {eventDate(anon ? anon.shiftTS((current?.end ?? end) / 1000) : (current?.end ?? end) / 1000, timeZone)} · {timeZone || 'UTC'}{busy && current && !exact ? ' · previous response while refreshing' : ''}{current?.omitted ? ` · ${current.omitted} duplicate, invalid or out-of-window records omitted` : ''}</p>
     {failed ? <p role="status" className="text-sm text-destructive">Events could not be refreshed{current ? '; showing the previous response.' : '.'} <button type="button" className="underline" onClick={() => setRetry(n => n + 1)}>Retry</button></p> : null}
     {unsupported ? <p className="text-sm text-muted-foreground">Upstream event reads are unavailable on this server.</p> : busy && !current ? <ContentSkeleton label="Loading events" /> : current ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
       <p className="border-b px-4 py-2 text-xs text-muted-foreground">{filtered.length} matching · {rows.length} returned</p>
@@ -92,9 +100,10 @@ export function EventsTab({ anon, timeZone, selected, onOpen, onHistory, onAgent
 export function EventCoverage({ view, anon, timeZone }: { view: UpstreamEventsView | null; anon: Anon | null; timeZone?: string }) {
   const readAt = view?.read_at ? Date.parse(view.read_at) / 1000 : undefined
   return <div className="space-y-1 text-xs text-muted-foreground">
-    {view?.response_limit_reached ? <p role="status">Source response reached the {view.limit}-row read limit. Additional events may be outside this response.</p> : null}
+    {view?.response_limit_reached ? <p role="status">Source response reached the {view.limit}-row read limit. Additional events may be outside this response. Choose a shorter window to inspect a smaller period.</p> : null}
     <details><summary className="cursor-pointer">Returned records only · up to 500 per read</summary>
-      <p className="pt-1">Source retention, hidden records and upstream error handling limit coverage. Empty or short responses do not establish complete history or prove no events occurred. Pagination and filters cover returned records only.</p>
+      <p className="pt-1">Source retention, hidden records and upstream error handling limit coverage. Empty or short responses do not establish complete history or prove no events occurred. Pagination and filters cover returned records only. Earlier/later windows request separate time ranges; they do not establish continuous or complete history. System windows include both boundaries; user activity excludes the beginning and includes the end. Boundary events can recur in adjacent system windows.</p>
+      {view ? <p className="pt-1">Requested window {eventDate(anon ? anon.shiftTS(view.begin / 1000) : view.begin / 1000, timeZone)} → {eventDate(anon ? anon.shiftTS(view.end / 1000) : view.end / 1000, timeZone)} · {timeZone || 'UTC'}.</p> : null}
       {view?.response_rows != null ? <p className="pt-1">{view.response_rows} rows supplied by the source before local validation and deduplication.{view.rows_omitted ? ` ${view.rows_omitted} rows omitted by the local read bound.` : ''}</p> : null}
       {readAt != null ? <p className="pt-1">Read {eventDate(anon ? anon.shiftTS(readAt) : readAt, timeZone)} · {timeZone || 'UTC'}. This is the response read time, not an event timestamp or retention boundary.</p> : null}
     </details>
