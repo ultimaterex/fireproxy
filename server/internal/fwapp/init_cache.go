@@ -338,47 +338,57 @@ func (s *Service) fetchAndApplyInit(ctx context.Context) error {
 	return err
 }
 
+type initViews struct {
+	rules    RulesSnapshot
+	features FeaturesView
+}
+
 // fetchAndApplyInitRules returns this request's parsed snapshot, independently
 // of later writes to the shared cache by other init readers.
 func (s *Service) fetchAndApplyInitRules(ctx context.Context) (RulesSnapshot, error) {
+	views, err := s.fetchAndApplyInitViews(ctx)
+	return views.rules, err
+}
+
+func (s *Service) fetchAndApplyInitViews(ctx context.Context) (initViews, error) {
 	if !s.secretsReady() {
-		return RulesSnapshot{}, fmt.Errorf("FIREPROXY_SECRETS_KEY required")
+		return initViews{}, fmt.Errorf("FIREPROXY_SECRETS_KEY required")
 	}
 	s.mu.Lock()
 	generation := s.pairGeneration
 	c, ok, err := s.vault.Load()
 	s.mu.Unlock()
 	if err != nil {
-		return RulesSnapshot{}, err
+		return initViews{}, err
 	}
 	if !ok || c.SymKey == "" {
-		return RulesSnapshot{}, ErrNotPaired
+		return initViews{}, ErrNotPaired
 	}
 	raw, err := s.fetchInit(ctx, c)
 	if err != nil {
 		s.mu.Lock()
 		if generation != s.pairGeneration {
 			s.mu.Unlock()
-			return RulesSnapshot{}, ErrNotPaired
+			return initViews{}, ErrNotPaired
 		}
 		s.lastPingOK = false
 		s.lastPingAt = time.Now().UTC()
 		s.state = "lan-down"
 		s.lastErr = err.Error()
 		s.mu.Unlock()
-		return RulesSnapshot{}, err
+		return initViews{}, err
 	}
 	rulesSnap, err := ParseInitRules(raw)
 	if err != nil {
-		return RulesSnapshot{}, err
+		return initViews{}, err
 	}
 	obsSnap, err := ParseInitObservatory(raw)
 	if err != nil {
-		return RulesSnapshot{}, err
+		return initViews{}, err
 	}
 	featuresView, err := ParseInitFeatures(raw)
 	if err != nil {
-		return RulesSnapshot{}, err
+		return initViews{}, err
 	}
 	at := time.Now().UTC()
 	// Re-check pairing under the same lock Unpair uses so a concurrent
@@ -387,11 +397,11 @@ func (s *Service) fetchAndApplyInitRules(ctx context.Context) (RulesSnapshot, er
 	c2, ok2, err2 := s.vault.Load()
 	if err2 != nil {
 		s.mu.Unlock()
-		return RulesSnapshot{}, err2
+		return initViews{}, err2
 	}
 	if !ok2 || c2.SymKey == "" || generation != s.pairGeneration || c2.Gid != c.Gid || c2.Eid != c.Eid || c2.SymKey != c.SymKey {
 		s.mu.Unlock()
-		return RulesSnapshot{}, ErrNotPaired
+		return initViews{}, ErrNotPaired
 	}
 	s.rules.Set(rulesSnap, at)
 	s.obsCache.Set(obsSnap, at)
@@ -405,7 +415,7 @@ func (s *Service) fetchAndApplyInitRules(ctx context.Context) (RulesSnapshot, er
 	s.persistRulesCache(rulesSnap, at)
 	s.persistObservatoryCache(obsSnap, at)
 	s.mu.Unlock()
-	return rulesSnap, nil
+	return initViews{rules: rulesSnap, features: featuresView}, nil
 }
 
 // refreshInitForced always fetches init (for Rules mutations).

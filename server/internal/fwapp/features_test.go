@@ -77,6 +77,57 @@ func TestFeaturePreflightCannotCrossPairingGeneration(t *testing.T) {
 	}
 }
 
+func TestFeatureFreshResponseCannotBeSubstitutedBySharedCache(t *testing.T) {
+	for _, scenario := range []string{"refresh", "unknown preflight", "wrong confirmation", "confirmed response"} {
+		t.Run(scenario, func(t *testing.T) {
+			svc, _ := pairedMutateService(t)
+			reads, writes := 0, 0
+			// Replace the cache after parsing and caching the source response.
+			// Neither a known preflight nor a matching confirmation may come
+			// from this unrelated observation.
+			svc.vault.Store = &hostPolicyCacheRaceStore{Store: svc.vault.Store, onRules: func() {
+				svc.features.Set(FeaturesView{Features: []Feature{{ID: "adblock", Known: true, Enabled: false}}}, time.Now())
+			}}
+			svc.SetFetchInit(func(context.Context, Creds) (json.RawMessage, error) {
+				reads++
+				if scenario == "unknown preflight" {
+					return json.RawMessage(`{}`), nil
+				}
+				if scenario == "confirmed response" && writes > 0 {
+					return json.RawMessage(`{"runtimeFeatures":{"adblock":false,"safe_search":true}}`), nil
+				}
+				return json.RawMessage(`{"runtimeFeatures":{"adblock":true}}`), nil
+			})
+			svc.SetSendFn(func(context.Context, Creds, string, map[string]any, string) (json.RawMessage, error) {
+				writes++
+				return json.RawMessage(`{"code":200}`), nil
+			})
+			if scenario == "refresh" {
+				view, err := svc.RefreshFeatures(context.Background())
+				if err != nil || !view.Features[0].Enabled || reads != 1 || writes != 0 {
+					t.Fatalf("refresh substituted: %+v %v reads=%d writes=%d", view, err, reads, writes)
+				}
+				return
+			}
+			view, err := svc.SetFeature(context.Background(), "adblock", false)
+			switch scenario {
+			case "unknown preflight":
+				if !errors.Is(err, ErrFeatureUnknown) || reads != 1 || writes != 0 {
+					t.Fatalf("unknown source bypassed: %v reads=%d writes=%d", err, reads, writes)
+				}
+			case "wrong confirmation":
+				if !errors.Is(err, ErrFeatureUncertain) || reads != 2 || writes != 1 {
+					t.Fatalf("unrelated cache confirmed: %v reads=%d writes=%d", err, reads, writes)
+				}
+			case "confirmed response":
+				if err != nil || len(view.Features) != 5 || !view.Features[1].Enabled || reads != 2 || writes != 1 {
+					t.Fatalf("owned confirmation lost: %+v %v reads=%d writes=%d", view, err, reads, writes)
+				}
+			}
+		})
+	}
+}
+
 func TestFeatureUnknownRowsReadOnlyAndUnpairedUnknown(t *testing.T) {
 	svc, _ := pairedMutateService(t)
 	svc.SetFetchInit(func(context.Context, Creds) (json.RawMessage, error) { return json.RawMessage(`{}`), nil })

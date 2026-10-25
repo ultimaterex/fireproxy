@@ -237,10 +237,16 @@ func (s *Service) ListFeatures(ctx context.Context) (FeaturesView, error) {
 }
 
 func (s *Service) RefreshFeatures(ctx context.Context) (FeaturesView, error) {
-	if err := s.refreshInitForced(ctx); err != nil {
-		return FeaturesView{Status: s.Status()}, err
+	views, err := s.fetchAndApplyInitViews(ctx)
+	view := views.features
+	view.Status = s.Status()
+	if err != nil {
+		return FeaturesView{Status: view.Status}, err
 	}
-	return s.ListFeatures(ctx)
+	for i := range view.Features {
+		view.Features[i].Writable = view.Status.State == "lan-ok" && view.Features[i].Known
+	}
+	return view, nil
 }
 
 // SetFeature toggles one allowlisted feature and refreshes init state.
@@ -258,17 +264,14 @@ func (s *Service) SetFeature(ctx context.Context, id string, enabled bool) (Feat
 	s.mu.Lock()
 	generation := s.pairGeneration
 	s.mu.Unlock()
-	if err := s.refreshInitForced(ctx); err != nil {
-		return FeaturesView{Status: s.Status()}, err
+	before, err := s.RefreshFeatures(ctx)
+	if err != nil {
+		return before, err
 	}
-	before, _, ok := s.features.Get()
-	before.Status = s.Status()
 	known := false
-	if ok {
-		for _, feature := range before.Features {
-			if feature.ID == id {
-				known = feature.Known
-			}
+	for _, feature := range before.Features {
+		if feature.ID == id {
+			known = feature.Known
 		}
 	}
 	if !known {
@@ -302,10 +305,7 @@ func (s *Service) SetFeature(ctx context.Context, id string, enabled bool) (Feat
 	if sendErr != nil {
 		return FeaturesView{Status: s.Status()}, ErrFeatureUncertain
 	}
-	if err := s.refreshInitForced(ctx); err != nil {
-		return FeaturesView{Status: s.Status()}, ErrFeatureUncertain
-	}
-	after, err := s.ListFeatures(ctx)
+	after, err := s.RefreshFeatures(ctx)
 	s.mu.Lock()
 	changed := generation != s.pairGeneration
 	s.mu.Unlock()
