@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import type { Anon } from '@/lib/anonymity'
 import { api } from '@/lib/api'
 import { UsageFeatureEditor } from '@/tabs/UsageFeatureEditor'
-import { initialUsagePlanDraft, usagePlanChanges, type PlanDraftScope, type UsagePlanDraft, type UsagePlanView } from '@/lib/usage-plan'
+import { isUsagePlanView, usagePlanConfirmed, initialUsagePlanDraft, usagePlanChanges, type PlanDraftScope, type UsagePlanDraft, type UsagePlanView } from '@/lib/usage-plan'
 
 export function UsagePlanEditor({ anon }: { anon: Anon | null }) {
   const [view, setView] = useState<UsagePlanView | null>(null)
@@ -28,7 +28,8 @@ export function UsagePlanEditor({ anon }: { anon: Anon | null }) {
       try {
         const response = await api('/v1/fw-app/usage/plan', { signal: controller.signal })
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as UsagePlanView
+        const next: unknown = await response.json()
+        if (!isUsagePlanView(next)) throw new Error('invalid observations')
         if (!controller.signal.aborted) { setView(next); setDraft(initialUsagePlanDraft(next)); setNewWAN(''); setReview(false); setNeedsReload(false) }
       } catch { if (!controller.signal.aborted) { setMessage('Billing plan could not be loaded.'); setNeedsReload(true) } }
       finally { if (!controller.signal.aborted) setBusy(false) }
@@ -49,6 +50,7 @@ export function UsagePlanEditor({ anon }: { anon: Anon | null }) {
         return
       }
       const result = await response.json() as { view: UsagePlanView }
+      if (!isUsagePlanView(result.view) || !usagePlanConfirmed(view,result.view,changes.patch)) throw new Error('unconfirmed plan')
       setView(result.view); setDraft(initialUsagePlanDraft(result.view)); setReview(false)
       setMessage('Stored billing plan verified by readback. Billing history rebuild may still be running.')
     } catch { setNeedsReload(true); setMessage('Update outcome could not be confirmed. Reload before retrying; draft retained.') }

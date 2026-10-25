@@ -56,3 +56,27 @@ export function usagePlanChanges(view: UsagePlanView, draft: UsagePlanDraft) {
   }
   return { patch, rows, valid, changed: rows.length > 0 }
 }
+
+const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)
+export function isUsagePlanView(v:unknown):v is UsagePlanView {
+ if(!object(v)||typeof v.revision!=='string'||!v.revision.trim()||typeof v.writable!=='boolean'||!Array.isArray(v.wans)||!['feature_enabled','wan_inventory_available'].every(key=>v[key]===undefined||typeof v[key]==='boolean')||v.blocked_reason!==undefined&&typeof v.blocked_reason!=='string')return false
+ const scope=(row:Record<string,unknown>)=>['total_bytes','reset_day'].every(key=>row[key]===undefined||Number.isSafeInteger(row[key])&&(row[key] as number)>=0)
+ if(!scope(v))return false
+ const ids=new Set<string>()
+ if(!v.wans.every(row=>{if(!object(row)||typeof row.id!=='string'||!row.id.trim()||ids.has(row.id)||!scope(row)||row.alarm_enabled!==undefined&&typeof row.alarm_enabled!=='boolean')return false;ids.add(row.id);return true}))return false
+ const reported=new Set<string>()
+ return v.reported_wans===undefined||Array.isArray(v.reported_wans)&&v.reported_wans.every(row=>{if(!object(row)||typeof row.id!=='string'||!row.id.trim()||reported.has(row.id)||typeof row.name!=='string')return false;reported.add(row.id);return true})
+}
+export function usagePlanConfirmed(before:UsagePlanView,after:UsagePlanView,patch:UsagePlanPatch):boolean {
+ for(const key of ['total_bytes','reset_day'] as const)if(after[key] !== (patch[key]===undefined?before[key]:patch[key]))return false
+ const expected=new Map(before.wans.map(wan=>[wan.id,{...wan}]))
+ for(const change of patch.wans??[]){
+  const current=expected.get(change.id)??(change.create?{id:change.id,alarm_enabled:false}:undefined)
+  if(!current)return false
+  for(const key of ['total_bytes','reset_day','alarm_enabled'] as const)if(change[key]!==undefined)Object.assign(current,{[key]:change[key]})
+  if(change.inherit_total)delete current.total_bytes
+  if(change.inherit_reset_day)delete current.reset_day
+  expected.set(change.id,current)
+ }
+ return after.wans.length===expected.size&&after.wans.every(wan=>{const current=expected.get(wan.id);return !!current&&['total_bytes','reset_day','alarm_enabled'].every(key=>wan[key as keyof PlanWAN]===current[key as keyof PlanWAN])})
+}
