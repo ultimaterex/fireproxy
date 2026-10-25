@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import type { Anon } from '@/lib/anonymity'
 import { api } from '@/lib/api'
-import { SEARCH_PLATFORMS, initialSearchDraft, searchDraftChanges, searchModes, type SafeSearchConfigView, type SafeSearchDraft } from '@/lib/safe-search-config'
+import { SEARCH_PLATFORMS, isSafeSearchConfigView, searchPatchConfirmed, initialSearchDraft, searchDraftChanges, searchModes, type SafeSearchConfigView, type SafeSearchDraft } from '@/lib/safe-search-config'
 
 const LABELS = { google: 'Google', bing: 'Bing', duckduckgo: 'DuckDuckGo', youtube: 'YouTube', brave: 'Brave', startpage: 'Startpage' }
 export function SafeSearchConfigEditor({ anon }: { anon: Anon | null }) {
@@ -28,7 +28,8 @@ export function SafeSearchConfigEditor({ anon }: { anon: Anon | null }) {
       try {
         const response = await api('/v1/fw-app/protection/safe-search/config', { signal: controller.signal })
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as SafeSearchConfigView
+        const next: unknown = await response.json()
+        if (!isSafeSearchConfigView(next)) throw new Error('invalid observations')
         if (!controller.signal.aborted) { setView(next); setDraft(initialSearchDraft(next)); setReview(false); setNeedsReload(false) }
       } catch { if (!controller.signal.aborted) { setMessage('Safe Search configuration could not be loaded.'); setNeedsReload(true) } }
       finally { if (!controller.signal.aborted) setLoading(false) }
@@ -48,6 +49,7 @@ export function SafeSearchConfigEditor({ anon }: { anon: Anon | null }) {
         return
       }
       const result = await response.json() as { view: SafeSearchConfigView }
+      if (!isSafeSearchConfigView(result.view) || !searchPatchConfirmed(view,result.view,changes.patch.platforms)) throw new Error('unconfirmed preferences')
       setView(result.view); setDraft(initialSearchDraft(result.view)); setReview(false); setMessage('Stored platform preferences verified by readback.')
     } catch { setNeedsReload(true); setMessage('Update outcome could not be confirmed. Reload before retrying; draft retained.') }
     finally { applying.current = false; setSaving(false) }
