@@ -1,18 +1,19 @@
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
 import { ContentSkeleton } from '@/components/Skeleton'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import type { Anon } from '@/lib/anonymity'
 import { api } from '@/lib/api'
-import { initialQueueDraft, queueDraftChanges, type QueueConfigView, type QueueDraft, type QueueWANDraft } from '@/lib/queue-config'
+import { initialQueueDraft, queueDraftChanges, isQueueConfigView, queuePatchConfirmed, type QueueConfigView, type QueueDraft, type QueueWANDraft } from '@/lib/queue-config'
 
 export function QueueConfigEditor({ anon }: { anon: Anon | null }) {
   const [view, setView] = useState<QueueConfigView | null>(null)
   const [draft, setDraft] = useState<QueueDraft>({ enabled: '', mode: '', discipline: '', upload: '', download: '' })
   const [busy, setBusy] = useState(true)
   const [saving, setSaving] = useState(false)
+  const applying = useRef(false)
   const [review, setReview] = useState(false)
   const [message, setMessage] = useState('')
   const [needsReload, setNeedsReload] = useState(false)
@@ -27,7 +28,8 @@ export function QueueConfigEditor({ anon }: { anon: Anon | null }) {
       try {
         const response = await api('/v1/fw-app/queue/config', { signal: controller.signal })
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as QueueConfigView
+        const next: unknown = await response.json()
+        if (!isQueueConfigView(next)) throw new Error('invalid observations')
         if (!controller.signal.aborted) { setView(next); setDraft(initialQueueDraft(next)); setNeedsReload(false); setReview(false) }
       } catch { if (!controller.signal.aborted) { setMessage('Queue configuration could not be loaded.'); setNeedsReload(true) } }
       finally { if (!controller.signal.aborted) setBusy(false) }
@@ -39,7 +41,8 @@ export function QueueConfigEditor({ anon }: { anon: Anon | null }) {
   const updateWAN = (id: string, key: Exclude<keyof QueueWANDraft, 'id'>, value: string) => { setDraft(current => ({ ...current, wans: current.wans?.map(wan => wan.id === id ? { ...wan, [key]: value } : wan) })); setMessage('') }
   const cancel = () => { if (view) setDraft(initialQueueDraft(view)); setReview(false); setMessage('') }
   const apply = async () => {
-    if (!view || !changes?.changed || !changes.valid || saving || busy || needsReload || !view.writable || anonymous) return
+    if (applying.current || !view || !changes?.changed || !changes.valid || saving || busy || needsReload || !view.writable || anonymous) return
+    applying.current = true
     setSaving(true); setMessage('')
     try {
       const response = await api('/v1/fw-app/queue/config', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes.patch) })
@@ -49,9 +52,10 @@ export function QueueConfigEditor({ anon }: { anon: Anon | null }) {
         return
       }
       const result = await response.json() as { view: QueueConfigView }
+      if (!isQueueConfigView(result.view) || !queuePatchConfirmed(result.view, changes.patch)) throw new Error('unconfirmed update')
       setView(result.view); setDraft(initialQueueDraft(result.view)); setReview(false); setMessage('Stored queue configuration verified by readback.')
     } catch { setNeedsReload(true); setMessage('Update outcome could not be confirmed. Reload before retrying; draft retained.') }
-    finally { setSaving(false) }
+    finally { applying.current = false; setSaving(false) }
   }
   if (anonymous) return <p className="text-sm text-muted-foreground">Queue editing is unavailable in anonymity mode.</p>
   return <div {...reviewFocus} className="space-y-3">

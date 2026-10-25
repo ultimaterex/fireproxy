@@ -6,6 +6,29 @@ export type QueueDraft = { wans?: QueueWANDraft[]; enabled: string; mode: string
 export type QueueWANPatch = { id: string; upload_enabled?: boolean; download_enabled?: boolean; upload_mbps?: number; download_mbps?: number }
 export type QueuePatch = { wans?: QueueWANPatch[]; revision: string; enabled?: boolean; mode?: string; discipline?: string; upload_mbps?: number; download_mbps?: number }
 
+const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+export function isQueueConfigView(value: unknown): value is QueueConfigView {
+  if (!object(value) || !object(value.queue) || typeof value.revision !== 'string' || !value.revision.trim() || typeof value.writable !== 'boolean') return false
+  const q = value.queue
+  const fields = (row: Record<string, unknown>, flags: string[]) => flags.every(key => row[key] === undefined || typeof row[key] === 'boolean') && ['upload_mbps', 'download_mbps'].every(key => row[key] === undefined || typeof row[key] === 'number' && Number.isFinite(row[key]) && row[key] >= 0 && row[key] <= Number.MAX_SAFE_INTEGER)
+  if (!fields(q, ['enabled', 'default_rules', 'dscp_override']) || !['mode', 'discipline'].every(key => q[key] === undefined || typeof q[key] === 'string') || !['reported_rules', 'wans_omitted'].every(key => q[key] === undefined || Number.isSafeInteger(q[key]) && (q[key] as number) >= 0)) return false
+  const ids = new Set<string>()
+  if (q.wans !== undefined && (!Array.isArray(q.wans) || !q.wans.every(row => {
+    if (!object(row) || typeof row.id !== 'string' || !row.id.trim() || ids.has(row.id) || !fields(row, ['upload_enabled', 'download_enabled'])) return false
+    ids.add(row.id)
+    return true
+  }))) return false
+  return value.wan_editability === undefined || object(value.wan_editability) && Object.entries(value.wan_editability).every(([id, row]) => ids.has(id) && object(row) && typeof row.policy === 'boolean' && typeof row.rates === 'boolean')
+}
+
+export function queuePatchConfirmed(view: QueueConfigView, patch: QueuePatch): boolean {
+  const match = (row: object, changes: object, omitted: string) => Object.entries(changes).every(([key, value]) => key === omitted || (row as Record<string, unknown>)[key] === value)
+  return match(view.queue, Object.fromEntries(Object.entries(patch).filter(([key]) => key !== 'wans')), 'revision') && (patch.wans ?? []).every(change => {
+    const wan = view.queue.wans?.find(row => row.id === change.id)
+    return !!wan && match(wan, change, 'id')
+  })
+}
+
 export function initialQueueDraft(view: QueueConfigView): QueueDraft {
   const q = view.queue
   return { wans: (q.wans ?? []).map(wan => ({ id: wan.id, uploadEnabled: wan.upload_enabled == null ? '' : wan.upload_enabled ? 'on' : 'off', downloadEnabled: wan.download_enabled == null ? '' : wan.download_enabled ? 'on' : 'off', upload: wan.upload_mbps == null ? '' : String(wan.upload_mbps), download: wan.download_mbps == null ? '' : String(wan.download_mbps) })), enabled: q.enabled == null ? '' : q.enabled ? 'on' : 'off', mode: q.mode || '', discipline: q.discipline || '', upload: q.upload_mbps == null ? '' : String(q.upload_mbps), download: q.download_mbps == null ? '' : String(q.download_mbps) }
