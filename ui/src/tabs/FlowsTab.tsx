@@ -7,7 +7,7 @@ import { ContentSkeleton } from '@/components/Skeleton'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { fmtBytes } from '@/lib/format'
-import { displayedFlows, flowHistogram, flowSampleTotals, type FlowSelection, type FlowView } from '@/lib/flows'
+import { isFlowView, displayedFlows, flowHistogram, flowSampleTotals, type FlowSelection, type FlowView } from '@/lib/flows'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { eventDate } from '@/lib/upstream-events'
 
@@ -60,9 +60,10 @@ function LegacyFlows({ anon, timeZone, devices = [], initialDevice = '', selecte
       setBusy(true); setError(false); setUnsupported(false)
       try {
         const response = await api(`/v1/fw-app/flows?${new URLSearchParams({ scope, outcome, device, begin: String(begin), end: String(end) })}`, { signal: controller.signal })
-        if (response.status === 404) { if (!controller.signal.aborted) { setView(null); setUnsupported(true) }; return }
+        if (response.status === 404) { if (!controller.signal.aborted) { setUnsupported(true) }; return }
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as FlowView
+        const next: unknown = await response.json()
+        if (!isFlowView(next, { scope, outcome, device, begin, end })) throw new Error('invalid flow response')
         if (!controller.signal.aborted) setView(next)
       } catch { if (!controller.signal.aborted) setError(true) }
       finally { if (!controller.signal.aborted) setBusy(false) }
@@ -83,11 +84,13 @@ function LegacyFlows({ anon, timeZone, devices = [], initialDevice = '', selecte
   const labelDevice = (entry: FlowDevice) => anon ? anon.entityName(entry.mac, 'device', entry.name || entry.mac) : entry.name || entry.mac
   const changePage = (next: number) => { setPage(next); list.current?.scrollIntoView({ block: 'start' }) }
   if (selected) return <div className="space-y-3">
-    <h1 className="text-lg font-semibold">Flow observation</h1>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Flow observation</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => setRetry(value => value + 1)}>Reload observation</Button></div>
+    {busy && detail ? <p role="status" className="text-sm text-muted-foreground">Refreshing flow; showing the previous response.</p> : null}
+    {unsupported && detail ? <p role="status" className="text-sm text-muted-foreground">Flow reads are unavailable on this server; showing the previous response.</p> : null}
     {error ? <p role="status" className="text-sm text-destructive">Flow could not be refreshed{detail ? '; showing the previous response.' : '.'}</p> : null}
     {busy && !detail ? <ContentSkeleton label="Loading flow" rows={3} /> : detail ? <FlowDetails record={detail} scope={scope} timeZone={timeZone} /> : <p className="text-sm text-muted-foreground">{unsupported ? 'Flow reads are unavailable on this server.' : 'Flow is unavailable in the returned source window.'}</p>}
     {rawDetail?.device && devices.some(entry => entry.mac.toUpperCase() === rawDetail.device?.toUpperCase()) && onDevice ? <Button size="sm" variant="secondary" onClick={() => onDevice(rawDetail.device!, 'Device')}>Open device</Button> : null}
-    {error ? <Button size="sm" variant="secondary" onClick={() => setRetry(value => value + 1)}>Retry</Button> : null}
+    {error || unsupported ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => setRetry(value => value + 1)}>Retry</Button> : null}
   </div>
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Flows</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => { setEnd(Date.now()); setPage(0); setRetry(value => value + 1) }}>Refresh</Button></div>
@@ -103,7 +106,8 @@ function LegacyFlows({ anon, timeZone, devices = [], initialDevice = '', selecte
     <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Returned observations only · up to 500 per read</summary><p className="pt-1">Retention, audit tracking and timestamp-based source limits can omit records. Device, scope, outcome and time filters query the source; search and pagination cover returned records. Counts and bytes below are not network-wide aggregates. Empty results do not prove no traffic occurred.</p></details>
     <p className="text-xs text-muted-foreground">Window ends {eventDate(anon ? anon.shiftTS((current?.end ?? end) / 1000) : (current?.end ?? end) / 1000, timeZone)} · {timeZone || 'UTC'}{busy && current && !exact ? ' · previous response while refreshing' : ''}{current?.omitted ? ` · ${current.omitted} duplicate, invalid or out-of-scope rows omitted` : ''}</p>
     {error ? <p role="status" className="text-sm text-destructive">Flows could not be refreshed{current ? '; showing the previous response.' : '.'} <button type="button" className="underline" onClick={() => setRetry(value => value + 1)}>Retry</button></p> : null}
-    {unsupported ? <p className="text-sm text-muted-foreground">Flow reads are unavailable on this server.</p> : busy && !current ? <ContentSkeleton label="Loading flows" /> : current ? <>
+    {unsupported ? <p role="status" className="text-sm text-muted-foreground">Flow reads are unavailable on this server.{current ? ' Showing the previous response.' : ''}</p> : null}
+    {busy && !current ? <ContentSkeleton label="Loading flows" /> : current ? <>
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground"><span>{totals.rows} matching · {rows.length} returned</span><span>{totals.blocked} blocked rows</span><span>Upload {totals.uploadOverflow ? 'Unavailable (sum exceeds safe precision)' : fmtBytes(totals.upload)} · {totals.uploadRows} rows</span><span>Download {totals.downloadOverflow ? 'Unavailable (sum exceeds safe precision)' : fmtBytes(totals.download)} · {totals.downloadRows} rows</span></div>
       <FlowHistogram bins={histogram} timeZone={timeZone} coverage="Returned records" stateKey="flows.histogram" countLabel="Returned flow records by hour" />
       <Card ref={list} className="min-w-0 gap-0 py-0"><CardContent className="px-0">{filtered.length ? <ul className="divide-y">{filtered.slice(activePage * 25, (activePage + 1) * 25).map(row => <li key={row.id}><button type="button" onClick={() => onOpen({ id: row.id, scope, outcome, device, begin: current.begin, end: current.end })} className="grid w-full min-w-0 gap-1 px-4 py-3 text-left text-sm hover:bg-muted/40 sm:grid-cols-[minmax(0,1fr)_auto]">

@@ -55,3 +55,26 @@ export function flowHistogram(records: FlowRecord[]): FlowBucket[] {
       upload_overflow: totals.uploadOverflow || undefined, download_overflow: totals.downloadOverflow || undefined }
   })
 }
+
+// Response identity must match the requested source/window before it can replace
+// a previous observation. Malformed success is a failed read, never an empty feed.
+export function isFlowView(value: unknown, query: Pick<FlowSelection, 'scope' | 'outcome' | 'device' | 'begin' | 'end'>): value is FlowView {
+  if (!value || typeof value !== 'object') return false
+  const v = value as FlowView
+  if (v.scope !== query.scope || v.outcome !== query.outcome || (v.device ?? '') !== query.device || v.begin !== query.begin || v.end !== query.end || v.coverage !== 'returned-records') return false
+  if (!Number.isSafeInteger(v.limit) || v.limit <= 0 || v.limit > 500 || !Array.isArray(v.records) || v.records.length > v.limit) return false
+  if (v.omitted !== undefined && (!Number.isSafeInteger(v.omitted) || v.omitted < 0)) return false
+  const ids = new Set<string>()
+  return v.records.every((row) => {
+    if (!row || typeof row !== 'object' || typeof row.id !== 'string' || !/^[a-f0-9]{64}$/.test(row.id) || ids.has(row.id)) return false
+    ids.add(row.id)
+    if (typeof row.timestamp !== 'number' || !Number.isFinite(row.timestamp) || row.timestamp * 1000 < v.begin || row.timestamp * 1000 > v.end || !['observed', 'blocked', 'unknown'].includes(row.outcome)) return false
+    if (query.outcome !== 'all' && row.outcome !== query.outcome || query.device && row.device !== query.device) return false
+    if (!['device', 'device_ip', 'peer', 'peer_name', 'peer_device', 'protocol', 'direction', 'rule', 'reason'].every((key) => row[key as keyof FlowRecord] === undefined || typeof row[key as keyof FlowRecord] === 'string')) return false
+    if (!['upload', 'download', 'count', 'duration', 'device_port', 'peer_port'].every((key) => {
+      const n = row[key as keyof FlowRecord]
+      return n === undefined || typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER
+    })) return false
+    return ['device_port', 'peer_port'].every((key) => { const n = row[key as 'device_port' | 'peer_port']; return n === undefined || Number.isInteger(n) && n <= 65535 })
+  })
+}

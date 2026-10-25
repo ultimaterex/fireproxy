@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { createAnon } from './anonymity'
-import { displayedFlows, flowHistogram, flowSampleTotals, type FlowRecord } from './flows'
+import { isFlowView, displayedFlows, flowHistogram, flowSampleTotals, type FlowRecord } from './flows'
 import { FlowDetails } from '@/tabs/FlowDetails'
 
 describe('flow observations', () => {
@@ -45,4 +45,13 @@ describe('flow observations', () => {
     expect(html).toContain('—')
     expect(html).not.toContain('0 B')
   })
+})
+
+it('checks flow source/window identity and render shapes before replacing observations', () => {
+  const query = { scope: 'network' as const, outcome: 'all' as const, device: '', begin: 1700000000000, end: 1700003600000 }
+  const row = { id: 'a'.repeat(64), timestamp: 1700000000, outcome: 'unknown', upload: 0 }
+  const view = { ...query, coverage: 'returned-records', limit: 500, records: [row] }
+  expect(isFlowView(view, query)).toBe(true)
+  expect(isFlowView({ ...view, records: [] }, query)).toBe(true)
+  for (const value of [{ ...view, scope: 'local' }, { ...view, end: query.end + 1 }, { ...view, records: null }, { ...view, records: [null] }, { ...view, records: [row, row] }, { ...view, records: [{ ...row, timestamp: 1 }] }, { ...view, records: [{ ...row, peer: {} }] }, { ...view, records: [{ ...row, upload: '0' }] }]) expect(isFlowView(value, query)).toBe(false)
 })
