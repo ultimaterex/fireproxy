@@ -64,3 +64,20 @@ export function usageCSV(input: UsageWAN, timezone: string, captured: number, hi
   ]
   return rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n'
 }
+
+// Calendar ordinals keep adjacent local dates one slot apart across 23/25-hour
+// days. Missing dates occupy blank space, never synthetic zero-valued buckets.
+export function usageDayLayout(points: UsagePoint[], timezone: string): { slots: number; offsets: number[]; missing: number } | null {
+  if (!points.length) return null
+  const formatter = new Intl.DateTimeFormat('en-US', { timeZone: alarmZone(timezone), year: 'numeric', month: '2-digit', day: '2-digit' })
+  const days: number[] = []
+  for (const point of points) {
+    if (!Number.isFinite(point.timestamp) || point.timestamp <= 0 || !Number.isFinite(new Date(point.timestamp * 1000).getTime())) return null
+    const parts = formatter.formatToParts(new Date(point.timestamp * 1000))
+    const get = (kind: string) => Number(parts.find(part => part.type === kind)?.value)
+    days.push(Date.UTC(get('year'), get('month') - 1, get('day')) / 86400000)
+  }
+  if (new Set(days).size !== days.length || days.some(day => !Number.isSafeInteger(day))) return null
+  const first = Math.min(...days), slots = Math.max(...days) - first + 1
+  return { slots, offsets: days.map(day => day - first), missing: slots - days.length }
+}

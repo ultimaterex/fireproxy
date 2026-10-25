@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createAnon } from './anonymity'
-import { displayedUsage, usageSum, usageCoverage, usageCSV, type UsageWAN } from './usage'
+import { usageDayLayout, displayedUsage, usageSum, usageCoverage, usageCSV, type UsageWAN } from './usage'
 import { UsageReport } from '@/components/UsageDetail'
 import { eventDate } from './upstream-events'
 
@@ -84,4 +84,37 @@ describe('current billing usage coverage', () => {
     expect(shown.wans[0]!.download).toBe(10)
     expect(original.wans[0]!.points[0]!.timestamp).toBe(1700000000)
   })
+})
+
+it('retains a blank leap-day slot without adding bytes, buckets or CSV rows', () => {
+  const points = [{ timestamp: Date.parse('2024-02-28T00:00:00Z') / 1000, upload: 10, download: 20 }, { timestamp: Date.parse('2024-03-01T00:00:00Z') / 1000, upload: 30, download: 40 }]
+  expect(usageDayLayout(points, 'UTC')).toEqual({ slots: 3, offsets: [0, 2], missing: 1 })
+  const input = { id: 'wan', points, upload: 40, download: 60 }
+  const html = renderToStaticMarkup(<UsageReport wan={input} timezone="UTC" captured={points[1]!.timestamp} />)
+  expect(html).toContain('data-usage-slot-count="3"')
+  expect(html).toContain('1 calendar date has no returned bucket')
+  expect(html).toContain('Bucket values · 2')
+  expect(usageCoverage(input).average).toBe(50)
+  expect(usageCSV(input, 'UTC', points[1]!.timestamp).split('\r\n').filter(row => row.startsWith('"bucket"'))).toHaveLength(2)
+})
+it('keeps spring/fall local midnight buckets adjacent despite DST hour changes', () => {
+  for (const [before, after] of [['2026-03-08T05:00:00Z', '2026-03-09T04:00:00Z'], ['2026-11-01T04:00:00Z', '2026-11-02T05:00:00Z']]) {
+    expect(usageDayLayout([{ timestamp: Date.parse(before!) / 1000 }, { timestamp: Date.parse(after!) / 1000 }], 'America/New_York')).toEqual({ slots: 2, offsets: [0, 1], missing: 0 })
+  }
+  expect(usageDayLayout([{ timestamp: 1700000000 }, { timestamp: 1700000001 }], 'UTC')).toBeNull()
+})
+
+it('handles non-leap February and year rollover without manufacturing a gap', () => {
+  for (const dates of [['2023-02-28T00:00:00Z', '2023-03-01T00:00:00Z'], ['2025-12-31T00:00:00Z', '2026-01-01T00:00:00Z']]) {
+    expect(usageDayLayout(dates.map(date => ({ timestamp: Date.parse(date) / 1000 })), 'UTC')).toEqual({ slots: 2, offsets: [0, 1], missing: 0 })
+  }
+})
+it('does not pad a partial current billing month with zero-valued future days', () => {
+  const start = Date.parse('2026-03-01T00:00:00Z') / 1000
+  const input = { id: 'wan', begin: start, end: Date.parse('2026-04-01T00:00:00Z') / 1000, upload: 5, download: 10, points: [{ timestamp: start, upload: 5, download: 10 }] }
+  const html = renderToStaticMarkup(<UsageReport wan={input} timezone="UTC" captured={start + 36000} />)
+  expect(html).toContain('data-usage-slot-count="1"')
+  expect(html).toContain('Bucket values · 1')
+  expect(html).toContain('The most recent bucket may be partial')
+  expect(usageCSV(input, 'UTC', start + 36000).split('\r\n').filter(row => row.startsWith('"bucket"'))).toHaveLength(1)
 })

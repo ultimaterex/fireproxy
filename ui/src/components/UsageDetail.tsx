@@ -8,7 +8,7 @@ import { fmtBytes } from '@/lib/format'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { eventDate } from '@/lib/upstream-events'
 import { alarmZone } from '@/lib/alarm-summary'
-import { displayedUsage, normalizedUsageWAN, usageSum, usageCoverage, usageCSV, type UsageView, type UsageWAN, type UsageHistoryView } from '@/lib/usage'
+import { usageDayLayout, displayedUsage, normalizedUsageWAN, usageSum, usageCoverage, usageCSV, type UsageView, type UsageWAN, type UsageHistoryView } from '@/lib/usage'
 
 export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; timeZone?: string; onPlan?: () => void }) {
   const [view, setView] = useState<UsageView | null>(null)
@@ -94,6 +94,7 @@ export function UsageReport({ wan: input, timezone, captured, historical = false
   const coverage = usageCoverage(input)
   const wan = normalizedUsageWAN(input)
   const zone = alarmZone(timezone)
+  const layout = usageDayLayout(wan.points, zone)
   const maximum = Math.max(1, ...wan.points.flatMap(point => [point.upload ?? 0, point.download ?? 0]))
   const total = usageSum([wan.upload, wan.download])
   const label = (stamp?: number) => eventDate(stamp, zone)
@@ -103,10 +104,11 @@ export function UsageReport({ wan: input, timezone, captured, historical = false
     <Card className="min-w-0 gap-0 py-0"><CardContent className="space-y-3 px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-medium">Reported day buckets</h2><span className="text-xs"><span className="text-sky-400">Upload</span> / <span className="text-chart-2">download</span> <span className="text-muted-foreground">· bytes</span></span></div>
       {wan.points.length ? <>
-        <svg role="img" aria-label="Reported daily WAN traffic" viewBox="0 0 640 150" className="h-36 w-full" preserveAspectRatio="none">
-          {wan.points.map((point, index) => { const step = 640 / wan.points.length; return <g key={point.timestamp}><title>{`${label(point.timestamp)} · upload ${fmtBytes(point.upload)} · download ${fmtBytes(point.download)}`}</title>{(['upload', 'download'] as const).map((direction, offset) => point[direction] == null ? <line key={direction} x1={index * step + step * (0.2 + offset * 0.4)} x2={index * step + step * (0.2 + offset * 0.4)} y1={143} y2={149} stroke="currentColor" strokeDasharray="1 2" /> : <rect key={direction} x={index * step + step * (0.05 + offset * 0.45)} y={145 - (point[direction]! / maximum) * 140} width={step * 0.4} height={(point[direction]! / maximum) * 140} className={direction === 'upload' ? 'fill-sky-400' : 'fill-chart-2'} />)}</g> })}
+        <svg data-usage-slot-count={layout?.slots} role="img" aria-label="Reported daily WAN traffic" viewBox="0 0 640 150" className="h-36 w-full" preserveAspectRatio="none">
+          {wan.points.map((point, index) => { const step = 640 / (layout?.slots ?? wan.points.length), position = layout?.offsets[index] ?? index; return <g data-usage-day-offset={layout?.offsets[index]} key={point.timestamp}><title>{`${label(point.timestamp)} · upload ${fmtBytes(point.upload)} · download ${fmtBytes(point.download)}`}</title>{(['upload', 'download'] as const).map((direction, offset) => point[direction] == null ? <line key={direction} x1={position * step + step * (0.2 + offset * 0.4)} x2={position * step + step * (0.2 + offset * 0.4)} y1={143} y2={149} stroke="currentColor" strokeDasharray="1 2" /> : <rect key={direction} x={position * step + step * (0.05 + offset * 0.45)} y={145 - (point[direction]! / maximum) * 140} width={step * 0.4} height={(point[direction]! / maximum) * 140} className={direction === 'upload' ? 'fill-sky-400' : 'fill-chart-2'} />)}</g> })}
           <line x1={0} x2={640} y1={145} y2={145} stroke="currentColor" opacity={0.2} />
         </svg>
+        {layout?.missing ? <p className="text-xs text-muted-foreground">{layout.missing} calendar {layout.missing === 1 ? 'date has' : 'dates have'} no returned bucket between observations. Collection coverage is unknown.</p> : !layout ? <p className="text-xs text-muted-foreground">Calendar spacing is unavailable for these timestamps; bars follow returned order.</p> : null}
         <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground"><span>{label(wan.points[0]!.timestamp)}</span><span>{label(wan.points[wan.points.length - 1]!.timestamp)}</span></div>
         <details className="text-xs"><summary className="min-h-6 cursor-pointer rounded py-1 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">Bucket values · {wan.points.length}</summary><ul className="divide-y pt-2">{wan.points.map(point => <li key={point.timestamp} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2"><span>{label(point.timestamp)}</span><span>Upload {point.upload == null ? 'Unknown' : fmtBytes(point.upload)} · download {point.download == null ? 'Unknown' : fmtBytes(point.download)}</span></li>)}</ul></details>
       </> : <p className="text-sm text-muted-foreground">Daily buckets unavailable. Reported totals are shown above when supplied.</p>}
