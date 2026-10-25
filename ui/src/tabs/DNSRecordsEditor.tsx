@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import type { Anon } from '@/lib/anonymity'
 import { api } from '@/lib/api'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
-import { dnsRecordChanges, initialDNSRecordDraft, type DNSRecordsView, type DNSRecordDraft, type DNSRecord } from '@/lib/dns-records'
+import { dnsRecordChanges, initialDNSRecordDraft, isDNSRecordsView, isDNSRecord, dnsRecordConfirmed, type DNSRecordsView, type DNSRecordDraft, type DNSRecord } from '@/lib/dns-records'
 
 export function DNSRecordsEditor({ anon, selectedID, onSelect, onBack, onCreate }: { anon: Anon | null; selectedID?: string; onSelect: (id: string) => void; onBack: () => void; onCreate?: () => void }) {
  const [view, setView] = useState<DNSRecordsView | null>(null)
@@ -34,7 +34,8 @@ export function DNSRecordsEditor({ anon, selectedID, onSelect, onBack, onCreate 
    try {
     const response = await api('/v1/fw-app/services/dns/records', {signal:controller.signal})
     if (!response.ok) throw new Error('unavailable')
-    const next = await response.json() as DNSRecordsView
+    const next: unknown = await response.json()
+    if (!isDNSRecordsView(next)) throw new Error('invalid observations')
     if (!controller.signal.aborted) {setView(next);const record=next.records.find(row=>row.id===selected);if(record)setDraft(initialDNSRecordDraft(record));setReview(false);setDeleteReview(false);setNeedsReload(false)}
    } catch {if(!controller.signal.aborted){setNeedsReload(true);setMessage('Custom DNS records could not be loaded.')}}
    finally {if(!controller.signal.aborted)setBusy(false)}
@@ -62,6 +63,7 @@ export function DNSRecordsEditor({ anon, selectedID, onSelect, onBack, onCreate 
    const response=await api('/v1/fw-app/services/dns/records',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(changes.patch)})
    if(!response.ok){if(response.status!==400)setNeedsReload(true);setMessage(response.status===409?'Record changed. Reload before applying; draft retained.':response.status===400?'Check domain, literal IP answer and notes; draft retained.':'Update outcome could not be confirmed. Reload before retrying; draft retained.');return}
    const result=await response.json() as {record:DNSRecord}
+   if (!isDNSRecord(result.record) || !dnsRecordConfirmed(record,result.record,changes.patch)) throw new Error('unconfirmed record')
    setView(current=>current?{...current,records:current.records.map(row=>row.id===result.record.id?result.record:row)}:current);setDraft(initialDNSRecordDraft(result.record));setReview(false);setMessage('Stored DNS record verified by readback.')
   } catch {setNeedsReload(true);setMessage('Update outcome could not be confirmed. Reload before retrying; draft retained.')}
   finally {applying.current=false;setSaving(false)}

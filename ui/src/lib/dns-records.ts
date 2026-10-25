@@ -2,6 +2,30 @@ export type DNSRecord = { id: string; domain: string; answer?: string; answer_wi
 export type DNSRecordsView = { records: DNSRecord[]; omitted?: number }
 export type DNSRecordDraft = { domain: string; answer: string; notes: string }
 export type DNSRecordsPatch = { id: string; revision: string; domain?: string; answer?: string; answer_withheld?: boolean; notes?: string }
+const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+export function isDNSRecord(value: unknown): value is DNSRecord {
+ if (!object(value) || !['id','domain','action','type','revision'].every(key => typeof value[key] === 'string') || !(value.id as string).trim() || !(value.revision as string).trim() || typeof value.writable !== 'boolean' || !Array.isArray(value.scopes)) return false
+ if (!['answer','notes'].every(key => value[key] === undefined || typeof value[key] === 'string') || !['answer_withheld','exact_match','scope_known'].every(key => value[key] === undefined || typeof value[key] === 'boolean')) return false
+ return value.scopes.every(scope => object(scope) && typeof scope.kind === 'string' && typeof scope.id === 'string')
+}
+export function isDNSRecordsView(value: unknown): value is DNSRecordsView {
+ if (!object(value) || !Array.isArray(value.records) || value.omitted !== undefined && (!Number.isSafeInteger(value.omitted) || (value.omitted as number) < 0)) return false
+ const ids = new Set<string>()
+ return value.records.every(row => { if (!isDNSRecord(row) || ids.has(row.id)) return false; ids.add(row.id); return true })
+}
+function ipKey(value: string): string {
+ const text = value.trim()
+ if (!isDNSLiteralIP(text)) return ''
+ return new URL(`http://[${text.includes(':') ? text : `::ffff:${text}`}]/`).hostname
+}
+export function dnsRecordConfirmed(before: DNSRecord, after: DNSRecord, patch: DNSRecordsPatch): boolean {
+ const scopes = (row: DNSRecord) => row.scopes.map(scope => JSON.stringify([scope.kind,scope.id])).sort().join('|')
+ return after.id === before.id && after.action === before.action && after.type === before.type && after.exact_match === before.exact_match && after.scope_known === before.scope_known && scopes(after) === scopes(before)
+  && after.domain === (patch.domain === undefined ? before.domain : patch.domain.trim().toLowerCase())
+  && (patch.answer === undefined ? after.answer === before.answer : !!after.answer && ipKey(after.answer) !== '' && ipKey(after.answer) === ipKey(patch.answer))
+  && (after.notes ?? '') === (patch.notes ?? before.notes ?? '')
+}
+
 export function initialDNSRecordDraft(record: DNSRecord): DNSRecordDraft { return {domain: record.domain, answer: record.answer ?? '', notes: record.notes ?? ''} }
 export function isDNSLiteralIP(value: string) {
  const text = value.trim()
