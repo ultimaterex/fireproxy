@@ -1,3 +1,4 @@
+import { isProtectionEnvelope } from '@/lib/protection-read'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -52,9 +53,10 @@ export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZo
       setBusy(true); setFailed(false); setUnsupported(false)
       try {
         const response = await api('/v1/fw-app/protection', { signal: controller.signal })
-        if (response.status === 404) { if (!controller.signal.aborted) { setView(null); setUnsupported(true) }; return }
+        if (response.status === 404) { if (!controller.signal.aborted) { setUnsupported(true) }; return }
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as ProtectionEnvelope
+        const next: unknown = await response.json()
+        if (!isProtectionEnvelope(next)) throw new Error('invalid protection response')
         if (!controller.signal.aborted) setView(next)
       } catch { if (!controller.signal.aborted) setFailed(true) }
       finally { if (!controller.signal.aborted) setBusy(false) }
@@ -72,9 +74,11 @@ export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZo
     {onScopes && (section === 'adblock' || section === 'controls') ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={() => onScopes(section === 'adblock' ? 'adblock' : 'safe_search')}>{section === 'adblock' ? 'Ad Block policy scopes' : 'Safe Search policy scopes'}</Button> : null}
     {section === 'controls' && onCategories ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onCategories}>Category rules</Button> : null}
     {section === 'controls' && onRegions ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onRegions}>Region rules</Button> : null}
+    {busy && view ? <p role="status" className="text-sm text-muted-foreground">Refreshing settings; showing the previous response.</p> : null}
+    {unsupported && view ? <p role="status" className="text-sm text-muted-foreground">These read-only settings are unavailable on this server; showing the previous response.</p> : null}
     {failed ? <p role="status" className="text-sm text-destructive">Settings could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
     {view?.refreshed_at ? <p className="text-xs text-muted-foreground">Control snapshot · {eventDate(shownTime && anon ? anon.shiftTS(shownTime) : shownTime, timeZone)}</p> : null}
-    {busy && !view ? <ContentSkeleton label="Loading reported settings" /> : unsupported ? <p className="text-sm text-muted-foreground">These read-only settings are unavailable on this server.</p> : view?.snapshot ? <ProtectionContent view={view.snapshot} section={section} anon={anon} timeZone={timeZone} onRules={onRules} devices={scanDevices ?? devices} onScanResult={onScanResult} /> : <p className="text-sm text-muted-foreground">{view && !view.status.paired ? 'Pairing is unavailable for this connector.' : 'Reported settings are unavailable from the current source.'}</p>}
+    {busy && !view ? <ContentSkeleton label="Loading reported settings" /> : view?.snapshot ? <ProtectionContent view={view.snapshot} section={section} anon={anon} timeZone={timeZone} onRules={onRules} devices={scanDevices ?? devices} onScanResult={onScanResult} /> : <p className="text-sm text-muted-foreground">{unsupported ? 'These read-only settings are unavailable on this server.' : view && !view.status.paired ? 'Pairing is unavailable for this connector.' : 'Reported settings are unavailable from the current source.'}</p>}
     {section === 'protect' ? <DAPCatalogSummary devices={devices} available={deviceCatalogAvailable} stale={deviceCatalogStale} anon={anon} timeZone={timeZone} onDevice={onDevice} /> : null}
     {section === 'queue' ? <QueueRulesPanel anon={anon} onEdit={onEditQueueRule} /> : null}
   </div>

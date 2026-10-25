@@ -1,0 +1,30 @@
+import type { ProtectionEnvelope } from '@/tabs/ProtectionWorkspace'
+type Check = (value: unknown) => boolean
+const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const text: Check = (v) => typeof v === 'string'
+const flag: Check = (v) => typeof v === 'boolean'
+const count: Check = (v) => Number.isSafeInteger(v) && (v as number) >= 0
+const number: Check = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER
+const time: Check = (v) => number(v) && (v as number) < 253402300800
+const list = (check: Check): Check => (v) => Array.isArray(v) && v.every(check)
+const shape = (required: Record<string, Check>, optional: Record<string, Check> = {}): Check => (v) => object(v)
+  && Object.entries(required).every(([key, check]) => check(v[key]))
+  && Object.entries(optional).every(([key, check]) => v[key] === undefined || check(v[key]))
+const wan = shape({ id: text }, { upload_enabled: flag, download_enabled: flag, upload_mbps: number, download_mbps: number })
+const finding = shape({ records: count }, { port: (v) => count(v) && (v as number) <= 65535, protocol: text, service: text })
+const host = shape({ id: text, groups: list(finding) }, { device: text, observed_at: time, finding_records: count, findings_omitted: count })
+const task = shape({}, { state: text, started: time, ended: time, reported_hosts: count, pending_hosts: count, findings: count, truncated: flag, result_rows: list(host), results_omitted: count })
+const report = shape({ index: count }, { reported_entries: count, ports: list((v) => count(v) && (v as number) <= 65535), entries_omitted: count, invalid_entries: count })
+const externalWAN = shape({ id: text }, { state: (v) => v === 'idle' || v === 'scanning', started: time, ended: time, reported_batches: count, reports: list(report), reports_omitted: count, invalid_reports: count })
+const snapshot = shape({ controls: list(shape({ id: text, label: text }, { runtime_enabled: flag, system_policy: flag })) }, {
+  dap_runtime_enabled: flag,
+  protect_inputs: shape({}, { dns_runtime_enabled: flag, dns_strict_policy: flag, msp_association_reported: flag }),
+  queue: shape({}, { enabled: flag, mode: text, discipline: text, default_rules: flag, dscp_override: flag, upload_mbps: number, download_mbps: number, reported_rules: count, wans: list(wan), wans_omitted: count }),
+  safe_search: list(shape({ id: text }, { mode: text })), adblock_mode: text, family_mode: text, active_protect_rules: count,
+  country_rules: list(shape({ country: text }, { rule_id: text })),
+  adblock_stats: shape({}, { total_24h: count, total_7d: count, total_hits: count, last_reset: time, last_hit: time, daily: list(shape({ timestamp: time, hits: count })), daily_omitted: count }),
+  external_scan: shape({ wans: list(externalWAN) }, { wans_omitted: count, invalid_wans: count }),
+  scan: shape({}, { last_completed: time, latest: task }),
+})
+const envelope = shape({ status: shape({ paired: flag }) }, { snapshot, refreshed_at: (v) => typeof v === 'string' && Number.isFinite(Date.parse(v)) })
+export function isProtectionEnvelope(value: unknown): value is ProtectionEnvelope { return envelope(value) }
