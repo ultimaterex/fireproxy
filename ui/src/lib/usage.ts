@@ -81,3 +81,37 @@ export function usageDayLayout(points: UsagePoint[], timezone: string): { slots:
   const first = Math.min(...days), slots = Math.max(...days) - first + 1
   return { slots, offsets: days.map(day => day - first), missing: slots - days.length }
 }
+
+const usageObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const usageStamp = (v: unknown) => Number.isSafeInteger(v) && (v as number) > 0 && (v as number) < 253402300800
+const optionalUsageBytes = (v: Record<string, unknown>) => ['upload', 'download'].every(key => v[key] === undefined || typeof v[key] === 'number' && Number.isFinite(v[key]))
+function validUsageWAN(value: unknown): value is UsageWAN {
+  if (!usageObject(value) || typeof value.id !== 'string' || !value.id || value.name !== undefined && typeof value.name !== 'string' || !Array.isArray(value.points) || value.points.length > 128 || !optionalUsageBytes(value)) return false
+  if (!['begin', 'end'].every(key => value[key] === undefined || usageStamp(value[key]))) return false
+  if (value.begin !== undefined && value.end !== undefined && (value.end as number) <= (value.begin as number)) return false
+  let previous = 0
+  return value.points.every(point => {
+    if (!usageObject(point) || !usageStamp(point.timestamp) || (point.timestamp as number) <= previous || !optionalUsageBytes(point)) return false
+    previous = point.timestamp as number; return true
+  })
+}
+function validUsageHeader(value: unknown): value is Record<string, unknown> & { wans: unknown[] } {
+  return usageObject(value) && usageStamp(value.captured_at) && (value.timezone === undefined || typeof value.timezone === 'string') && Array.isArray(value.wans) && value.wans.length <= 64
+}
+export function isUsageView(value: unknown): value is UsageView {
+  if (!validUsageHeader(value)) return false
+  const ids = new Set<string>()
+  return value.wans.every(wan => { if (!validUsageWAN(wan) || ids.has(wan.id)) return false; ids.add(wan.id); return true })
+}
+export function isUsageHistoryView(value: unknown): value is UsageHistoryView {
+  if (!validUsageHeader(value)) return false
+  const ids = new Set<string>()
+  return value.wans.every(wan => {
+    if (!usageObject(wan) || typeof wan.id !== 'string' || !wan.id || ids.has(wan.id) || wan.name !== undefined && typeof wan.name !== 'string' || !Array.isArray(wan.cycles) || wan.cycles.length > 12 || wan.omitted !== undefined && (!Number.isSafeInteger(wan.omitted) || (wan.omitted as number) < 0)) return false
+    ids.add(wan.id); const starts = new Set<number>()
+    return wan.cycles.every(cycle => {
+      if (!validUsageWAN(cycle) || cycle.id !== wan.id || cycle.begin === undefined || cycle.end !== undefined || starts.has(cycle.begin)) return false
+      starts.add(cycle.begin); return true
+    })
+  })
+}

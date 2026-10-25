@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createAnon } from './anonymity'
-import { usageDayLayout, displayedUsage, usageSum, usageCoverage, usageCSV, type UsageWAN } from './usage'
+import { isUsageView, isUsageHistoryView, usageDayLayout, displayedUsage, usageSum, usageCoverage, usageCSV, type UsageWAN } from './usage'
 import { UsageReport } from '@/components/UsageDetail'
 import { eventDate } from './upstream-events'
 
@@ -117,4 +117,19 @@ it('does not pad a partial current billing month with zero-valued future days', 
   expect(html).toContain('Bucket values · 1')
   expect(html).toContain('The most recent bucket may be partial')
   expect(usageCSV(input, 'UTC', start + 36000).split('\r\n').filter(row => row.startsWith('"bucket"'))).toHaveLength(1)
+})
+
+it('validates current usage identity and shapes without discarding safe directions beside unsafe bytes', () => {
+  const view = { captured_at: 1700000000, wans: [wan] }
+  expect(isUsageView(view)).toBe(true)
+  expect(isUsageView({ ...view, wans: [] })).toBe(true)
+  expect(isUsageView({ ...view, wans: [{ ...wan, upload: Number.MAX_SAFE_INTEGER + 1 }] })).toBe(true)
+  for (const value of [{}, { ...view, captured_at: 1.5 }, { ...view, wans: null }, { ...view, wans: [wan, wan] }, { ...view, wans: [{ ...wan, points: null }] }, { ...view, wans: [{ ...wan, name: {} }] }, { ...view, wans: [{ ...wan, upload: '0' }] }, { ...view, wans: [{ ...wan, points: [wan.points[0], wan.points[0]] }] }]) expect(isUsageView(value)).toBe(false)
+})
+it('validates stored cycles separately and rejects cross-WAN, duplicate or invented-end scopes', () => {
+  const cycle = { ...wan, end: undefined }
+  const view = { captured_at: 1700000000, wans: [{ id: wan.id, cycles: [cycle] }] }
+  expect(isUsageHistoryView(view)).toBe(true)
+  expect(isUsageHistoryView({ ...view, wans: [] })).toBe(true)
+  for (const value of [{ ...view, wans: [{ id: wan.id, cycles: null }] }, { ...view, wans: [{ id: wan.id, cycles: [cycle, cycle] }] }, { ...view, wans: [{ id: 'other', cycles: [cycle] }] }, { ...view, wans: [{ id: wan.id, cycles: [wan] }] }, { ...view, wans: [{ id: wan.id, cycles: [{ ...cycle, begin: undefined }] }] }]) expect(isUsageHistoryView(value)).toBe(false)
 })

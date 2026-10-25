@@ -8,14 +8,16 @@ import { fmtBytes } from '@/lib/format'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { eventDate } from '@/lib/upstream-events'
 import { alarmZone } from '@/lib/alarm-summary'
-import { usageDayLayout, displayedUsage, normalizedUsageWAN, usageSum, usageCoverage, usageCSV, type UsageView, type UsageWAN, type UsageHistoryView } from '@/lib/usage'
+import { isUsageView, isUsageHistoryView, usageDayLayout, displayedUsage, normalizedUsageWAN, usageSum, usageCoverage, usageCSV, type UsageView, type UsageWAN, type UsageHistoryView } from '@/lib/usage'
 
 export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; timeZone?: string; onPlan?: () => void }) {
   const [view, setView] = useState<UsageView | null>(null)
   const [history, setHistory] = useState<UsageHistoryView | null>(null)
   const [historyFailed, setHistoryFailed] = useState(false)
   const [historyUnavailable, setHistoryUnavailable] = useState(false)
-  const [busy, setBusy] = useState(true)
+  const [currentBusy, setCurrentBusy] = useState(true)
+  const [historyBusy, setHistoryBusy] = useState(true)
+  const busy = currentBusy || historyBusy
   const [failed, setFailed] = useState(false)
   const [unsupported, setUnsupported] = useState(false)
   const [revision, setRevision] = useState(0)
@@ -23,30 +25,35 @@ export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; tim
   const [cycle, setCycle] = useNavigationViewState('usage.cycle', 'current')
   useEffect(() => {
     const controller = new AbortController()
+    let currentDefault = '', historyDefault = ''
     const current = async () => {
-      setBusy(true); setFailed(false); setUnsupported(false)
+      setCurrentBusy(true); setFailed(false); setUnsupported(false)
       try {
         const response = await api('/v1/fw-app/usage', { signal: controller.signal })
-        if (response.status === 404) { if (!controller.signal.aborted) { setUnsupported(true); setView(null) }; return }
+        if (response.status === 404) { if (!controller.signal.aborted) { setUnsupported(true) }; return }
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as UsageView
+        const next: unknown = await response.json()
+        if (!isUsageView(next)) throw new Error('invalid current usage')
         if (!controller.signal.aborted) {
           setView(next)
-          setId(value => value || next.wans[0]?.id || '')
+          currentDefault = next.wans[0]?.id || ''
         }
       } catch { if (!controller.signal.aborted) setFailed(true) }
+      finally { if (!controller.signal.aborted) setCurrentBusy(false) }
     }
     const historical = async () => {
-      setHistoryFailed(false); setHistoryUnavailable(false)
+      setHistoryBusy(true); setHistoryFailed(false); setHistoryUnavailable(false)
       try {
         const response = await api('/v1/fw-app/usage/history', { signal: controller.signal })
-        if (response.status === 404) { if (!controller.signal.aborted) { setHistory(null); setHistoryUnavailable(true) }; return }
+        if (response.status === 404) { if (!controller.signal.aborted) { setHistoryUnavailable(true) }; return }
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as UsageHistoryView
-        if (!controller.signal.aborted) setHistory(next)
+        const next: unknown = await response.json()
+        if (!isUsageHistoryView(next)) throw new Error('invalid stored usage')
+        if (!controller.signal.aborted) { setHistory(next); historyDefault = next.wans[0]?.id || '' }
       } catch { if (!controller.signal.aborted) setHistoryFailed(true) }
+      finally { if (!controller.signal.aborted) setHistoryBusy(false) }
     }
-    void Promise.allSettled([current(), historical()]).finally(() => { if (!controller.signal.aborted) setBusy(false) })
+    void Promise.allSettled([current(), historical()]).then(() => { if (!controller.signal.aborted) setId(value => value || currentDefault || historyDefault) })
     return () => controller.abort()
   }, [revision, setId])
   const inventory = [...(view?.wans ?? [])]
@@ -67,10 +74,12 @@ export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; tim
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">WAN data usage</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Refresh</Button></div>
     {onPlan ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onPlan}>Billing plan</Button> : null}
+    {currentBusy && view ? <p role="status" className="text-sm text-muted-foreground">Refreshing current WAN usage; showing the previous response.</p> : null}
+    {historyBusy && history ? <p role="status" className="text-sm text-muted-foreground">Refreshing stored cycles; showing the previous response.</p> : null}
     {failed ? <p role="status" className="text-sm text-destructive">WAN usage could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
     {historyFailed ? <p role="status" className="text-sm text-muted-foreground">Stored cycles could not be refreshed{history ? '; showing the previous response.' : '.'}</p> : null}
-    {historyUnavailable ? <p className="text-xs text-muted-foreground">Stored billing cycles are unavailable on this server.</p> : null}
-    {unsupported ? <p className="text-sm text-muted-foreground">Daily WAN usage is unavailable on this server.</p> : null}
+    {historyUnavailable ? <p role="status" className="text-xs text-muted-foreground">Stored billing cycles are unavailable on this server.{history ? ' Showing previous stored cycles.' : ''}</p> : null}
+    {unsupported ? <p role="status" className="text-sm text-muted-foreground">Daily WAN usage is unavailable on this server.{view ? ' Showing previous current-cycle observations.' : ''}</p> : null}
     {busy && !view && !history ? <ContentSkeleton label="Loading WAN usage" variant="cards" rows={2} /> : view || history ? <>
       {shown.wans.length ? <div className="flex flex-wrap items-center justify-between gap-2">
         {shown.wans.length > 1 || unavailableSelection ? <select aria-label="Usage WAN" value={selected} onChange={e => { const next = inventory[Number(e.target.value)]; if (next) setId(next.id) }} className="max-w-full rounded-md border bg-background px-2 py-1.5 text-sm">{unavailableSelection ? <option value={-1} disabled>Selected WAN unavailable</option> : null}{shown.wans.map((item, index) => <option key={item.id} value={index}>{item.name || item.id}</option>)}</select> : <p className="text-sm font-medium [overflow-wrap:anywhere]">{shown.wans[0]?.name || shown.wans[0]?.id}</p>}
@@ -82,7 +91,7 @@ export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; tim
           const url = URL.createObjectURL(new Blob([usageCSV(wan, zone, shown.captured_at, historical)], { type: 'text/csv;charset=utf-8' }))
           const link = document.createElement('a'); link.href = url; link.download = 'fireproxy-wan-usage.csv'; document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000)
         }}>Download CSV</Button>
-      </div> : <p className="text-sm text-muted-foreground">No WAN usage reported by the source.</p>}
+      </div> : <p className="text-sm text-muted-foreground">{busy ? 'Reading available WAN inventories…' : view && history ? 'Loaded current and stored responses contain no WANs.' : view ? 'Loaded current response contains no WANs; stored inventory is unavailable.' : 'Loaded stored response contains no WANs; current inventory is unavailable.'}</p>}
       {wan ? <UsageReport wan={wan} timezone={zone} captured={shown.captured_at} historical={historical} /> : <p className="text-sm text-muted-foreground">{unavailableSelection ? busy ? 'Reading selected WAN usage…' : 'Selected WAN is no longer reported. Choose another WAN to view its usage.' : historical ? 'Selected stored cycle is unavailable for this WAN.' : 'Current cycle is unavailable for this WAN.'}</p>}
       {stored?.omitted ? <p className="text-xs text-muted-foreground">{stored.omitted} invalid historical records omitted.</p> : null}
     </> : null}
@@ -113,7 +122,7 @@ export function UsageReport({ wan: input, timezone, captured, historical = false
         <details className="text-xs"><summary className="min-h-6 cursor-pointer rounded py-1 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">Bucket values · {wan.points.length}</summary><ul className="divide-y pt-2">{wan.points.map(point => <li key={point.timestamp} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2"><span>{label(point.timestamp)}</span><span>Upload {point.upload == null ? 'Unknown' : fmtBytes(point.upload)} · download {point.download == null ? 'Unknown' : fmtBytes(point.download)}</span></li>)}</ul></details>
       </> : <p className="text-sm text-muted-foreground">Daily buckets unavailable. Reported totals are shown above when supplied.</p>}
       {coverage.mismatch ? <p className="text-xs text-amber-400">Returned bucket sums differ from reported totals.</p> : null}
-      {coverage.precisionUnavailable ? <p className="text-xs text-muted-foreground">Some byte values or sums exceed reliable numeric precision. Affected totals and averages are unavailable.</p> : null}
+      {coverage.precisionUnavailable ? <p className="text-xs text-muted-foreground">Some byte values or sums are invalid or exceed reliable numeric precision. Affected totals and averages are unavailable.</p> : null}
       <details className="text-xs text-muted-foreground"><summary className="min-h-6 cursor-pointer rounded py-1 focus-visible:outline-2 focus-visible:outline-ring">Coverage and units</summary><p className="pt-1">Bucket timestamps and bytes are reported by the router. Missing values remain unknown. The router may zero-fill absent counters; zeros do not establish collection coverage. {historical ? 'Historical collection coverage is not supplied.' : 'The most recent bucket may be partial.'} Bucket average divides the sum by {wan.points.length} returned buckets only when both directions are present in every bucket.</p></details>
     </CardContent></Card>
     <p className="text-xs text-muted-foreground">Read {label(captured)}</p>
