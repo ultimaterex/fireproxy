@@ -5,12 +5,14 @@ import { Input } from '@/components/ui/input'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import type { Anon } from '@/lib/anonymity'
-import { globalServicePolicy, serviceState, useNetworkServiceRead, type NetworkServicesView, type ServiceObservation, type ServicesResponse } from '@/lib/network-service-read'
+import { isServicesResponse, globalServicePolicy, serviceState, useNetworkServiceRead, type NetworkServicesView, type ServiceObservation, type ServicesResponse } from '@/lib/network-service-read'
 
 export function NetworkServicesDetail({ anon, onFeatures, onResolvers, onRecords }: { anon: Anon | null; onFeatures?: () => void; onResolvers?: () => void; onRecords?: () => void }) {
-  const { view, loading, failed, unsupported, reload } = useNetworkServiceRead<ServicesResponse>('/v1/fw-app/services')
+  const { view, loading, failed, unsupported, reload } = useNetworkServiceRead<ServicesResponse>('/v1/fw-app/services', isServicesResponse)
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Services</h1><div className="flex flex-wrap gap-2">{onFeatures ? <Button size="sm" variant="ghost" onClick={onFeatures}>Features &amp; DNS</Button> : null}<Button size="sm" variant="secondary" disabled={loading} onClick={reload}>Reload status</Button></div></div>
+    {loading && view ? <p role="status" className="text-sm text-muted-foreground">Refreshing services; showing the previous response.</p> : null}
+    {unsupported && view ? <p role="status" className="text-sm text-muted-foreground">Services reads are unavailable on this server; showing the previous response.</p> : null}
     {failed ? <p role="status" className="text-sm text-destructive">Services could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
     {onResolvers ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onResolvers}>Select DoH resolvers</Button> : null}
     {onRecords ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onRecords}>Custom DNS records</Button> : null}

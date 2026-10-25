@@ -14,8 +14,34 @@ export type DDNSView = { hostname?: string; enabled?: boolean; ipv4_enabled?: bo
 export type ServicesResponse = { services: NetworkServicesView | null; refreshed_at?: string }
 export type DDNSResponse = { ddns: DDNSView | null; refreshed_at?: string }
 
-export function useNetworkServiceRead<T>(path: string) {
-  const [view, setView] = useState<T | null>(null)
+const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const booleans = (v: Record<string, unknown>, keys: string[]) => keys.every((key) => v[key] === undefined || typeof v[key] === 'boolean')
+const counts = (v: Record<string, unknown>, keys: string[]) => keys.every((key) => v[key] === undefined || Number.isSafeInteger(v[key]) && (v[key] as number) >= 0)
+const timestamp = (v: Record<string, unknown>) => v.refreshed_at === undefined || typeof v.refreshed_at === 'string' && Number.isFinite(Date.parse(v.refreshed_at))
+export function isServicesResponse(value: unknown): value is ServicesResponse {
+  if (!object(value) || !timestamp(value)) return false
+  if (value.services === null) return true
+  const s = value.services
+  if (!object(s)) return false
+  if (!['doh', 'unbound', 'ntp', 'radius'].every((key) => object(s[key]) && booleans(s[key] as Record<string, unknown>, ['feature_enabled', 'global_policy']))) return false
+  if (!['selected_resolvers', 'available_resolvers'].every((key) => s[key] === null || Array.isArray(s[key]) && (s[key] as unknown[]).every((row) => typeof row === 'string'))) return false
+  if (!booleans(s, ['doh_kill_switch', 'unbound_kill_switch', 'unbound_vpn_client', 'ntp_server_available']) || !counts(s, ['withheld_resolver_labels', 'custom_resolver_count', 'radius_client_entries', 'radius_user_entries', 'ntp_networks_omitted'])) return false
+  return s.ntp_networks == null || Array.isArray(s.ntp_networks) && s.ntp_networks.every((row: unknown) => object(row) && ['id', 'label', 'state'].every((key) => typeof row[key] === 'string'))
+}
+export function isDDNSResponse(value: unknown): value is DDNSResponse {
+  if (!object(value) || !timestamp(value)) return false
+  if (value.ddns === null) return true
+  const d = value.ddns
+  if (!object(d) || d.hostname !== undefined && typeof d.hostname !== 'string' || !booleans(d, ['enabled', 'ipv4_enabled', 'ipv6_enabled'])) return false
+  if (d.wan_binding === undefined) return true
+  const binding = d.wan_binding
+  if (!object(binding) || !['automatic', 'wan', 'unreported'].includes(binding.mode as string) || typeof binding.address_override !== 'boolean') return false
+  return binding.wan === undefined ? binding.mode !== 'wan' : object(binding.wan) && typeof binding.wan.id === 'string' && typeof binding.wan.name === 'string'
+}
+
+export function useNetworkServiceRead<T>(path: string, valid: (value: unknown) => value is T) {
+  const [observed, setObserved] = useState<{ path: string; value: T } | null>(null)
+  const view = observed?.path === path ? observed.value : null
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const [unsupported, setUnsupported] = useState(false)
@@ -26,15 +52,16 @@ export function useNetworkServiceRead<T>(path: string) {
       setLoading(true); setFailed(false); setUnsupported(false)
       try {
         const response = await api(path, { signal: controller.signal })
-        if (response.status === 404) { if (!controller.signal.aborted) { setView(null); setUnsupported(true) }; return }
+        if (response.status === 404) { if (!controller.signal.aborted) { setUnsupported(true) }; return }
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as T
-        if (!controller.signal.aborted) setView(next)
+        const next: unknown = await response.json()
+        if (!valid(next)) throw new Error('invalid response')
+        if (!controller.signal.aborted) setObserved({ path, value: next })
       } catch { if (!controller.signal.aborted) setFailed(true) }
       finally { if (!controller.signal.aborted) setLoading(false) }
     })()
     return () => controller.abort()
-  }, [path, revision])
+  }, [path, revision, valid])
   return { view, loading, failed, unsupported, reload: () => setRevision(value => value + 1) }
 }
 

@@ -3,13 +3,15 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { ContentSkeleton } from '@/components/Skeleton'
 import type { Anon } from '@/lib/anonymity'
-import { ddnsFamily, serviceState, useNetworkServiceRead, type DDNSResponse, type DDNSView } from '@/lib/network-service-read'
+import { isDDNSResponse, ddnsFamily, serviceState, useNetworkServiceRead, type DDNSResponse, type DDNSView } from '@/lib/network-service-read'
 
 export function DDNSDetail({ anon, onEdit }: { anon: Anon | null; onEdit?: () => void }) {
-  const { view, loading, failed, unsupported, reload } = useNetworkServiceRead<DDNSResponse>('/v1/fw-app/ddns')
+  const { view, loading, failed, unsupported, reload } = useNetworkServiceRead<DDNSResponse>('/v1/fw-app/ddns', isDDNSResponse)
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">DDNS</h1><Button size="sm" variant="secondary" disabled={loading} onClick={reload}>Reload status</Button></div>
     {onEdit ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onEdit}>Edit DDNS configuration</Button> : null}
+    {loading && view ? <p role="status" className="text-sm text-muted-foreground">Refreshing ddns; showing the previous response.</p> : null}
+    {unsupported && view ? <p role="status" className="text-sm text-muted-foreground">DDNS reads are unavailable on this server; showing the previous response.</p> : null}
     {failed ? <p role="status" className="text-sm text-destructive">DDNS could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
     {loading && !view ? <ContentSkeleton label="Loading DDNS" rows={3} /> : view?.ddns ? <DDNSSnapshot view={view.ddns} anon={anon} /> : !failed ? <p className="text-sm text-muted-foreground">{unsupported ? 'DDNS reads are unavailable on this server.' : 'DDNS settings are unavailable in this snapshot.'}</p> : null}
     <p className="text-xs text-muted-foreground">Reload reads the existing snapshot. It does not request a DDNS update.</p>

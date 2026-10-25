@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { createAnon } from './anonymity'
-import { ddnsFamily, globalServicePolicy, serviceState, type NetworkServicesView } from './network-service-read'
+import { isDDNSResponse, isServicesResponse, ddnsFamily, globalServicePolicy, serviceState, type NetworkServicesView } from './network-service-read'
 import { NetworkServicesSnapshot } from '@/tabs/NetworkServicesDetail'
 import { DDNSSnapshot } from '@/tabs/DDNSDetail'
 
@@ -62,4 +62,17 @@ describe('network service read models', () => {
     expect(html).toContain('Disabled')
     expect(view.hostname).toBe('synthetic.private.example.invalid')
   })
+})
+
+it('validates service observations without coercing malformed booleans or inventories', () => {
+  const services = { doh: {}, unbound: {}, ntp: {}, radius: {}, selected_resolvers: null, available_resolvers: [], radius_client_entries: 0 }
+  expect(isServicesResponse({ services })).toBe(true)
+  expect(isServicesResponse({ services: null })).toBe(true)
+  for (const value of [{}, { services: { ...services, doh: { feature_enabled: 'false' } } }, { services: { ...services, selected_resolvers: {} } }, { services: { ...services, ntp_networks: [null] } }, { services: { ...services, radius_client_entries: -1 } }]) expect(isServicesResponse(value)).toBe(false)
+})
+it('validates DDNS binding presence instead of presenting omitted overrides as false', () => {
+  expect(isDDNSResponse({ ddns: null })).toBe(true)
+  expect(isDDNSResponse({ ddns: {} })).toBe(true)
+  expect(isDDNSResponse({ ddns: { enabled: false, wan_binding: { mode: 'automatic', address_override: false } } })).toBe(true)
+  for (const ddns of [{ enabled: 'false' }, { hostname: {} }, { wan_binding: { mode: 'automatic' } }, { wan_binding: { mode: 'wan', address_override: false } }]) expect(isDDNSResponse({ ddns })).toBe(false)
 })
