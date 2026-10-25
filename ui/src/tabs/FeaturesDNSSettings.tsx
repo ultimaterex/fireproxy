@@ -10,6 +10,7 @@ import { api } from '@/lib/api'
 
 const SECTION_HEADER = 'px-6 pt-6 pb-4'
 const SECTION_TITLE = 'text-xl font-normal leading-8 text-muted-foreground'
+const FEATURE_LABELS = new Map([['adblock', 'Ad block'], ['safe_search', 'Safe search'], ['family_protect', 'Family protect'], ['unbound', 'Unbound'], ['doh', 'DNS over HTTPS']])
 
 type Feature = {
   id: string
@@ -106,7 +107,7 @@ function statusLabel(state: string): string {
   }
 }
 
-export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
+export function FeaturesDNSSettingsPage({ onBack, anonymous = false }: { onBack: () => void; anonymous?: boolean }) {
   const [view, setView] = useState<FeaturesView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -136,7 +137,7 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
   }, [load])
 
   async function toggle(feature: Feature, enabled: boolean) {
-    if (applying.current || busy || loading || error || needsReload || !feature.known || view?.status.state !== 'lan-ok' || !feature.writable) return
+    if (anonymous || applying.current || busy || loading || error || needsReload || !feature.known || view?.status.state !== 'lan-ok' || !feature.writable) return
     if (feature.confirm && !window.confirm(`${enabled ? 'Enable' : 'Disable'} ${feature.label}?`)) {
       return
     }
@@ -167,7 +168,10 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
   }
 
   const lanOK = view?.status.state === 'lan-ok'
-  const dohServers = view?.dns.doh_selected?.length ? view.dns.doh_selected.join(', ') : '—'
+  const dohServers = view?.dns.doh_selected?.length ? view.dns.doh_selected.map((label, i) => anonymous ? `Resolver ${i + 1}` : label).join(', ') : '—'
+  const featureLabel = (feature: Feature, index: number) => anonymous ? (FEATURE_LABELS.get(feature.id) ?? `Feature ${index + 1}`) : feature.label
+  const unboundSummary = view?.dns.unbound_summary
+  const safeUnboundSummary = anonymous && unboundSummary && !/^(on|off|unknown)( · vpnClient (on|off|unknown))?$/i.test(unboundSummary) ? 'Reported' : unboundSummary
 
   return (
     <div className="space-y-4">
@@ -184,11 +188,12 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
         <Button size="sm" variant="secondary" disabled={loading || busy} onClick={() => void load(true)}>Reload features</Button>
       </div>
 
-      {error ? <p role="status" className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p role="status" className="text-sm text-destructive">{anonymous ? 'Feature request failed. Previous observations retained; reload features to try again.' : error}</p> : null}
+      {anonymous ? <p className="text-sm text-muted-foreground">Feature changes are disabled in anonymity mode.</p> : null}
       {needsReload ? <p className="text-sm text-muted-foreground">A feature change was attempted. Reload features explicitly before another action; the previous state is retained.</p> : null}
       {view && !lanOK ? (
         <p className="rounded-md border px-3 py-2 text-sm text-muted-foreground">
-          {statusLabel(view.status.state)}
+          {anonymous && !['lan-down', 'error', 'unpaired'].includes(view.status.state) ? 'Control unavailable' : statusLabel(view.status.state)}
         </p>
       ) : null}
 
@@ -200,16 +205,16 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
           {loading && !view ? (
             <ContentSkeleton label="Loading features and DNS" />
           ) : (
-            (view?.features ?? []).map((feature) => (
+            (view?.features ?? []).map((feature, index) => (
               <div
                 key={feature.id}
                 className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-6 py-3 text-sm"
               >
-                <div>{feature.label}{feature.known && feature.source === 'dynamic' ? <p className="text-xs text-muted-foreground">Cached dynamic override; runtime flag unavailable</p> : null}</div>
+                <div>{featureLabel(feature, index)}{feature.known && feature.source === 'dynamic' ? <p className="text-xs text-muted-foreground">Cached dynamic override; runtime flag unavailable</p> : null}</div>
                 {!feature.known ? <span className="text-xs text-muted-foreground">Unknown</span> : <Switch
                   checked={feature.enabled}
-                  disabled={busy || loading || !!error || needsReload || !lanOK || !feature.writable}
-                  aria-label={feature.label}
+                  disabled={anonymous || busy || loading || !!error || needsReload || !lanOK || !feature.writable}
+                  aria-label={featureLabel(feature, index)}
                   onCheckedChange={(enabled) => void toggle(feature, enabled)}
                 />}
               </div>
@@ -223,7 +228,7 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
           <CardTitle className={SECTION_TITLE}>DNS</CardTitle>
         </CardHeader>
         <CardContent className="divide-y px-0">
-          <Meta label="Unbound" value={view?.dns.unbound_summary.replace(/\bvpnClient\b/g, 'VPN client') || '—'} />
+          <Meta label="Unbound" value={safeUnboundSummary?.replace(/\bvpnClient\b/g, 'VPN client') || '—'} />
           <Meta label="DoH" value={view?.dns.doh_enabled == null ? 'Unknown' : view.dns.doh_enabled ? 'On' : 'Off'} />
           <Meta label="Servers" value={dohServers} />
           <Meta label="Config" value="Coming soon" />

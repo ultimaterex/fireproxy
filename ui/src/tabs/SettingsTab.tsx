@@ -164,7 +164,7 @@ export function SettingsTab({
   }
 
   if (open === 'features-dns' && fwApp?.enabled) {
-    return <FeaturesDNSSettingsPage onBack={() => setOpen(null)} />
+    return <FeaturesDNSSettingsPage anonymous={!!anon} onBack={() => setOpen(null)} />
   }
 
   async function toggle(id: string, enabled: boolean) {
