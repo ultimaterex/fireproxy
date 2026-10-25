@@ -1,6 +1,7 @@
 package unifi
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,57 @@ import (
 
 	"fireproxy/pkg/inventory"
 )
+
+func TestClientObservationPresenceSurvivesParseCloneAndJSON(t *testing.T) {
+	for _, test := range []struct {
+		body  []byte
+		known bool
+	}{{nil, false}, {[]byte(`{}`), false}, {[]byte(`{"data":null}`), false}, {[]byte(`{"data":[]}`), true}} {
+		snap, err := BuildSnapshot(mustRead(t, "info.json"), mustRead(t, "sites.json"), mustRead(t, "devices.json"), [][]byte{mustRead(t, "device-root.json")}, test.body)
+		if err != nil || len(snap.Switches) != 1 {
+			t.Fatalf("parse %v %+v", err, snap)
+		}
+		if (snap.Switches[0].Clients != nil) != test.known {
+			t.Fatalf("collection presence lost for %s", test.body)
+		}
+		cloned := cloneSwitches(snap.Switches)
+		encoded, err := json.Marshal(cloned[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var row map[string]json.RawMessage
+		if json.Unmarshal(encoded, &row) != nil {
+			t.Fatal("invalid serialized switch")
+		}
+		want := "null"
+		if test.known {
+			want = "[]"
+		}
+		if string(row["clients"]) != want {
+			t.Fatalf("known empty/unavailable collapsed: %s", encoded)
+		}
+	}
+}
+
+func TestKnownEmptyPortMACObservationSurvivesClone(t *testing.T) {
+	for _, known := range []bool{false, true} {
+		snap := Snapshot{Switches: []inventory.Switch{{MAC: "02:00:00:00:00:20", Ports: []inventory.SwitchPort{{ID: "1"}}}}}
+		macTable := ""
+		if known {
+			macTable = `,"mac_table":[]`
+		}
+		ApplyClassicUplinks(&snap, []byte(`{"data":[{"mac":"02:00:00:00:00:20"`+macTable+`}]}`))
+		cloned := cloneSwitches(snap.Switches)
+		encoded, _ := json.Marshal(cloned[0].Ports[0])
+		want := `"clients":null`
+		if known {
+			want = `"clients":[]`
+		}
+		if !strings.Contains(string(encoded), want) {
+			t.Fatalf("port presence collapsed %s", encoded)
+		}
+	}
+}
 
 func mustRead(t *testing.T, name string) []byte {
 	t.Helper()

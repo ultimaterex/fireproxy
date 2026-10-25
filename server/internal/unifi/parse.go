@@ -276,11 +276,13 @@ func BuildSnapshot(info, sites, deviceList []byte, details [][]byte, clients []b
 			snap.Switches = append(snap.Switches, sw)
 		}
 	}
+	clientsReported := false
 	if len(clients) > 0 {
 		var cp page[clientRow]
 		if err := json.Unmarshal(clients, &cp); err != nil {
 			return Snapshot{}, err
 		}
+		clientsReported = cp.Data != nil
 		for _, c := range cp.Data {
 			mac := NormalizeMAC(c.MACAddress)
 			if mac == "" {
@@ -300,8 +302,8 @@ func BuildSnapshot(info, sites, deviceList []byte, details [][]byte, clients []b
 		idByMAC[mac] = id
 	}
 	for i := range snap.Switches {
-		if id := idByMAC[snap.Switches[i].MAC]; id != "" {
-			snap.Switches[i].Clients = append([]string(nil), snap.ClientsByDeviceID[id]...)
+		if id := idByMAC[snap.Switches[i].MAC]; id != "" && clientsReported {
+			snap.Switches[i].Clients = append([]string{}, snap.ClientsByDeviceID[id]...)
 		}
 	}
 	return snap, nil
@@ -393,6 +395,13 @@ func ApplyClassicUplinks(snap *Snapshot, raw []byte) {
 }
 
 func applyClassicPortClients(sw *inventory.Switch, d classicDev) {
+	if d.MacTable != nil {
+		for i := range sw.Ports {
+			if sw.Ports[i].Clients == nil {
+				sw.Ports[i].Clients = []string{}
+			}
+		}
+	}
 	for _, e := range d.MacTable {
 		mac := strings.ToUpper(strings.TrimSpace(e.MAC))
 		if mac == "" || e.PortIdx <= 0 || strings.EqualFold(mac, sw.MAC) {

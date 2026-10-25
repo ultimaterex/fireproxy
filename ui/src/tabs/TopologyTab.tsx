@@ -873,7 +873,8 @@ function openSwitchClients(
   sw: Switch,
   macs: string[],
 ) {
-  if (!clientsSupported(sw)) return
+  // Callers gate the exact node or port observation. A known port list can
+  // exist even when the independent node-level inventory was unavailable.
   onOpen({
     macs,
     switchMac: sw.mac,
@@ -882,7 +883,7 @@ function openSwitchClients(
 }
 
 function clientsSupported(sw: Switch): boolean {
-  return sw.capabilities?.clients !== false
+  return sw.capabilities?.clients !== false && sw.clients != null
 }
 
 function portClientsSupported(sw: Switch): boolean {
@@ -916,7 +917,7 @@ function ClientsMetaRow({
   onOpenClients: (info: { macs: string[]; switchMac: string; switchName: string }) => void
   onSelectDevice?: (mac: string, label: string) => void
 }) {
-  if (!supported) return <MetaRow label="Clients" value="Unsupported" />
+  if (!supported) return <MetaRow label="Clients" value="Unavailable" />
   if (macs.length === 1) {
     const mac = macs[0]
     const label = clientsLabel(macs, devices)
@@ -1060,7 +1061,7 @@ function APDetail({
         root="Topology"
         leaf={sw.name ?? sw.mac}
         onRoot={onBack}
-        trailing={<DeviceCount n={clients.length} onClick={() => openSwitchClients(onOpenClients, sw, clients)} />}
+        trailing={clientsSupported(sw) ? <DeviceCount n={clients.length} onClick={() => openSwitchClients(onOpenClients, sw, clients)} /> : undefined}
       />
       )}
       <Card className="gap-0 py-0">
@@ -1075,8 +1076,9 @@ function APDetail({
               name={sw.name ?? sw.mac}
               ip={sw.ip ?? '—'}
               model={sw.model}
-              devices={clients.length}
-              onDevices={() => openSwitchClients(onOpenClients, sw, clients)}
+              devices={clientsSupported(sw) ? clients.length : undefined}
+              clientsUnsupported={!clientsSupported(sw)}
+              onDevices={clientsSupported(sw) ? () => openSwitchClients(onOpenClients, sw, clients) : undefined}
             />
           </div>
         </CardContent>
@@ -1151,7 +1153,7 @@ function DeviceHead({
           <span className="font-medium">{name}</span>
         )}
         {clientsUnsupported ? (
-          <span className="text-xs text-muted-foreground/60">Clients unsupported</span>
+          <span className="text-xs text-muted-foreground/60">Client inventory unavailable</span>
         ) : devices != null && onDevices ? (
           <DeviceCount n={devices} onClick={onDevices} />
         ) : null}
@@ -1712,7 +1714,7 @@ function PortDetail({
   const [dir, setDir] = useNavigationViewState<'in' | 'out'>('topology.dir', 'in')
   const uplink = !!(port.uplink || (sw.uplink_port != null && port.id === sw.uplink_port))
   const staticBind = uplink && !!sw.uplink_static
-  const canPortClients = portClientsSupported(sw)
+  const canPortClients = portClientsSupported(sw) && port.clients != null
   const macs = (port.clients ?? []).filter(
     (m) => !boxMacs.has(m.toUpperCase()) && m.toUpperCase() !== sw.mac.toUpperCase(),
   )

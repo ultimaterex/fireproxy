@@ -274,7 +274,7 @@ export type SwitchPort = {
   poe_mode?: string
   sfp?: boolean
   uplink?: boolean
-  clients?: string[]
+  clients?: string[] | null
   rx_bytes?: number
   tx_bytes?: number
   rx_unicast?: number
@@ -323,7 +323,7 @@ export type Switch = {
   radios?: { band: string; channel?: number; width_mhz?: number }[]
   poe?: SwitchPoE
   acl?: SwitchACL
-  clients?: string[]
+  clients?: string[] | null
   capabilities?: { clients?: boolean; port_clients?: boolean }
 }
 

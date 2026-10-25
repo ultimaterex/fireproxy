@@ -230,7 +230,7 @@ type Switch struct {
 	Radios       []Radio             `json:"radios,omitempty"`
 	PoE          *SwitchPoE          `json:"poe,omitempty"`
 	ACL          *SwitchACL          `json:"acl,omitempty"`
-	Clients      []string            `json:"clients,omitempty"`
+	Clients      []string            `json:"clients"`                // null: unreported; []: reported empty association list
 	ClientVLANs  map[string][]int    `json:"client_vlans,omitempty"` // uppercase MAC -> vlanIds from Switch X
 	Capabilities *SwitchCapabilities `json:"capabilities,omitempty"`
 }
@@ -259,7 +259,7 @@ type SwitchPort struct {
 	PoEMode     string   `json:"poe_mode,omitempty"`
 	SFP         bool     `json:"sfp,omitempty"`
 	Uplink      bool     `json:"uplink,omitempty"`
-	Clients     []string `json:"clients,omitempty"`
+	Clients     []string `json:"clients"` // preserve reported empty versus unavailable
 	RxBytes     int64    `json:"rx_bytes,omitempty"`
 	TxBytes     int64    `json:"tx_bytes,omitempty"`
 	RxUnicast   int64    `json:"rx_unicast,omitempty"`
