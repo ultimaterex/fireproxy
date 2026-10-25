@@ -236,6 +236,7 @@ export function DeviceDetail({
   const [dnsBusy, setDnsBusy] = useState(false)
   const [hostPol, setHostPol] = useState<FwAppHostPolicy | null>(null)
   const [polBusy, setPolBusy] = useState(false)
+  const [polUncertain, setPolUncertain] = useNavigationViewState('device.policyUncertain', false)
   const [draftNote, setDraftNote] = useState('')
 
   const groupTags = useMemo(
@@ -425,9 +426,8 @@ export function DeviceDetail({
     note?: string
     tags?: string[]
   }) {
-    if (!controlReady || polBusy || !hostPol) return
+    if (!controlReady || polBusy || polUncertain || !hostPol) return
     const prev = hostPol
-    setHostPol(applyPolicyPatchOptimistic(hostPol, patch))
     setPolBusy(true)
     try {
       const r = await api('/v1/fw-app/hosts/policy', {
@@ -440,36 +440,41 @@ export function DeviceDetail({
         error?: string
         policy?: FwAppHostPolicy
       }
-      if (!r.ok) {
+      if (!r.ok || !body.policy || body.policy.mac?.toUpperCase() !== device.mac.toUpperCase() || !hostPolicyMatchesPatch(body.policy, patch)) {
         setHostPol(prev)
-        setToast(body.error || 'Policy failed')
+        setPolUncertain(true)
+        setToast('Policy outcome could not be confirmed. Reload policy before another edit.')
         return
       }
-      if (body.policy) {
-        setHostPol(body.policy)
-        setDraftNote(body.policy.note ?? '')
-        if (patch.tags) onGroupUpdated?.(device.mac, body.policy.tags ?? patch.tags)
-      }
-      const get = await api(`/v1/fw-app/hosts/policy?mac=${encodeURIComponent(device.mac)}`, {
-        cache: 'no-store',
-      })
-      const got = (await get.json().catch(() => ({}))) as { policy?: FwAppHostPolicy }
-      const next = pickHostPolicy(got.policy, body.policy, patch)
-      if (next) {
-        setHostPol(next)
-        setDraftNote(next.note ?? '')
-        if (patch.tags) onGroupUpdated?.(device.mac, next.tags ?? patch.tags)
-      }
+      setHostPol(body.policy)
+      setDraftNote(body.policy.note ?? '')
+      if (patch.tags) onGroupUpdated?.(device.mac, body.policy.tags ?? [])
     } catch {
       setHostPol(prev)
-      setToast('Policy failed')
+      setPolUncertain(true)
+      setToast('Policy outcome could not be confirmed. Reload policy before another edit.')
     } finally {
       setPolBusy(false)
     }
   }
 
+  async function reloadPolicy() {
+    if (polBusy) return
+    setPolBusy(true)
+    try {
+      const r = await api(`/v1/fw-app/hosts/policy?mac=${encodeURIComponent(device.mac)}&refresh=1`, { cache: 'no-store' })
+      const body = await r.json() as { policy?: FwAppHostPolicy }
+      if (!r.ok || !body.policy || body.policy.mac?.toUpperCase() !== device.mac.toUpperCase()
+          || typeof body.policy.monitor !== 'boolean' || typeof body.policy.isolated !== 'boolean') throw new Error('unavailable')
+      setHostPol(body.policy)
+      setDraftNote(body.policy.note ?? '')
+      setPolUncertain(false)
+    } catch { setToast('Policy could not be reloaded. Previous observations retained.') }
+    finally { setPolBusy(false) }
+  }
+
   async function saveNote() {
-    if (!controlReady || polBusy) return
+    if (!controlReady || polBusy || polUncertain) return
     await setPolicy({ note: draftNote.trim() })
   }
 
@@ -653,6 +658,10 @@ export function DeviceDetail({
         </Card>) : null}
         {section === 'protection' && device.dap ? <DeviceProtectionSummary timeZone={timeZone} dap={device.dap} /> : null}
         {section === 'protection' ? policyInputs : null}
+        {section === 'protection' && controlReady ? <div className="flex flex-wrap items-center justify-between gap-2">
+          <p role="status" className="text-sm text-muted-foreground">{polUncertain ? 'Policy outcome is uncertain. Previous observations shown; reload before another edit.' : 'Device policy observations; inherited enforcement may differ.'}</p>
+          <Button size="sm" variant="secondary" disabled={polBusy} onClick={() => void reloadPolicy()}>Reload policy</Button>
+        </div> : null}
         {section === 'protection' && controlReady && hostPol ? (
           <Card className="@container gap-0 py-0">
             <CardHeader className={SECTION_HEADER}>
@@ -666,7 +675,7 @@ export function DeviceDetail({
                   <Toggle
                     aria-label="Monitoring"
                     checked={hostPol.monitor}
-                    disabled={polBusy}
+                    disabled={polBusy || polUncertain}
                     onCheckedChange={(v) => void setPolicy({ monitor: v })}
                   />
                 </div>
@@ -674,10 +683,10 @@ export function DeviceDetail({
               <div className={ROW}>
                 <div className="text-muted-foreground">Ad Block device override<div className="text-xs">{protectionOverrideLabel(hostPol.adblock_state || (hostPol.adblock ? 'on' : 'unknown'))}</div></div>
                 <div className="flex justify-end">
-                  {onOpenProtectionScope ? <Button size="sm" variant="secondary" disabled={polBusy} onClick={() => onOpenProtectionScope('adblock')}>Edit scope</Button> : <Toggle
+                  {onOpenProtectionScope ? <Button size="sm" variant="secondary" disabled={polBusy || polUncertain} onClick={() => onOpenProtectionScope('adblock')}>Edit scope</Button> : <Toggle
                     aria-label={hostPol.adblock ? 'Adblock: use inherited policy' : 'Adblock: enable device override'}
                     checked={!!hostPol.adblock}
-                    disabled={polBusy}
+                    disabled={polBusy || polUncertain}
                     onCheckedChange={(v) => void setPolicy({ adblock: v })}
                   />}
                 </div>
@@ -688,7 +697,7 @@ export function DeviceDetail({
                   <Toggle
                     aria-label={hostPol.family ? 'Family: use inherited policy' : 'Family: enable device override'}
                     checked={!!hostPol.family}
-                    disabled={polBusy}
+                    disabled={polBusy || polUncertain}
                     onCheckedChange={(v) => void setPolicy({ family: v })}
                   />
                 </div>
@@ -699,7 +708,7 @@ export function DeviceDetail({
                   <Toggle
                     aria-label="Device isolation"
                     checked={hostPol.isolated}
-                    disabled={polBusy}
+                    disabled={polBusy || polUncertain}
                     onCheckedChange={(v) => {
                       const ok = window.confirm(
                         v
@@ -718,7 +727,7 @@ export function DeviceDetail({
                   <Toggle
                     aria-label="Device emergency access"
                     checked={!!hostPol.emergency}
-                    disabled={polBusy}
+                    disabled={polBusy || polUncertain}
                     onCheckedChange={(v) => {
                       const ok = window.confirm(
                         v
@@ -736,7 +745,7 @@ export function DeviceDetail({
                 <div className="min-w-0">
                   <Select
                     value={selectedGroupId || '__none__'}
-                    disabled={polBusy}
+                    disabled={polBusy || polUncertain}
                     onValueChange={(v) => {
                       const tags = v === '__none__' ? [] : [v]
                       void setPolicy({ tags })
@@ -764,12 +773,12 @@ export function DeviceDetail({
                     aria-label="Device note"
                     value={draftNote}
                     onChange={(e) => setDraftNote(e.target.value)}
-                    disabled={polBusy}
+                    disabled={polBusy || polUncertain}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') void saveNote()
                     }}
                   />
-                  <Button type="button" size="xs" disabled={polBusy} onClick={() => void saveNote()}>
+                  <Button type="button" size="xs" disabled={polBusy || polUncertain} onClick={() => void saveNote()}>
                     Save
                   </Button>
                 </div>
@@ -869,54 +878,16 @@ type HostPolicyPatch = {
   tags?: string[]
 }
 
-function applyPolicyPatchOptimistic(cur: FwAppHostPolicy, patch: HostPolicyPatch): FwAppHostPolicy {
-  let monitor = cur.monitor
-  let emergency = !!cur.emergency
-  if (patch.emergency === true) {
-    emergency = true
-    monitor = false
-  } else if (patch.emergency === false) {
-    emergency = false
-  }
-  if (patch.monitor === true) {
-    monitor = true
-    emergency = false
-  } else if (patch.monitor === false) {
-    monitor = false
-  }
-  return {
-    ...cur,
-    monitor,
-    emergency,
-    isolated: patch.isolation ?? cur.isolated,
-    adblock: patch.adblock ?? cur.adblock,
-    adblock_state: patch.adblock == null ? cur.adblock_state : patch.adblock ? 'on' : 'inherit',
-    family: patch.family ?? cur.family,
-    note: patch.note ?? cur.note,
-    tags: patch.tags ?? cur.tags,
-  }
-}
-
-function pickHostPolicy(
-  fetched: FwAppHostPolicy | undefined,
-  posted: FwAppHostPolicy | undefined,
-  patch: HostPolicyPatch,
-): FwAppHostPolicy | undefined {
-  if (fetched && hostPolicyMatchesPatch(fetched, patch)) return fetched
-  if (posted && hostPolicyMatchesPatch(posted, patch)) return posted
-  return posted ?? fetched
-}
-
 function hostPolicyMatchesPatch(pol: FwAppHostPolicy, patch: HostPolicyPatch): boolean {
-  if (patch.emergency != null && !!pol.emergency !== patch.emergency) return false
-  if (patch.emergency === true && patch.monitor == null && pol.monitor) return false
-  if (patch.monitor === true && patch.emergency == null && pol.emergency) return false
+  if (patch.emergency != null && pol.emergency !== patch.emergency) return false
+  if (patch.emergency === true && patch.monitor == null && pol.monitor !== false) return false
+  if (patch.monitor === true && patch.emergency == null && pol.emergency !== false) return false
   if (patch.monitor != null && pol.monitor !== patch.monitor) return false
   if (patch.isolation != null && pol.isolated !== patch.isolation) return false
-  if (patch.adblock != null && !!pol.adblock !== patch.adblock) return false
-  if (patch.family != null && !!pol.family !== patch.family) return false
+  if (patch.adblock != null && pol.adblock !== patch.adblock) return false
+  if (patch.family != null && pol.family !== patch.family) return false
   if (patch.note != null && (pol.note ?? '') !== patch.note) return false
-  if (patch.tags != null && (pol.tags ?? []).join('\0') !== patch.tags.join('\0')) return false
+  if (patch.tags != null && [...(pol.tags ?? [])].sort().join('\0') !== [...patch.tags].sort().join('\0')) return false
   return true
 }
 

@@ -333,6 +333,7 @@ func (s *Server) postFWAppHostDNS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getFWAppHostPolicy(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	svc := s.fwApp()
 	if svc == nil {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
@@ -343,9 +344,13 @@ func (s *Server) getFWAppHostPolicy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "mac required", http.StatusBadRequest)
 		return
 	}
-	if _, _, ok := svc.RulesSnapshot(); !ok {
+	if _, _, ok := svc.RulesSnapshot(); !ok || r.URL.Query().Get("refresh") == "1" {
 		if _, err := svc.RefreshRules(r.Context()); err != nil {
-			writeFWAppRulesErr(w, svc, err)
+			if errors.Is(err, fwapp.ErrNotPaired) {
+				writeFWAppRulesErr(w, svc, err)
+			} else {
+				writeJSON(w, http.StatusBadGateway, map[string]any{"error": "Device policy observations could not be refreshed"})
+			}
 			return
 		}
 	}

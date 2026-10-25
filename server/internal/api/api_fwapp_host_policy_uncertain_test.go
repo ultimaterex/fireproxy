@@ -115,3 +115,35 @@ func TestHostPolicyStaleRefreshIsNotSuccessfulHistoryOrRequestedCache(t *testing
 		t.Fatalf("uncertain write marked successful: %+v %v", rows, err)
 	}
 }
+
+func TestHostPolicyExplicitReloadForcesReadAndDoesNotWrite(t *testing.T) {
+	svc := fwAppTestPair(t, nil)
+	reads, writes := 0, 0
+	fail := false
+	svc.SetFetchInit(func(context.Context, fwapp.Creds) (json.RawMessage, error) {
+		reads++
+		if fail {
+			return nil, errors.New("unavailable")
+		}
+		return json.RawMessage(`{"hosts":[{"mac":"02:00:00:00:00:01","policy":{"monitor":true}}]}`), nil
+	})
+	svc.SetSendFn(func(context.Context, fwapp.Creds, string, map[string]any, string) (json.RawMessage, error) {
+		writes++
+		return nil, errors.New("unexpected write")
+	})
+	_, mux, _ := fwAppHistServer(t, svc, nil)
+	for _, tc := range []struct {
+		query         string
+		status, reads int
+		fail          bool
+	}{
+		{"", 200, 1, false}, {"", 200, 1, false}, {"&refresh=1", 200, 2, false}, {"&refresh=1", 502, 3, true},
+	} {
+		fail = tc.fail
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/v1/fw-app/hosts/policy?mac=02:00:00:00:00:01"+tc.query, nil))
+		if rr.Code != tc.status || reads != tc.reads || writes != 0 {
+			t.Fatalf("status=%d reads=%d writes=%d", rr.Code, reads, writes)
+		}
+	}
+}
