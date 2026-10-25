@@ -184,6 +184,7 @@ function App() {
   const [alarmNotifCount, setAlarmNotifCount] = useState(0)
   const [alarmNotifLimited, setAlarmNotifLimited] = useState(false)
   const [alarmNotifFromApi, setAlarmNotifFromApi] = useState(false)
+  const [alarmNotifFailed, setAlarmNotifFailed] = useState(false)
   const [alarmNotifLoading, setAlarmNotifLoading] = useState(false)
   const [alarmPreview, setAlarmPreview] = useState<AlarmSample[]>([])
   const [initRefreshing, setInitRefreshing] = useState(false)
@@ -720,27 +721,22 @@ function App() {
     if (!notifOpen) return
     let cancelled = false
     setAlarmNotifLoading(true)
+    setAlarmNotifFailed(false)
     void (async () => {
       try {
         const r = await api('/v1/alarms')
         if (cancelled) return
-        if (r.status === 404 || !r.ok) {
-          setAlarmNotifCount(0)
-          setAlarmPreview([])
-          setAlarmNotifFromApi(true)
-          return
-        }
+        if (!r.ok) throw new Error('Alarm read unavailable')
         const data = (await r.json()) as AlarmsView
         if (cancelled) return
-        setAlarmNotifCount(data.active_alarm_count ?? 0)
+        if (!Number.isSafeInteger(data.active_alarm_count) || data.active_alarm_count < 0 || !Array.isArray(data.new_alarms)) throw new Error('Invalid alarm response')
+        setAlarmNotifCount(data.active_alarm_count)
         setAlarmNotifLimited(alarmCountLimited(data.source, data.active_alarm_count ?? 0))
         setAlarmPreview((data.new_alarms ?? []).slice(0, 5))
         setAlarmNotifFromApi(true)
       } catch {
         if (!cancelled) {
-          setAlarmNotifCount(0)
-          setAlarmPreview([])
-          setAlarmNotifFromApi(true)
+          setAlarmNotifFailed(true)
         }
       } finally {
         if (!cancelled) setAlarmNotifLoading(false)
@@ -1020,6 +1016,7 @@ function App() {
                     <span className="font-mono text-xs tabular-nums text-muted-foreground">{formatAlarmCount(bellCount, alarmNotifFromApi && alarmNotifLimited)}</span>
                   ) : null}
                 </div>
+                {alarmNotifFailed ? <p role="status" className="border-b px-3 py-2 text-sm text-muted-foreground">Alarm reads are unavailable. {alarmNotifFromApi ? 'Showing the previous alarm count and any loaded preview.' : dashboard?.alarm_count != null ? 'Showing the dashboard alarm count; preview unavailable.' : 'The active alarm count is unknown.'}</p> : null}
                 {bellCount > 0 ? (
                   <div>
                     {alarmBellCount > 0 ? (
@@ -1031,8 +1028,8 @@ function App() {
                           </span>
                         </div>
                         <div className="px-1">
-                          {alarmNotifLoading && alarmPreview.length === 0 ? (
-                            <p className="px-1 py-2 text-sm text-muted-foreground">Loading…</p>
+                          {(alarmNotifLoading || alarmNotifFailed) && alarmPreview.length === 0 ? (
+                            <p className="px-1 py-2 text-sm text-muted-foreground">{alarmNotifLoading ? 'Loading…' : 'Alarm preview unavailable.'}</p>
                           ) : (
                             <AlarmInboxList
                               alarms={showAlarmPreview}
@@ -1109,7 +1106,7 @@ function App() {
                 ) : alarmNotifLoading ? (
                   <div className="px-3 py-2.5 text-sm text-muted-foreground">Loading…</div>
                 ) : (
-                  <div className="px-3 py-2.5 text-sm text-muted-foreground">No notifications</div>
+                  <div className="px-3 py-2.5 text-sm text-muted-foreground">{alarmNotifLoading ? 'Loading alarms…' : alarmNotifFailed ? 'No audit notifications. Alarm status unavailable.' : 'No notifications'}</div>
                 )}
                 <div className="border-t">
                   <button
