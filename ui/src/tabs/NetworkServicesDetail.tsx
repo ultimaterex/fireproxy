@@ -1,3 +1,4 @@
+import { SnapshotTime } from '@/components/SnapshotTime'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -7,7 +8,7 @@ import { useNavigationViewState } from '@/lib/navigation-view-state'
 import type { Anon } from '@/lib/anonymity'
 import { isServicesResponse, globalServicePolicy, serviceState, useNetworkServiceRead, type NetworkServicesView, type ServiceObservation, type ServicesResponse } from '@/lib/network-service-read'
 
-export function NetworkServicesDetail({ anon, onFeatures, onResolvers, onRecords }: { anon: Anon | null; onFeatures?: () => void; onResolvers?: () => void; onRecords?: () => void }) {
+export function NetworkServicesDetail({ anon, timeZone, onFeatures, onResolvers, onRecords }: { anon: Anon | null; timeZone?: string; onFeatures?: () => void; onResolvers?: () => void; onRecords?: () => void }) {
   const { view, loading, failed, unsupported, reload } = useNetworkServiceRead<ServicesResponse>('/v1/fw-app/services', isServicesResponse)
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Services</h1><div className="flex flex-wrap gap-2">{onFeatures ? <Button size="sm" variant="ghost" onClick={onFeatures}>Features &amp; DNS</Button> : null}<Button size="sm" variant="secondary" disabled={loading} onClick={reload}>Reload status</Button></div></div>
@@ -18,7 +19,7 @@ export function NetworkServicesDetail({ anon, onFeatures, onResolvers, onRecords
     {onRecords ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onRecords}>Custom DNS records</Button> : null}
     {loading && !view ? <ContentSkeleton label="Loading services" variant="cards" rows={2} /> : view?.services ? <NetworkServicesSnapshot services={view.services} anon={anon} /> : !failed ? <p className="text-sm text-muted-foreground">{unsupported ? 'Service reads are unavailable on this server.' : 'Service settings are unavailable in this snapshot.'}</p> : null}
     <p className="text-xs text-muted-foreground">Reported settings and NTP network overrides. Effective scope is unavailable.</p>
-    {view?.refreshed_at ? <p className="text-xs text-muted-foreground">Snapshot {anon ? 'Time hidden' : new Date(view.refreshed_at).toLocaleString()}</p> : null}
+    {view?.refreshed_at ? <SnapshotTime at={view.refreshed_at} timeZone={timeZone} anonymous={!!anon} /> : null}
   </div>
 }
 
