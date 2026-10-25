@@ -628,6 +628,12 @@ func applyRawHostPolicy(hp *HostPolicy, raw json.RawMessage) {
 	}
 	var fields map[string]any
 	if json.Unmarshal(raw, &fields) == nil && fields != nil {
+		hp.reported = map[string]any{}
+		for _, key := range []string{"monitor", "acl", "adblock", "family", "_note", "tags", "isolation"} {
+			if value, ok := fields[key]; ok {
+				hp.reported[key] = value
+			}
+		}
 		value, present := fields["adblock"]
 		hp.AdblockState, _ = scopePolicyState("adblock", "device", value, present)
 	}

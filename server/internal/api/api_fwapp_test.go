@@ -521,6 +521,9 @@ func TestFWAppHostPolicyAdblockFamilyOK(t *testing.T) {
 	var lastValue map[string]any
 	svc.SetSendFn(func(ctx context.Context, creds fwapp.Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
 		lastValue, _ = data["value"].(map[string]any)
+		if mtype == fwapp.MTypeSet {
+			initRaw = applyHostPolicyTestWrite(t, initRaw, target, lastValue)
+		}
 		return json.RawMessage(`{"code":200}`), nil
 	})
 	if _, err := svc.RefreshRules(context.Background()); err != nil {

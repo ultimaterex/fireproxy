@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
+	"sync"
 	"time"
 )
 
@@ -12,6 +14,7 @@ var ErrHostPolicyUncertain = errors.New("host policy was submitted but its refre
 
 // HostPolicy is device-level host policy from init (not an allow/block rule).
 type HostPolicy struct {
+	reported     map[string]any
 	MAC          string   `json:"mac"`
 	Label        string   `json:"label,omitempty"`
 	Monitor      bool     `json:"monitor"`
@@ -58,8 +61,12 @@ func (s *Service) LookupHostPolicy(mac string) (HostPolicy, bool) {
 	return HostPolicy{MAC: mac, Monitor: true}, true
 }
 
-// SetHostPolicy sends set/policy, then RefreshRules.
+var hostPolicyMutation sync.Mutex
+
+// SetHostPolicy confirms requested fields from fresh init, never an acknowledgement.
 func (s *Service) SetHostPolicy(ctx context.Context, mac string, patch HostPolicyPatch) error {
+	hostPolicyMutation.Lock()
+	defer hostPolicyMutation.Unlock()
 	mac, err := ParseMAC(mac)
 	if err != nil {
 		return err
@@ -99,24 +106,33 @@ func (s *Service) SetHostPolicy(ctx context.Context, mac string, patch HostPolic
 		}
 		value["tags"] = tags
 	}
-	if _, err := s.sendSet(ctx, mac, map[string]any{
+	s.mu.Lock()
+	generation := s.pairGeneration
+	s.mu.Unlock()
+	if _, err := s.sendSet(ctx, generation, mac, map[string]any{
 		"item":  "policy",
 		"value": value,
 	}); err != nil {
-		return err
+		return ErrHostPolicyUncertain
 	}
 	if _, err = s.RefreshRules(ctx); err != nil {
 		return ErrHostPolicyUncertain
 	}
-	s.overlayHostPolicy(mac, patch)
-	return nil
-}
-
-func (s *Service) overlayHostPolicy(mac string, patch HostPolicyPatch) {
-	if s == nil {
-		return
+	s.mu.Lock()
+	changed := generation != s.pairGeneration
+	s.mu.Unlock()
+	if changed {
+		return ErrHostPolicyUncertain
 	}
-	s.rules.PatchHost(mac, patch)
+	snap, _, ok := s.RulesSnapshot()
+	if ok {
+		for _, host := range snap.Hosts {
+			if host.MAC == mac && hostPolicyMatches(host.reported, value) {
+				return nil
+			}
+		}
+	}
+	return ErrHostPolicyUncertain
 }
 
 func applyHostPolicyPatch(hp HostPolicy, patch HostPolicyPatch) HostPolicy {
@@ -172,9 +188,14 @@ func (s *Service) SetEmergency(ctx context.Context, enabled bool, expireMinute i
 	return err
 }
 
-func (s *Service) sendSet(ctx context.Context, target string, data map[string]any) (json.RawMessage, error) {
+func (s *Service) sendSet(ctx context.Context, generation uint64, target string, data map[string]any) (json.RawMessage, error) {
 	if !s.secretsReady() {
 		return nil, fmt.Errorf("FIREPROXY_SECRETS_KEY required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if generation != s.pairGeneration {
+		return nil, ErrNotPaired
 	}
 	c, ok, err := s.vault.Load()
 	if err != nil {
@@ -185,19 +206,57 @@ func (s *Service) sendSet(ctx context.Context, target string, data map[string]an
 	}
 	raw, err := s.send(ctx, c, MTypeSet, data, target)
 	if err != nil {
-		s.mu.Lock()
 		s.lastPingOK = false
 		s.lastPingAt = time.Now().UTC()
 		s.state = "lan-down"
 		s.lastErr = err.Error()
-		s.mu.Unlock()
 		return nil, err
 	}
-	s.mu.Lock()
 	s.lastPingOK = true
 	s.lastPingAt = time.Now().UTC()
 	s.state = "lan-ok"
 	s.lastErr = ""
-	s.mu.Unlock()
 	return raw, nil
+}
+
+// Missing/null/malformed fields never confirm state. Tags are an unordered set.
+func hostPolicyMatches(reported, requested map[string]any) bool {
+	for key, want := range requested {
+		got, present := reported[key]
+		if !present {
+			return false
+		}
+		if key == "isolation" {
+			g, ok := got.(map[string]any)
+			if !ok {
+				return false
+			}
+			if !reflect.DeepEqual(g["external"], want.(map[string]any)["external"]) {
+				return false
+			}
+		} else if key == "tags" {
+			g, ok := got.([]any)
+			if !ok {
+				return false
+			}
+			w := want.([]string)
+			if len(g) != len(w) {
+				return false
+			}
+			counts := map[string]int{}
+			for _, tag := range w {
+				counts[tag]++
+			}
+			for _, tag := range g {
+				id, ok := tag.(string)
+				if !ok || counts[id] == 0 {
+					return false
+				}
+				counts[id]--
+			}
+		} else if !reflect.DeepEqual(got, want) {
+			return false
+		}
+	}
+	return true
 }

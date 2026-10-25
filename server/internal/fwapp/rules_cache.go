@@ -1,6 +1,7 @@
 package fwapp
 
 import (
+	"encoding/json"
 	"sync"
 	"time"
 )
@@ -68,6 +69,11 @@ func cloneRulesSnapshot(in RulesSnapshot) RulesSnapshot {
 		out.Hosts = make([]HostPolicy, len(in.Hosts))
 		for i, h := range in.Hosts {
 			out.Hosts[i] = h
+			if h.reported != nil {
+				raw, _ := json.Marshal(h.reported)
+				out.Hosts[i].reported = nil
+				_ = json.Unmarshal(raw, &out.Hosts[i].reported)
+			}
 			if h.Tags != nil {
 				out.Hosts[i].Tags = append([]string(nil), h.Tags...)
 			}

@@ -383,6 +383,9 @@ func TestFWAppHostPolicyAndEmergency(t *testing.T) {
 		lastItem, _ = data["item"].(string)
 		lastTarget = target
 		lastValue, _ = data["value"].(map[string]any)
+		if mtype == fwapp.MTypeSet {
+			initRaw = applyHostPolicyTestWrite(t, initRaw, target, lastValue)
+		}
 		return json.RawMessage(`{"code":200}`), nil
 	})
 	if _, err := svc.RefreshRules(context.Background()); err != nil {
