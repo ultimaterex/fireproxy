@@ -1,3 +1,4 @@
+import { isRegionsView } from '@/lib/creation-inventory'
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useRef, useState } from 'react'
@@ -37,7 +38,7 @@ export function RegionControls({ anon, onRules }: { anon: Anon | null; onRules: 
       try {
         const response = await api('/v1/fw-app/protection/regions', { signal: controller.signal })
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as RegionsView
+        const next: unknown = await response.json(); if (!isRegionsView(next)) throw new Error('invalid inventory')
         if (!controller.signal.aborted) { setView(next); setReview(false); if (explicitReload) setNeedsReload(false) }
       } catch { if (!controller.signal.aborted) { setFailed(true); setNeedsReload(true) } }
       finally { if (!controller.signal.aborted) setBusy(false) }

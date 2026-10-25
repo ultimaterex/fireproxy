@@ -1,3 +1,4 @@
+import { isAppBlockCreationView } from '@/lib/creation-inventory'
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -33,7 +34,7 @@ export function AppBlockCreate({ anon, onCancel, onRule }: { anon: Anon | null; 
       try {
         const response = await api('/v1/fw-app/protection/app-blocks', { signal: controller.signal })
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as AppBlockCreationView
+        const next: unknown = await response.json(); if (!isAppBlockCreationView(next)) throw new Error('invalid inventory')
         if (!controller.signal.aborted) { setView(next); if (explicitReload) { setNeedsReload(false); setMessage('') } }
       } catch { if (!controller.signal.aborted) setFailed(true) }
       finally { if (!controller.signal.aborted) setBusy(false) }
