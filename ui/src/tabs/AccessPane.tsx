@@ -1,3 +1,5 @@
+import { isAccessStatus, isAccessView, type AccessClient, type AccessView } from '@/lib/access'
+export type { AccessClient } from '@/lib/access'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -9,14 +11,12 @@ import { api } from '@/lib/api'
 import { isAnonymityOn, subscribeAnonymity } from '@/lib/anonymity-on'
 import type { FwAppStatus } from '@/lib/types'
 
-export type AccessClient = { id: string; name?: string; identity?: string; last_visit?: number; paired_at?: number; self?: boolean }
-type AccessView = { status: FwAppStatus; inventory?: { clients: AccessClient[]; omitted?: number }; refreshed_at?: string }
-
 export function AccessPane({ timeZone }: { timeZone?: string }) {
   const [status, setStatus] = useState<FwAppStatus | null>(null)
   const [view, setView] = useState<AccessView | null>(null)
   const [busy, setBusy] = useState(true)
   const [failed, setFailed] = useState(false)
+  const [unsupported, setUnsupported] = useState(false)
   const [anonymous, setAnonymous] = useState(isAnonymityOn)
   useEffect(() => subscribeAnonymity(() => setAnonymous(isAnonymityOn())), [])
   const load = useCallback(async () => {
@@ -25,7 +25,9 @@ export function AccessPane({ timeZone }: { timeZone?: string }) {
     try {
       const inventory = await api('/v1/fw-app/access')
       if (inventory.ok) {
-        const result = await inventory.json() as AccessView
+        const result: unknown = await inventory.json()
+        if (!isAccessView(result)) throw new Error('invalid inventory')
+        setUnsupported(false)
         setView(result)
         setStatus(result.status)
         return
@@ -33,8 +35,11 @@ export function AccessPane({ timeZone }: { timeZone?: string }) {
       if (inventory.status !== 404) throw new Error('inventory unavailable')
       const response = await api('/v1/fw-app/status')
       if (!response.ok) throw new Error('status unavailable')
-      setStatus(await response.json() as FwAppStatus)
-      setView(null)
+      const result: unknown = await response.json()
+      if (!isAccessStatus(result)) throw new Error('invalid status')
+      setStatus(result)
+      setUnsupported(true)
+      if (!result.paired) setView(null)
     } catch {
       setFailed(true)
     } finally {
@@ -47,7 +52,9 @@ export function AccessPane({ timeZone }: { timeZone?: string }) {
       <p className="text-sm text-muted-foreground">{busy && !status ? 'Reading paired app inventory.' : view?.inventory ? 'Paired apps reported by the router. Membership may be cached.' : 'Other paired apps and phones are unavailable from this source.'}</p>
       <Button size="sm" variant="secondary" disabled={busy} onClick={() => void load()}>Refresh</Button>
     </div>
-    {failed ? <p role="status" className="text-sm text-destructive">Connector status could not be refreshed{status ? '; showing the previous response.' : '.'}</p> : null}
+    {busy && view?.inventory ? <p role="status" className="text-sm text-muted-foreground">Refreshing access; showing the previous inventory.</p> : null}
+    {failed ? <p role="status" className="text-sm text-destructive">Access could not be refreshed{status ? '; showing previous observations.' : '. Connector and paired app status are unknown.'}</p> : null}
+    {unsupported ? <p role="status" className="text-sm text-muted-foreground">Paired app inventory is unavailable on this server.{view?.inventory ? ' Showing the previous inventory; connector status was read separately.' : ''}</p> : null}
     {status ? <ConnectorStatus status={status} anonymous={anonymous} /> : busy ? <ContentSkeleton label="Loading connector access" rows={2} /> : <p className="text-sm text-muted-foreground">Connector status unavailable</p>}
     {view?.inventory ? <PairedClients clients={view.inventory.clients} anonymous={anonymous} refreshedAt={view.refreshed_at} omitted={view.inventory.omitted} timeZone={timeZone} /> : null}
   </div>
