@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createAnon } from './anonymity'
-import { adjacentEventWindowEnd, eventWindowRange, displayedEvents, eventDate, eventOutcome } from './upstream-events'
+import { isUpstreamEventsView, adjacentEventWindowEnd, eventWindowRange, displayedEvents, eventDate, eventOutcome } from './upstream-events'
 import { EventCoverage, EventDetails } from '@/tabs/EventsTab'
 
 describe('upstream event display', () => {
@@ -62,4 +62,20 @@ describe('upstream event display', () => {
     expect(html).toContain('Unknown')
     expect(html).toContain('Failed')
   })
+})
+
+it('validates event source/window identity, records and response accounting', () => {
+  const query = { source: 'system' as const, begin: 1700000000000, end: 1700000100000 }
+  const row = { id: 'a'.repeat(64), timestamp: 1700000000, kind: 'state', value: -1, previous: 0 }
+  const view = { ...query, limit: 500, coverage: 'bounded', events: [row], response_rows: 1, response_limit_reached: false }
+  expect(isUpstreamEventsView(view, query)).toBe(true)
+  expect(isUpstreamEventsView({ ...query, limit: 500, coverage: 'bounded', events: [] }, query)).toBe(true)
+  expect(isUpstreamEventsView({ ...view, events: [], response_rows: 503, omitted: 500, rows_omitted: 3, response_limit_reached: true }, query)).toBe(true)
+  for (const value of [{ ...view, source: 'activity' }, { ...view, end: query.end + 1 }, { ...view, events: null }, { ...view, events: [null] }, { ...view, events: [row, row], response_rows: 2 }, { ...view, response_rows: 0 }, { ...view, response_limit_reached: true }, { ...view, events: [{ ...row, success: 'false' }] }, { ...view, events: [{ ...row, actor: {} }] }, { ...view, events: [{ ...row, timestamp: 1 }] }]) expect(isUpstreamEventsView(value, query)).toBe(false)
+})
+it('labels an invalid event timezone fallback as UTC', () => {
+  const html = renderToStaticMarkup(<EventDetails event={{ id: 'a', kind: 'state', timestamp: Date.parse('2026-10-25T01:00:00Z') / 1000 }} source="system" timeZone="invalid-zone" />)
+  expect(html).toContain('UTC')
+  expect(html).not.toContain('invalid-zone')
+  expect(html).toContain('Oct 25, 2026')
 })
