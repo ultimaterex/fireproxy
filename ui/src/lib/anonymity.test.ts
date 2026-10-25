@@ -29,6 +29,19 @@ import {
 import type { VPNInventory } from './types'
 
 describe('entity identity across routes', () => {
+  it('shifts aligned destination bounds and masks every target without changing source readings', () => {
+    const a = createAnon('device-destination-test-salt')
+    const coverage = { read: 24, unavailable: 0, empty_or_missing: 20, limit_reached: 1, invalid: 0 }
+    const source = { mac: '02:00:00:00:00:01', name: 'Synthetic device', destinations_24h: { begin: 1700000000, end: 1700003600, upload: coverage, download: coverage, rows: [{ id: 'private.example', name: 'private.example', region: 'PRIVATE REGION', country: 'NL', upload: 42 }] } }
+    const masked = anonymizeDevices(a, [source])[0]!.destinations_24h!
+    expect(masked.begin).toBe(a.shiftTS(source.destinations_24h.begin))
+    expect(masked.end).toBe(a.shiftTS(source.destinations_24h.end))
+    expect(JSON.stringify(masked)).not.toContain('private.example')
+    expect(JSON.stringify(masked)).not.toContain('PRIVATE REGION')
+    expect(masked.rows[0].upload).toBe(42)
+    expect(masked.rows[0].download).toBeUndefined()
+    expect(source.destinations_24h.rows[0].name).toBe('private.example')
+  })
   it('shifts every device traffic timestamp without modifying readings or fetched data', () => {
     const a = createAnon('device-traffic-test-salt')
     const device = { mac: '02:00:00:00:00:01', name: 'Synthetic device', traffic_24h: { begin: 1700000000, end: 1700003600, upload: 0, points: [{ ts: 1700000000, upload: 0 }, { ts: 1700003600, download: 40 }] } }

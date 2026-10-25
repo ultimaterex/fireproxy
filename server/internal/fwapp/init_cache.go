@@ -170,6 +170,21 @@ func cloneObservatoryDevice(d inventory.Device) inventory.Device {
 		out.UserTagIDs = append([]string(nil), d.UserTagIDs...)
 	}
 	out.TopDests = cloneRankedFlows(d.TopDests)
+	if d.Destinations24h != nil {
+		sample := *d.Destinations24h
+		sample.Rows = append([]inventory.DeviceDestination(nil), sample.Rows...)
+		for i := range sample.Rows {
+			if sample.Rows[i].Upload != nil {
+				value := *sample.Rows[i].Upload
+				sample.Rows[i].Upload = &value
+			}
+			if sample.Rows[i].Download != nil {
+				value := *sample.Rows[i].Download
+				sample.Rows[i].Download = &value
+			}
+		}
+		out.Destinations24h = &sample
+	}
 	out.Ports = inventory.CloneDevicePorts(d.Ports)
 	if d.Traffic24h != nil {
 		history := *d.Traffic24h

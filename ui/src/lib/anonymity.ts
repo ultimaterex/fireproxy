@@ -957,6 +957,15 @@ export function anonymizeDevices(anon: Anon, devs: Device[], cidrs: CidrMap[] = 
       points: d.traffic_24h.points.map((point) => ({ ...point, ts: anon.shiftTS(point.ts) })),
     } : undefined,
     top_dests: d.top_dests?.map((t) => fakeFlow(anon, t, 'dest', cidrs)),
+    destinations_24h: d.destinations_24h ? {
+      ...d.destinations_24h,
+      begin: anon.shiftTS(d.destinations_24h.begin),
+      end: anon.shiftTS(d.destinations_24h.end),
+      rows: d.destinations_24h.rows.map((row) => {
+        const fake = anon.fakeDest(row.name)
+        return { ...row, id: fake.domain, name: fake.domain, country: undefined, region: undefined }
+      }),
+    } : undefined,
   }))
 }
 

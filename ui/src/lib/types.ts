@@ -130,6 +130,7 @@ export type Device = {
   upload?: number
   download?: number
   traffic_24h?: DeviceTraffic
+  destinations_24h?: DeviceDestinations
   top_dests?: RankedFlow[]
   dap?: DAP
   ports?: DevicePorts
@@ -157,6 +158,8 @@ export type DevicePorts = { observed_at?: number; protocols: { protocol: 'tcp' |
 
 export type DeviceTrafficPoint = { ts: number; upload?: number; download?: number }
 export type DeviceTraffic = { begin: number; end: number; upload?: number; download?: number; points: DeviceTrafficPoint[] }
+export type DestinationCoverage = { read: number; unavailable: number; empty_or_missing: number; limit_reached: number; invalid: number }
+export type DeviceDestinations = { begin: number; end: number; upload: DestinationCoverage; download: DestinationCoverage; rows: { id: string; name: string; country?: string; region?: string; upload?: number; download?: number }[] }
 
 export type NetIface = {
   name: string

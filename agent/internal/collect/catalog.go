@@ -30,6 +30,7 @@ func (c *Collector) CollectCatalog(now time.Time) (inventory.Catalog, error) {
 	}
 	cat.Devices = devs
 	c.attachDeviceTraffic(now, cat.Devices)
+	c.attachDeviceDestinations(now, cat.Devices)
 
 	info, _ := c.Redis.HGetAll("sys:network:info")
 	cache, _ := c.Redis.HGetAll("event:state:cache")

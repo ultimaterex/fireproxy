@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 import { DeviceTrafficCard, DeviceProtectionSummary } from '@/components/DeviceActivity'
+import { DeviceDestinationsCard } from '@/components/DeviceDestinations'
 import { ReportedDevicePorts } from '@/components/ReportedDevicePorts'
 import { protectionOverrideLabel, type ProtectionService } from '@/lib/protection-scopes'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
@@ -83,6 +84,7 @@ export type DeviceDetailModel = {
   upload?: number
   download?: number
   traffic_24h?: Device['traffic_24h']
+  destinations_24h?: Device['destinations_24h']
   top_dests?: RankedFlow[]
   tx_kbps?: number
   rx_kbps?: number
@@ -133,6 +135,7 @@ export function deviceFromCatalog(
     download: cat.download,
     top_dests: cat.top_dests,
     traffic_24h: cat.traffic_24h,
+    destinations_24h: cat.destinations_24h,
     tx_kbps: cat.tx_kbps || wifi?.tx_kbps,
     rx_kbps: cat.rx_kbps || wifi?.rx_kbps,
     ssid: cat.ssid || wifi?.ssid,
@@ -783,7 +786,8 @@ export function DeviceDetail({
           </CardContent>
         </Card>) : null}
 
-        {section === 'activity' && device.top_dests?.length ? (
+        {section === 'activity' && device.destinations_24h ? <DeviceDestinationsCard value={device.destinations_24h} history={device.traffic_24h} timeZone={timeZone} /> : null}
+        {section === 'activity' && !device.destinations_24h && device.top_dests?.length ? (
           <Card className="@container min-w-0 gap-0 py-0">
             <CardHeader className={SECTION_HEADER}>
               <CardTitle className={SECTION_TITLE}>Top destinations</CardTitle>
@@ -839,7 +843,7 @@ export function DeviceDetail({
           </Card>
         ) : null}
         {section === 'activity' ? <>
-          {!device.top_dests?.length ? <Card className="gap-0 py-0"><CardContent className="px-4 py-4 text-sm text-muted-foreground">No destination sample reported.</CardContent></Card> : null}
+          {!device.destinations_24h && !device.top_dests?.length ? <Card className="gap-0 py-0"><CardContent className="px-4 py-4 text-sm text-muted-foreground">No destination sample reported.</CardContent></Card> : null}
           <div className="hidden min-w-0 space-y-4 lg:block">
             <Card className="@container gap-0 py-0"><CardHeader className="px-4 pt-4 pb-2"><CardTitle className="text-sm font-medium">Device</CardTitle></CardHeader><CardContent className="px-0 pb-2"><FactRows rows={[...identity.slice(0, 3), ...link.filter((row) => row.label === 'Network' || row.label === 'Port')]} /><div className="px-4 pt-2"><Button size="xs" variant="ghost" onClick={() => setSection('details')}>All details</Button></div></CardContent></Card>
             {device.dap ? <div className="space-y-1"><DeviceProtectionSummary timeZone={timeZone} dap={device.dap} /><Button size="xs" variant="ghost" onClick={() => setSection('protection')}>Open protection</Button></div> : null}
