@@ -251,27 +251,29 @@ type Radio struct {
 
 // SwitchPort is one physical port on a managed switch.
 type SwitchPort struct {
-	ID          string   `json:"id"`
-	Up          bool     `json:"up"`
-	SpeedMbps   int      `json:"speed_mbps,omitempty"`
-	PoEStatus   string   `json:"poe_status,omitempty"`
-	PoEW        float64  `json:"poe_w,omitempty"`
-	PoEMode     string   `json:"poe_mode,omitempty"`
-	SFP         bool     `json:"sfp,omitempty"`
-	Uplink      bool     `json:"uplink,omitempty"`
-	Clients     []string `json:"clients"` // preserve reported empty versus unavailable
-	RxBytes     int64    `json:"rx_bytes,omitempty"`
-	TxBytes     int64    `json:"tx_bytes,omitempty"`
-	RxUnicast   int64    `json:"rx_unicast,omitempty"`
-	TxUnicast   int64    `json:"tx_unicast,omitempty"`
-	RxBroadcast int64    `json:"rx_broadcast,omitempty"`
-	TxBroadcast int64    `json:"tx_broadcast,omitempty"`
-	RxMulticast int64    `json:"rx_multicast,omitempty"`
-	TxMulticast int64    `json:"tx_multicast,omitempty"`
-	RxDiscard   int64    `json:"rx_discard,omitempty"`
-	TxDiscard   int64    `json:"tx_discard,omitempty"`
-	RxError     int64    `json:"rx_error,omitempty"`
-	TxError     int64    `json:"tx_error,omitempty"`
+	ID              string   `json:"id"`
+	Up              bool     `json:"up"`
+	LinkUnknown     bool     `json:"link_unknown,omitempty"`
+	AssociationOnly bool     `json:"association_only,omitempty"`
+	SpeedMbps       int      `json:"speed_mbps,omitempty"`
+	PoEStatus       string   `json:"poe_status,omitempty"`
+	PoEW            float64  `json:"poe_w,omitempty"`
+	PoEMode         string   `json:"poe_mode,omitempty"`
+	SFP             bool     `json:"sfp,omitempty"`
+	Uplink          bool     `json:"uplink,omitempty"`
+	Clients         []string `json:"clients"` // preserve reported empty versus unavailable
+	RxBytes         int64    `json:"rx_bytes,omitempty"`
+	TxBytes         int64    `json:"tx_bytes,omitempty"`
+	RxUnicast       int64    `json:"rx_unicast,omitempty"`
+	TxUnicast       int64    `json:"tx_unicast,omitempty"`
+	RxBroadcast     int64    `json:"rx_broadcast,omitempty"`
+	TxBroadcast     int64    `json:"tx_broadcast,omitempty"`
+	RxMulticast     int64    `json:"rx_multicast,omitempty"`
+	TxMulticast     int64    `json:"tx_multicast,omitempty"`
+	RxDiscard       int64    `json:"rx_discard,omitempty"`
+	TxDiscard       int64    `json:"tx_discard,omitempty"`
+	RxError         int64    `json:"rx_error,omitempty"`
+	TxError         int64    `json:"tx_error,omitempty"`
 }
 
 // SwitchPoE is aggregate PoE draw for a switch.

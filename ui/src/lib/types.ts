@@ -268,6 +268,8 @@ export type VPNInventory = Provenance & {
 export type SwitchPort = {
   id: string
   up: boolean
+  link_unknown?: boolean
+  association_only?: boolean
   speed_mbps?: number
   poe_status?: string
   poe_w?: number

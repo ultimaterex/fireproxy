@@ -61,6 +61,41 @@ func TestKnownEmptyPortMACObservationSurvivesClone(t *testing.T) {
 	}
 }
 
+func TestAssociationMetadataCannotFabricateLinkUp(t *testing.T) {
+	sw := inventory.Switch{Ports: []inventory.SwitchPort{{ID: "1", Up: false}}}
+	ensurePort(&sw, "1", true)
+	if sw.Ports[0].Up || !sw.Ports[0].Uplink {
+		t.Fatal("uplink role replaced reported down state")
+	}
+	ensurePort(&sw, "9", false)
+	if len(sw.Ports) != 2 || sw.Ports[1].Up || !sw.Ports[1].LinkUnknown || !sw.Ports[1].AssociationOnly {
+		t.Fatalf("association synthesized active physical link %+v", sw.Ports)
+	}
+	var d classicDev
+	if json.Unmarshal([]byte(`{"ethernet_table":[{"num_port":2}]}`), &d) != nil {
+		t.Fatal("invalid fixture")
+	}
+	ports := classicAPPorts(d)
+	if len(ports) != 1 || ports[0].Up || !ports[0].LinkUnknown || ports[0].AssociationOnly {
+		t.Fatalf("hardware-only identity synthesized link state %+v", ports)
+	}
+}
+
+func TestIntegrationAndClassicLinkUnknownIsNotDown(t *testing.T) {
+	ports := mapPorts([]portRow{{Idx: 1, State: "UP"}, {Idx: 2, State: "DOWN"}, {Idx: 3, State: ""}, {Idx: 4, State: "UNKNOWN"}})
+	if !ports[0].Up || ports[0].LinkUnknown || ports[1].Up || ports[1].LinkUnknown || !ports[2].LinkUnknown || !ports[3].LinkUnknown {
+		t.Fatalf("link states %+v", ports)
+	}
+	var d classicDev
+	if json.Unmarshal([]byte(`{"port_table":[{"port_idx":1,"up":false},{"port_idx":2}]}`), &d) != nil {
+		t.Fatal("fixture")
+	}
+	ports = classicAPPorts(d)
+	if len(ports) != 2 || ports[0].LinkUnknown || ports[0].Up || !ports[1].LinkUnknown {
+		t.Fatalf("classic presence lost %+v", ports)
+	}
+}
+
 func mustRead(t *testing.T, name string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("testdata", filepath.Base(name)))

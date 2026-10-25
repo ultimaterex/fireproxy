@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { fmtBytes, preferredName } from '@/lib/format'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
-import { speedLabel } from '@/lib/ports'
+import { speedLabel, switchPortStatus } from '@/lib/ports'
 import { workspaceClients, workspacePorts } from '@/lib/switch-workspace'
 import type { Device, Switch } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -23,7 +23,7 @@ export function SwitchWorkspace({ sw, model, devices, onPortDetails, onOpenClien
   const byMac = new Map(devices.map((d) => [d.mac.toUpperCase(), d]))
   const management = byMac.get(sw.mac.toUpperCase())
   const stats = selected ? [
-    { label: 'Link', value: selected.up ? speedLabel(selected.speed_mbps) || 'Up' : 'Down' },
+    { label: 'Link', value: switchPortStatus(selected) === 'Up' ? speedLabel(selected.speed_mbps) || 'Up' : switchPortStatus(selected) },
     { label: 'Input counter', value: fmtBytes(selected.rx_bytes) },
     { label: 'Output counter', value: fmtBytes(selected.tx_bytes) },
     { label: 'PoE', value: selected.poe_w != null ? `${selected.poe_w.toFixed(1)} W` : selected.poe_status || '—' },
@@ -38,8 +38,9 @@ export function SwitchWorkspace({ sw, model, devices, onPortDetails, onOpenClien
       {ports.length ? <div className="grid grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))] gap-2" role="group" aria-label="Switch ports">{ports.map((port) => {
         const uplink = !!port.uplink || sw.uplink_port === port.id
         const PortIcon = port.sfp ? RectangleEllipsis : EthernetPort
-        return <button key={port.id} type="button" aria-label={`Port ${port.id}, ${port.up ? 'up' : 'down'}${uplink ? ', uplink' : ''}${port.sfp ? ', SFP' : ''}`} aria-pressed={selected?.id === port.id} onClick={() => setPort(selected?.id === port.id ? '' : port.id)} className={cn('flex min-w-0 flex-col items-center gap-1 rounded-lg border px-1 py-2 text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring', selected?.id === port.id && 'border-sky-400 bg-sky-400/10')}><span className="font-mono font-medium">{port.id}</span><PortIcon aria-hidden className={cn('size-5', port.up ? 'text-sky-400' : 'text-muted-foreground')} /><span className="text-[10px] text-muted-foreground">{port.up ? speedLabel(port.speed_mbps) || 'Up' : 'Down'}</span>{uplink ? <span className="text-[10px] text-sky-400">Uplink</span> : port.sfp ? <span className="text-[10px] text-muted-foreground">SFP</span> : null}</button>
+        return <button key={port.id} type="button" aria-label={`Port ${port.id}, ${switchPortStatus(port).toLowerCase()}${uplink ? ', uplink' : ''}${port.sfp ? ', SFP' : ''}`} aria-pressed={selected?.id === port.id} onClick={() => setPort(selected?.id === port.id ? '' : port.id)} className={cn('flex min-w-0 flex-col items-center gap-1 rounded-lg border px-1 py-2 text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring', selected?.id === port.id && 'border-sky-400 bg-sky-400/10')}><span className="font-mono font-medium">{port.id}</span><PortIcon aria-hidden className={cn('size-5', switchPortStatus(port) === 'Up' ? 'text-sky-400' : 'text-muted-foreground')} /><span className="text-[10px] text-muted-foreground">{switchPortStatus(port) === 'Up' ? speedLabel(port.speed_mbps) || 'Up' : switchPortStatus(port)}</span>{uplink ? <span className="text-[10px] text-sky-400">Uplink</span> : port.sfp ? <span className="text-[10px] text-muted-foreground">SFP</span> : null}</button>
       })}</div> : <p className="text-sm text-muted-foreground">Ports not reported.</p>}
+      {ports.some(port => port.association_only) ? <p className="text-xs text-muted-foreground">Some port identities were reported only by association records; physical inventory and link state are unverified for those ports.</p> : null}
       {selected ? <div className="space-y-3 border-t pt-3"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-medium">Port {selected.id}</h3><Button size="xs" variant="outline" onClick={() => onPortDetails(selected.id)}>Port details</Button></div><dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">{stats.map((stat) => <div key={stat.label}><dt className="text-[11px] text-muted-foreground">{stat.label}</dt><dd className="mt-1 font-mono text-xs tabular-nums [overflow-wrap:anywhere]">{stat.value}</dd></div>)}</dl></div> : null}
     </CardContent></Card>
 

@@ -164,10 +164,11 @@ func mapPorts(rows []portRow) []inventory.SwitchPort {
 	out := make([]inventory.SwitchPort, 0, len(rows))
 	for _, p := range rows {
 		sp := inventory.SwitchPort{
-			ID:        strconv.Itoa(p.Idx),
-			Up:        strings.EqualFold(p.State, "UP"),
-			SpeedMbps: p.SpeedMbps,
-			SFP:       strings.HasPrefix(strings.ToUpper(p.Connector), "SFP"),
+			ID:          strconv.Itoa(p.Idx),
+			Up:          strings.EqualFold(p.State, "UP"),
+			LinkUnknown: !strings.EqualFold(p.State, "UP") && !strings.EqualFold(p.State, "DOWN"),
+			SpeedMbps:   p.SpeedMbps,
+			SFP:         strings.HasPrefix(strings.ToUpper(p.Connector), "SFP"),
 		}
 		if p.PoE != nil {
 			sp.PoEMode = p.PoE.Standard
@@ -328,7 +329,7 @@ type classicDev struct {
 type classicPort struct {
 	PortIdx      int             `json:"port_idx"`
 	IsUplink     bool            `json:"is_uplink"`
-	Up           bool            `json:"up"`
+	Up           *bool           `json:"up"`
 	Speed        int             `json:"speed"`
 	LagMember    bool            `json:"lag_member"`
 	AggregatedBy json.RawMessage `json:"aggregated_by"`
@@ -445,10 +446,11 @@ func classicAPPorts(d classicDev) []inventory.SwitchPort {
 				continue
 			}
 			out = append(out, inventory.SwitchPort{
-				ID:        strconv.Itoa(p.PortIdx),
-				Up:        p.Up,
-				SpeedMbps: p.Speed,
-				Uplink:    p.IsUplink,
+				ID:          strconv.Itoa(p.PortIdx),
+				Up:          p.Up != nil && *p.Up,
+				LinkUnknown: p.Up == nil,
+				SpeedMbps:   p.Speed,
+				Uplink:      p.IsUplink,
 			})
 		}
 		return out
@@ -462,7 +464,7 @@ func classicAPPorts(d classicDev) []inventory.SwitchPort {
 		if n <= 0 {
 			n = 1
 		}
-		out = append(out, inventory.SwitchPort{ID: strconv.Itoa(n), Up: true})
+		out = append(out, inventory.SwitchPort{ID: strconv.Itoa(n), LinkUnknown: true})
 	}
 	return out
 }
@@ -472,12 +474,11 @@ func ensurePort(sw *inventory.Switch, id string, uplink bool) {
 		if sw.Ports[i].ID == id {
 			if uplink {
 				sw.Ports[i].Uplink = true
-				sw.Ports[i].Up = true
 			}
 			return
 		}
 	}
-	sw.Ports = append(sw.Ports, inventory.SwitchPort{ID: id, Up: true, Uplink: uplink})
+	sw.Ports = append(sw.Ports, inventory.SwitchPort{ID: id, Uplink: uplink, LinkUnknown: true, AssociationOnly: true})
 }
 
 func mergeClassicLags(sw *inventory.Switch, ports []classicPort) {

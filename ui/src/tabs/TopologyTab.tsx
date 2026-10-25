@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch as Toggle } from '@/components/ui/switch'
 import { fmtBytes, fmtCount, netLabel, preferredName } from '@/lib/format'
 import { makerLabel, makerLogo, switchMaker, type Maker } from '@/lib/maker'
-import { reportedRouterPorts, type RouterPort, managerKind, portChips, speedLabel, wanTypeLabel } from '@/lib/ports'
+import { reportedRouterPorts, type RouterPort, managerKind, portChips, speedLabel, switchPortStatus, wanTypeLabel } from '@/lib/ports'
 import type { BoxInfo, Device, IfaceStats, NetIface, Switch, SwitchPort, TopoNode, TopoView } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { VRack } from '@/vrack/VRack'
@@ -1214,8 +1214,8 @@ function ChassisPorts({
             <PortJack
               key={p.id}
               id={p.id}
-              kind={uplink || down ? 'link' : p.up ? 'up' : 'down'}
-              speed={p.up ? speedLabel(p.speed_mbps) : ''}
+              kind={p.link_unknown ? 'idle' : uplink || down ? 'link' : p.up ? 'up' : 'down'}
+              speed={p.link_unknown ? 'Unknown' : p.up ? speedLabel(p.speed_mbps) : ''}
               sfp={p.sfp}
               title={portTitle(
                 p,
@@ -1387,7 +1387,7 @@ function goldLinkSpeed(port: RouterPort, switches: Switch[]): string {
 }
 
 function portTitle(port: SwitchPort, link: boolean | 'uplink' | 'downlink', lag?: string[], staticBind?: boolean): string {
-  const speed = port.up ? speedLabel(port.speed_mbps) : ''
+  const speed = switchPortStatus(port) === 'Up' ? speedLabel(port.speed_mbps) : ''
   const role =
     link === 'downlink'
       ? ' · downlink'
@@ -1397,7 +1397,7 @@ function portTitle(port: SwitchPort, link: boolean | 'uplink' | 'downlink', lag?
           : ' · uplink'
         : ''
   const bond = lag && lag.length > 1 ? ` · LAG ${lag.join('+')}` : ''
-  return `Port ${port.id}${port.sfp ? ' · SFP' : ''}${speed ? ` · ${speed}` : ''}${role}${bond}`
+  return `Port ${port.id}${port.sfp ? ' · SFP' : ''}${speed ? ` · ${speed}` : ''}${role}${bond}${port.link_unknown ? ' · Link unknown' : ''}${port.association_only ? ' · association only' : ''}`
 }
 
 function GoldChassis({
@@ -1718,7 +1718,7 @@ function PortDetail({
   const macs = (port.clients ?? []).filter(
     (m) => !boxMacs.has(m.toUpperCase()) && m.toUpperCase() !== sw.mac.toUpperCase(),
   )
-  const speed = port.up ? speedLabel(port.speed_mbps) : ''
+  const speed = switchPortStatus(port) === 'Up' ? speedLabel(port.speed_mbps) : ''
   const poeOn = port.poe_status === 'delivering' || (port.poe_w != null && port.poe_w > 0)
   const stats = portStats(port, dir)
   const lag = lagPeers(sw, port.id)
@@ -1761,7 +1761,8 @@ function PortDetail({
 
       <Card className="gap-0 py-0">
         <CardContent className="divide-y px-0">
-          <MetaRow label="Status" value={port.up ? 'Up' : 'Down'} />
+          <MetaRow label="Status" value={switchPortStatus(port)} />
+          {port.association_only ? <MetaRow label="Port record" value="Association only; physical inventory unverified" /> : null}
           {port.sfp ? <MetaRow label="Media" value="SFP" /> : null}
           {speed ? <MetaRow label="Port speed" value={gbpsLabel(port.speed_mbps)} /> : null}
           {lag ? <MetaRow label="LAG" value={lag.join(' + ')} /> : null}

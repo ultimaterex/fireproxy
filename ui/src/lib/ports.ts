@@ -1,4 +1,8 @@
-import type { NetIface } from '@/lib/types'
+import type { NetIface, SwitchPort } from '@/lib/types'
+
+export function switchPortStatus(port?: SwitchPort): 'Up' | 'Down' | 'Link unknown' {
+  return !port || port.link_unknown ? 'Link unknown' : port.up ? 'Up' : 'Down'
+}
 
 export type GoldPort = { n: number; tagged: boolean; ok: boolean }
 
