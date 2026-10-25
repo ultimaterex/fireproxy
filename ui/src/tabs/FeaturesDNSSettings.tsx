@@ -43,6 +43,29 @@ type FeaturesResponse = {
   error?: string
 }
 
+const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+
+export function isFeaturesResponse(value: unknown): value is FeaturesResponse {
+  if (!object(value) || !object(value.status) || typeof value.status.state !== 'string' || !value.status.state.trim() || !Array.isArray(value.features) || !object(value.dns)) return false
+  const ids = new Set<string>()
+  for (const row of value.features) {
+    if (!object(row) || typeof row.id !== 'string' || !row.id.trim() || ids.has(row.id) || typeof row.label !== 'string' || !row.label.trim() || !['enabled', 'known', 'writable', 'confirm'].every(key => typeof row[key] === 'boolean') || row.source !== undefined && typeof row.source !== 'string') return false
+    ids.add(row.id)
+  }
+  const dns = value.dns
+  if (!['doh_known', 'unbound_known', 'config_writable'].every(key => typeof dns[key] === 'boolean')) return false
+  if (dns.doh_enabled !== undefined && typeof dns.doh_enabled !== 'boolean' || dns.doh_known && typeof dns.doh_enabled !== 'boolean') return false
+  if (dns.unbound_summary !== undefined && typeof dns.unbound_summary !== 'string' || dns.unbound_known && typeof dns.unbound_summary !== 'string') return false
+  for (const key of ['doh_selected', 'doh_all']) {
+    if (dns[key] != null && (!Array.isArray(dns[key]) || !dns[key].every(item => typeof item === 'string'))) return false
+  }
+  return true
+}
+
+function responseError(body: unknown, fallback: string): string {
+  return object(body) && typeof body.error === 'string' && body.error ? body.error : fallback
+}
+
 export function normalizeFeaturesView(body: FeaturesResponse): FeaturesView {
   return {
     status: {
@@ -95,16 +118,9 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
     setError(null)
     try {
       const r = await api(`/v1/fw-app/features${explicit ? '?refresh=1' : ''}`)
-      const body = (await r.json().catch(() => ({}))) as FeaturesResponse
-      if (!r.ok) {
-        if (body.status) {
-          const status = normalizeFeaturesView({ status: body.status }).status
-          setView((current) =>
-            current ? { ...current, status } : normalizeFeaturesView({ status }),
-          )
-        }
-        throw new Error(body.error || `features ${r.status}`)
-      }
+      const body: unknown = await r.json().catch(() => null)
+      if (!r.ok) throw new Error(responseError(body, `Features unavailable (${r.status}). Previous observations retained.`))
+      if (!isFeaturesResponse(body)) throw new Error('Feature observations could not be validated. Previous observations retained; reload features to try again.')
       setView(normalizeFeaturesView(body))
       if (explicit) setNeedsReload(false)
     } catch (e) {
@@ -133,16 +149,9 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled }),
       })
-      const body = (await r.json().catch(() => ({}))) as FeaturesResponse
-      if (!r.ok) {
-        if (body.status) {
-          const status = normalizeFeaturesView({ status: body.status }).status
-          setView((current) =>
-            current ? { ...current, status } : normalizeFeaturesView({ status }),
-          )
-        }
-        throw new Error(body.error || `save ${r.status}`)
-      }
+      const body: unknown = await r.json().catch(() => null)
+      if (!r.ok) throw new Error(responseError(body, `Feature change could not be confirmed (${r.status}). Reload features before another action.`))
+      if (!isFeaturesResponse(body)) throw new Error('Feature change could not be confirmed. Reload features before another action.')
       const next = normalizeFeaturesView(body)
       if (!next.features.some(row => row.id === feature.id && row.known && row.enabled === enabled)) throw new Error('Feature change could not be confirmed. Reload features before another action.')
       setView(next)

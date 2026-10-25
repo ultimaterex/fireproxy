@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest'
 
-import { normalizeFeaturesView } from './FeaturesDNSSettings'
+import { isFeaturesResponse, normalizeFeaturesView } from './FeaturesDNSSettings'
+
+describe('feature response validation', () => {
+  const row = { id: 'adblock', label: 'Ad block', known: true, enabled: false, writable: true, confirm: false }
+  const valid = { status: { state: 'lan-ok' }, features: [row], dns: { doh_known: false, unbound_known: false, config_writable: false, doh_selected: null } }
+  it('accepts reported false, unknown DNS and unpaired default rows', () => {
+    expect(isFeaturesResponse(valid)).toBe(true)
+    expect(isFeaturesResponse({ ...valid, status: { state: 'unpaired' }, features: [{ ...row, known: false, writable: false }] })).toBe(true)
+  })
+  it('rejects incomplete, duplicate and malformed observations before normalization', () => {
+    for (const value of [null, {}, { ...valid, status: null }, { ...valid, features: null }, { ...valid, features: [row, row] }, { ...valid, features: [{ ...row, enabled: 'false' }] }, { ...valid, features: [{ ...row, known: undefined }] }, { ...valid, dns: null }, { ...valid, dns: { ...valid.dns, doh_selected: [{}] } }, { ...valid, dns: { ...valid.dns, doh_known: true } }, { ...valid, dns: { ...valid.dns, unbound_known: true } }]) expect(isFeaturesResponse(value)).toBe(false)
+  })
+})
 
 describe('normalizeFeaturesView', () => {
   it('defaults missing feature and DNS data', () => {
