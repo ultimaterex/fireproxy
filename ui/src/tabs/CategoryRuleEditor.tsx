@@ -1,3 +1,4 @@
+import { isRuleConfigView, ruleConfigConfirmed } from '@/lib/rule-config-read'
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useRef, useState } from 'react'
@@ -9,7 +10,8 @@ import { api } from '@/lib/api'
 import { ruleScheduleLabel } from '@/lib/rule-metadata'
 import { initialCategoryRuleDraft, categoryRuleDraftChanges, type CategoryRuleConfigView, type CategoryRuleDraft } from '@/lib/category-rule-config'
 export function CategoryRuleEditor({ id, anon, timeZone }: { id: string; anon: Anon | null; timeZone?: string }) {
- const [view, setView] = useState<CategoryRuleConfigView | null>(null)
+ const [viewValue, setView] = useState<CategoryRuleConfigView | null>(null)
+ const view = isRuleConfigView(viewValue,id) ? viewValue : null
  const [draft, setDraft] = useState<CategoryRuleDraft>({ notes: '', scheduleMode: 'keep', cron: '', duration: '' })
  const [loading, setLoading] = useState(true)
  const [saving, setSaving] = useState(false)
@@ -29,13 +31,14 @@ export function CategoryRuleEditor({ id, anon, timeZone }: { id: string; anon: A
    try {
     const response = await api(path, { signal: controller.signal })
     if (!response.ok) throw new Error('unavailable')
-    const next = await response.json() as CategoryRuleConfigView
+    const next: unknown = await response.json()
+    if (!isRuleConfigView(next,id)) throw new Error('invalid observations')
     if (!controller.signal.aborted) { setView(next); setDraft(initialCategoryRuleDraft(next)); setReview(false); setNeedsReload(false) }
    } catch { if (!controller.signal.aborted) { setMessage('Category rule configuration could not be loaded.'); setNeedsReload(true) } }
    finally { if (!controller.signal.aborted) setLoading(false) }
   })()
   return () => controller.abort()
- }, [anonymous, path, revision])
+ }, [anonymous, path, revision, id])
  const changes = view ? categoryRuleDraftChanges(view, draft) : null
  const cancel = () => { if (view) setDraft(initialCategoryRuleDraft(view)); setReview(false); setMessage('') }
  const apply = async () => {
@@ -49,6 +52,7 @@ export function CategoryRuleEditor({ id, anon, timeZone }: { id: string; anon: A
     return
    }
    const result = await response.json() as { view: CategoryRuleConfigView }
+   if (!isRuleConfigView(result.view,id) || !ruleConfigConfirmed(view,result.view,changes.patch)) throw new Error('unconfirmed rule')
    setView(result.view); setDraft(initialCategoryRuleDraft(result.view)); setReview(false); setMessage('Stored category rule configuration verified by readback.')
   } catch { setNeedsReload(true); setMessage('Update outcome could not be confirmed. Reload before retrying; draft retained.') }
   finally { applying.current = false; setSaving(false) }

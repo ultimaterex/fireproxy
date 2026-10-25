@@ -1,3 +1,4 @@
+import { isRuleConfigView, ruleConfigConfirmed } from '@/lib/rule-config-read'
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useRef, useState } from 'react'
@@ -9,7 +10,8 @@ import { api } from '@/lib/api'
 import { ruleScheduleLabel } from '@/lib/rule-metadata'
 import { initialQueueRuleDraft, queueRuleDraftChanges, type QueueRuleConfigView, type QueueRuleDraft } from '@/lib/queue-rule-config'
 export function QueueRuleEditor({ id, anon, timeZone }: { id: string; anon: Anon | null; timeZone?: string }) {
- const [view, setView] = useState<QueueRuleConfigView | null>(null)
+ const [viewValue, setView] = useState<QueueRuleConfigView | null>(null)
+ const view = isRuleConfigView(viewValue,id) ? viewValue : null
  const [draft, setDraft] = useState<QueueRuleDraft>({ priority: '', rate: '', discipline: '' })
  const [loading, setLoading] = useState(true)
  const [saving, setSaving] = useState(false)
@@ -29,13 +31,14 @@ export function QueueRuleEditor({ id, anon, timeZone }: { id: string; anon: Anon
    try {
     const response = await api(path, { signal: controller.signal })
     if (!response.ok) throw new Error('unavailable')
-    const next = await response.json() as QueueRuleConfigView
+    const next: unknown = await response.json()
+    if (!isRuleConfigView(next,id)) throw new Error('invalid observations')
     if (!controller.signal.aborted) { setView(next); setDraft(initialQueueRuleDraft(next)); setReview(false); setNeedsReload(false) }
    } catch { if (!controller.signal.aborted) { setMessage('Queue rule configuration could not be loaded.'); setNeedsReload(true) } }
    finally { if (!controller.signal.aborted) setLoading(false) }
   })()
   return () => controller.abort()
- }, [anonymous, path, revision])
+ }, [anonymous, path, revision, id])
  const changes = view ? queueRuleDraftChanges(view, draft) : null
  const cancel = () => { if (view) setDraft(initialQueueRuleDraft(view)); setReview(false); setMessage('') }
  const apply = async () => {
@@ -49,6 +52,7 @@ export function QueueRuleEditor({ id, anon, timeZone }: { id: string; anon: Anon
     return
    }
    const result = await response.json() as { view: QueueRuleConfigView }
+   if (!isRuleConfigView(result.view,id) || !ruleConfigConfirmed(view,result.view,changes.patch)) throw new Error('unconfirmed rule')
    setView(result.view); setDraft(initialQueueRuleDraft(result.view)); setReview(false); setMessage('Stored queue rule configuration verified by readback.')
   } catch { setNeedsReload(true); setMessage('Update outcome could not be confirmed. Reload before retrying; draft retained.') }
   finally { applying.current = false; setSaving(false) }
