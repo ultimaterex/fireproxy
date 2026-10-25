@@ -1,3 +1,4 @@
+import { creationConfirmed } from '@/lib/creation-confirmation'
 import { isAppBlockCreationView } from '@/lib/creation-inventory'
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
 import { useEffect, useRef, useState } from 'react'
@@ -55,7 +56,7 @@ export function AppBlockCreate({ anon, onCancel, onRule }: { anon: Anon | null; 
         return
       }
       const result = await response.json() as AppBlockCreateResult
-      if (!result.rule?.rule.id || !/^[0-9]{1,20}$/.test(result.rule.rule.id)) throw new Error('unconfirmed')
+      if (!creationConfirmed('app',result,change.patch) || !result.rule?.rule.id || !/^[0-9]{1,20}$/.test(result.rule.rule.id)) throw new Error('unconfirmed')
       setView(result.view); setCreatedID(result.rule.rule.id); setApp(''); setReview(false)
       setMessage('Stored app block verified by readback. Effective blocking and cloud bundle readiness are not verified.')
     } catch { setMessage('Creation outcome could not be confirmed. Reload and inspect category rules before any further action. Draft retained.') }

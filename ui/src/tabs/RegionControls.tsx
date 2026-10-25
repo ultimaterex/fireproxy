@@ -1,3 +1,4 @@
+import { creationConfirmed } from '@/lib/creation-confirmation'
 import { isRegionsView } from '@/lib/creation-inventory'
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
 import { ContentSkeleton } from '@/components/Skeleton'
@@ -61,7 +62,7 @@ export function RegionControls({ anon, onRules }: { anon: Anon | null; onRules: 
         return
       }
       const result = await response.json() as { view: RegionsView; rule?: { rule?: { id?: string } } }
-      if (!result.rule?.rule?.id || !/^[0-9]{1,20}$/.test(result.rule.rule.id) || !result.view || !/^[a-f0-9]{64}$/.test(result.view.revision) || !Array.isArray(result.view.rules) || !Array.isArray(result.view.scopes)) throw new Error('unconfirmed')
+      if (!creationConfirmed('region',result,change.patch,view.rules.map(row=>row.rule.id)) || !result.rule?.rule?.id || !/^[0-9]{1,20}$/.test(result.rule.rule.id) || !result.view || !/^[a-f0-9]{64}$/.test(result.view.revision) || !Array.isArray(result.view.rules) || !Array.isArray(result.view.scopes)) throw new Error('unconfirmed')
       setView(result.view); setReview(false); setMode('rules'); setPage(0); setMessage('Stored region block verified by readback. Effective blocking is not verified.')
     } catch { setNeedsReload(true); setMessage('Creation outcome could not be confirmed. Reload and inspect existing rules before any further action.') }
     finally { applying.current = false; setSaving(false) }
