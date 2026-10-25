@@ -98,16 +98,24 @@ func parseUsage(data json.RawMessage) (UsageView, error) {
 			if len(series) > 64 {
 				return UsageView{}, fmt.Errorf("invalid daily bucket count")
 			}
+			seen := map[int64]bool{}
 			for _, pair := range series {
 				if len(pair) != 2 {
 					continue
 				}
 				ts := usageTime(pair[0])
-				value := usageNumber(pair[1])
-				if ts == nil || value == nil {
+				if ts == nil {
 					continue
 				}
 				stamp := int64(*ts)
+				if seen[stamp] {
+					return UsageView{}, fmt.Errorf("ambiguous daily usage bucket")
+				}
+				seen[stamp] = true
+				value := usageNumber(pair[1])
+				if value == nil {
+					continue
+				}
 				p := points[stamp]
 				if p == nil {
 					p = &UsagePoint{Timestamp: stamp}
