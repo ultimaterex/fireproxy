@@ -426,7 +426,7 @@ export function DeviceDetail({
     note?: string
     tags?: string[]
   }) {
-    if (!controlReady || polBusy || polUncertain || !hostPol) return
+    if (!controlReady || polBusy || polUncertain || !hostPol || Object.keys(patch).some((field) => hostPol.known?.[field] !== true)) return
     const prev = hostPol
     setPolBusy(true)
     try {
@@ -672,40 +672,40 @@ export function DeviceDetail({
               <div className={ROW}>
                 <div className="text-muted-foreground">Monitoring</div>
                 <div className="flex justify-end">
-                  <Toggle
+                  {hostPol.known?.monitor === true ? <Toggle
                     aria-label="Monitoring"
                     checked={hostPol.monitor}
                     disabled={polBusy || polUncertain}
                     onCheckedChange={(v) => void setPolicy({ monitor: v })}
-                  />
+                  /> : <span className="text-sm text-muted-foreground">Not reported</span>}
                 </div>
               </div>
               <div className={ROW}>
                 <div className="text-muted-foreground">Ad Block device override<div className="text-xs">{protectionOverrideLabel(hostPol.adblock_state || (hostPol.adblock ? 'on' : 'unknown'))}</div></div>
                 <div className="flex justify-end">
-                  {onOpenProtectionScope ? <Button size="sm" variant="secondary" disabled={polBusy || polUncertain} onClick={() => onOpenProtectionScope('adblock')}>Edit scope</Button> : <Toggle
+                  {onOpenProtectionScope ? <Button size="sm" variant="secondary" disabled={polBusy || polUncertain} onClick={() => onOpenProtectionScope('adblock')}>Edit scope</Button> : hostPol.known?.adblock === true ? <Toggle
                     aria-label={hostPol.adblock ? 'Adblock: use inherited policy' : 'Adblock: enable device override'}
                     checked={!!hostPol.adblock}
                     disabled={polBusy || polUncertain}
                     onCheckedChange={(v) => void setPolicy({ adblock: v })}
-                  />}
+                  /> : <span className="text-sm text-muted-foreground">Not reported</span>}
                 </div>
               </div>
               <div className={ROW}>
-                <div className="text-muted-foreground">Family device override<div className="text-xs">{hostPol.family ? 'Enabled on this device' : 'Inherited or excluded; effective protection may differ'}</div></div>
+                <div className="text-muted-foreground">Family device override<div className="text-xs">{hostPol.known?.family !== true ? 'Not reported; effective protection is unknown' : hostPol.family ? 'Enabled on this device' : 'Inherited or excluded; effective protection may differ'}</div></div>
                 <div className="flex justify-end">
-                  <Toggle
+                  {hostPol.known?.family === true ? <Toggle
                     aria-label={hostPol.family ? 'Family: use inherited policy' : 'Family: enable device override'}
                     checked={!!hostPol.family}
                     disabled={polBusy || polUncertain}
                     onCheckedChange={(v) => void setPolicy({ family: v })}
-                  />
+                  /> : <span className="text-sm text-muted-foreground">Not reported</span>}
                 </div>
               </div>
               <div className={ROW}>
                 <div className="text-muted-foreground">Device Isolation</div>
                 <div className="flex justify-end">
-                  <Toggle
+                  {hostPol.known?.isolation === true ? <Toggle
                     aria-label="Device isolation"
                     checked={hostPol.isolated}
                     disabled={polBusy || polUncertain}
@@ -718,13 +718,13 @@ export function DeviceDetail({
                       if (!ok) return
                       void setPolicy({ isolation: v })
                     }}
-                  />
+                  /> : <span className="text-sm text-muted-foreground">Not reported</span>}
                 </div>
               </div>
               <div className={ROW}>
                 <div className="text-muted-foreground">Emergency Access</div>
                 <div className="flex justify-end">
-                  <Toggle
+                  {hostPol.known?.emergency === true ? <Toggle
                     aria-label="Device emergency access"
                     checked={!!hostPol.emergency}
                     disabled={polBusy || polUncertain}
@@ -737,15 +737,15 @@ export function DeviceDetail({
                       if (!ok) return
                       void setPolicy({ emergency: v })
                     }}
-                  />
+                  /> : <span className="text-sm text-muted-foreground">Not reported</span>}
                 </div>
               </div>
               <div className={ROW}>
                 <div className="text-muted-foreground">Group</div>
                 <div className="min-w-0">
                   <Select
-                    value={selectedGroupId || '__none__'}
-                    disabled={polBusy || polUncertain}
+                    value={hostPol.known?.tags === true ? selectedGroupId || '__none__' : '__unknown__'}
+                    disabled={polBusy || polUncertain || hostPol.known?.tags !== true}
                     onValueChange={(v) => {
                       const tags = v === '__none__' ? [] : [v]
                       void setPolicy({ tags })
@@ -755,6 +755,7 @@ export function DeviceDetail({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent position="popper">
+                      {hostPol.known?.tags !== true ? <SelectItem value="__unknown__">Not reported</SelectItem> : null}
                       <SelectItem value="__none__">None</SelectItem>
                       {groupTags.map((t) => (
                         <SelectItem key={t.id} value={t.id}>
@@ -772,13 +773,14 @@ export function DeviceDetail({
                     className="h-8 min-w-0 flex-1"
                     aria-label="Device note"
                     value={draftNote}
+                    placeholder={hostPol.known?.note === true ? undefined : "Not reported"}
                     onChange={(e) => setDraftNote(e.target.value)}
-                    disabled={polBusy || polUncertain}
+                    disabled={polBusy || polUncertain || hostPol.known?.note !== true}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') void saveNote()
                     }}
                   />
-                  <Button type="button" size="xs" disabled={polBusy || polUncertain} onClick={() => void saveNote()}>
+                  <Button type="button" size="xs" disabled={polBusy || polUncertain || hostPol.known?.note !== true} onClick={() => void saveNote()}>
                     Save
                   </Button>
                 </div>

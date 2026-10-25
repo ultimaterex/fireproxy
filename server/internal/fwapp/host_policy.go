@@ -15,16 +15,17 @@ var ErrHostPolicyUncertain = errors.New("host policy was submitted but its refre
 // HostPolicy is device-level host policy from init (not an allow/block rule).
 type HostPolicy struct {
 	reported     map[string]any
-	MAC          string   `json:"mac"`
-	Label        string   `json:"label,omitempty"`
-	Monitor      bool     `json:"monitor"`
-	Isolated     bool     `json:"isolated"`
-	Emergency    bool     `json:"emergency"`
-	Adblock      bool     `json:"adblock"`
-	AdblockState string   `json:"adblock_state"`
-	Family       bool     `json:"family"`
-	Note         string   `json:"note,omitempty"`
-	Tags         []string `json:"tags,omitempty"`
+	Known        map[string]bool `json:"known"`
+	MAC          string          `json:"mac"`
+	Label        string          `json:"label,omitempty"`
+	Monitor      bool            `json:"monitor"`
+	Isolated     bool            `json:"isolated"`
+	Emergency    bool            `json:"emergency"`
+	Adblock      bool            `json:"adblock"`
+	AdblockState string          `json:"adblock_state"`
+	Family       bool            `json:"family"`
+	Note         string          `json:"note,omitempty"`
+	Tags         []string        `json:"tags,omitempty"`
 }
 
 // HostPolicyPatch is a partial set/policy write.

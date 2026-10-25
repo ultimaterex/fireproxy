@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -441,5 +442,48 @@ func TestHostPolicyPairChangeCannotConfirmOrOverlay(t *testing.T) {
 	_, err = svc.sendSet(context.Background(), generation-1, "02:00:00:00:00:01", map[string]any{"item": "policy"})
 	if !errors.Is(err, ErrNotPaired) || writes != 1 {
 		t.Fatalf("stale pairing sent: %v writes %d", err, writes)
+	}
+}
+
+func TestHostPolicyKnownFieldsDoNotInferMissingOrMalformedValues(t *testing.T) {
+	for _, tc := range []struct {
+		name, policy string
+		known        []string
+	}{
+		{"missing", `{}`, nil}, {"null", `null`, nil},
+		{"explicit false", `{"monitor":false,"acl":false,"adblock":false,"family":false,"isolation":{"external":false},"_note":"","tags":[]}`, []string{"monitor", "emergency", "adblock", "family", "isolation", "note", "tags"}},
+		{"malformed independent", `{"monitor":true,"family":"false","isolation":{"internal":true},"tags":[null],"_note":false}`, []string{"monitor"}},
+		{"null fields", `{"monitor":null,"acl":null,"adblock":null,"family":null,"isolation":{"external":null},"_note":null,"tags":null}`, nil},
+		{"numeric tag ids", `{"tags":[10,"20"]}`, []string{"tags"}},
+		{"object adblock", `{"adblock":{"state":true}}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap, err := ParseInitRules([]byte(`{"hosts":[{"mac":"02:00:00:00:00:01","policy":` + tc.policy + `}]}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			hp := snap.Hosts[0]
+			want := map[string]bool{}
+			for _, field := range tc.known {
+				want[field] = true
+			}
+			if !reflect.DeepEqual(hp.Known, want) {
+				t.Fatalf("known=%v want=%v", hp.Known, want)
+			}
+			if tc.name == "explicit false" && (hp.Monitor || hp.Isolated || hp.Adblock || hp.Family || !hp.Emergency || hp.Note != "" || len(hp.Tags) != 0) {
+				t.Fatalf("values=%+v", hp)
+			}
+			if tc.name == "malformed independent" && !hp.Monitor {
+				t.Fatal("malformed family erased reported monitor")
+			}
+			var cache RulesCache
+			cache.Set(snap, time.Now())
+			a, _, _ := cache.Get()
+			a.Hosts[0].Known["injected"] = true
+			b, _, _ := cache.Get()
+			if b.Hosts[0].Known["injected"] {
+				t.Fatal("known fields aliased")
+			}
+		})
 	}
 }

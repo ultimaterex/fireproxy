@@ -448,6 +448,7 @@ export type FwAppCreateRuleRequest = {
 }
 
 export type FwAppHostPolicy = {
+  known?: Record<string, boolean>
   mac: string
   label?: string
   monitor: boolean
