@@ -23,8 +23,10 @@ export function AppBlockCreate({ anon, onCancel, onRule }: { anon: Anon | null; 
   const [createdID, setCreatedID] = useNavigationViewState('app-block.createdID', '')
   const reviewFocus = useInlineReviewFocus(review)
   const applying = useRef(false), anonymous = !!anon
+  const acknowledgeReload = useRef(false)
   useEffect(() => {
     const controller = new AbortController()
+    const explicitReload = acknowledgeReload.current; acknowledgeReload.current = false
     if (anonymous) return () => controller.abort()
     void (async () => {
       setBusy(true); setFailed(false); setReview(false)
@@ -32,7 +34,7 @@ export function AppBlockCreate({ anon, onCancel, onRule }: { anon: Anon | null; 
         const response = await api('/v1/fw-app/protection/app-blocks', { signal: controller.signal })
         if (!response.ok) throw new Error('unavailable')
         const next = await response.json() as AppBlockCreationView
-        if (!controller.signal.aborted) { setView(next); if (reload > 0) { setNeedsReload(false); setMessage('') } }
+        if (!controller.signal.aborted) { setView(next); if (explicitReload) { setNeedsReload(false); setMessage('') } }
       } catch { if (!controller.signal.aborted) setFailed(true) }
       finally { if (!controller.signal.aborted) setBusy(false) }
     })()
@@ -60,7 +62,7 @@ export function AppBlockCreate({ anon, onCancel, onRule }: { anon: Anon | null; 
   }
   if (anonymous) return <p className="text-sm text-muted-foreground">App block creation is unavailable in anonymity mode.</p>
   return <div {...reviewFocus} className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Add app block</h1><Button size="sm" variant="secondary" disabled={busy || saving} onClick={() => setReload(value => value + 1)}>Reload app capabilities</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Add app block</h1><Button size="sm" variant="secondary" disabled={busy || saving} onClick={() => { acknowledgeReload.current = true; setReload(value => value + 1) }}>Reload app capabilities</Button></div>
     <p className="text-xs text-muted-foreground">Choose an app explicitly reported as supporting access control. Cached app capabilities do not establish native category support, entitlement or effective blocking. App target data may need preparation by the box.</p>
     {failed ? <p role="status" className="text-sm text-destructive">App block inventory could not be refreshed{view ? '; previous inventory retained. Creation is unavailable until reload succeeds.' : '.'}</p> : null}
     {message ? <p role="status" className="text-sm [overflow-wrap:anywhere]">{message}</p> : null}
