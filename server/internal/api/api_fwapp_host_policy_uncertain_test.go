@@ -37,8 +37,8 @@ func TestHostPolicyRefreshFailureIsNotSuccessfulHistoryOrRequestedCache(t *testi
 	_, mux, p := fwAppHistServer(t, svc, nil)
 	fail = true
 	rr := httptest.NewRecorder()
-	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/fw-app/hosts/policy", strings.NewReader(`{"mac":"02:00:00:00:00:01","monitor":false,"note":"Unconfirmed requested note"}`)))
-	if rr.Code != 502 || writes != 1 || !strings.Contains(rr.Body.String(), "could not be confirmed") || strings.Contains(rr.Body.String(), `"policy":`) {
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/fw-app/hosts/policy", strings.NewReader(`{"mac":"02:00:00:00:00:01","baseline":{"mac":"02:00:00:00:00:01","monitor":true,"note":"Original note","known":{"monitor":true,"note":true}},"monitor":false,"note":"Unconfirmed requested note"}`)))
+	if rr.Code != 502 || writes != 0 || !strings.Contains(rr.Body.String(), "no change was submitted") || strings.Contains(rr.Body.String(), `"policy":`) {
 		t.Fatalf("uncertain result %d %s writes %d", rr.Code, rr.Body.String(), writes)
 	}
 	after, _ := svc.LookupHostPolicy("02:00:00:00:00:01")
@@ -102,7 +102,7 @@ func TestHostPolicyStaleRefreshIsNotSuccessfulHistoryOrRequestedCache(t *testing
 	_, mux, p := fwAppHistServer(t, svc, nil)
 	fail = false
 	rr := httptest.NewRecorder()
-	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/fw-app/hosts/policy", strings.NewReader(`{"mac":"02:00:00:00:00:01","monitor":false,"note":"Unconfirmed requested note"}`)))
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/fw-app/hosts/policy", strings.NewReader(`{"mac":"02:00:00:00:00:01","baseline":{"mac":"02:00:00:00:00:01","monitor":true,"note":"Original note","known":{"monitor":true,"note":true}},"monitor":false,"note":"Unconfirmed requested note"}`)))
 	if rr.Code != 502 || writes != 1 || !strings.Contains(rr.Body.String(), "could not be confirmed") || strings.Contains(rr.Body.String(), `"policy":`) {
 		t.Fatalf("uncertain result %d %s writes %d", rr.Code, rr.Body.String(), writes)
 	}
@@ -145,5 +145,46 @@ func TestHostPolicyExplicitReloadForcesReadAndDoesNotWrite(t *testing.T) {
 		if rr.Code != tc.status || reads != tc.reads || writes != 0 {
 			t.Fatalf("status=%d reads=%d writes=%d", rr.Code, reads, writes)
 		}
+	}
+}
+
+func TestHostPolicyChangedBaselineReturnsConflictWithoutSubmitting(t *testing.T) {
+	svc := fwAppTestPair(t, nil)
+	writes := 0
+	svc.SetFetchInit(func(context.Context, fwapp.Creds) (json.RawMessage, error) {
+		return json.RawMessage(`{"hosts":[{"mac":"02:00:00:00:00:01","policy":{"monitor":false}}]}`), nil
+	})
+	svc.SetSendFn(func(context.Context, fwapp.Creds, string, map[string]any, string) (json.RawMessage, error) {
+		writes++
+		return json.RawMessage(`{"code":200}`), nil
+	})
+	_, mux, p := fwAppHistServer(t, svc, nil)
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/fw-app/hosts/policy", strings.NewReader(`{"mac":"02:00:00:00:00:01","baseline":{"mac":"02:00:00:00:00:01","known":{"monitor":true},"monitor":true},"monitor":false}`)))
+	if rr.Code != 409 || writes != 0 || !strings.Contains(rr.Body.String(), "no change was submitted") {
+		t.Fatalf("status=%d writes=%d body=%s", rr.Code, writes, rr.Body.String())
+	}
+	rows, err := p.QueryControlEvents(store.ControlEventQuery{Scheme: "firewalla", Action: "host.policy", Limit: 10})
+	if err != nil || len(rows) != 1 || rows[0].Result != "409" || rows[0].AfterJSON != "" {
+		t.Fatalf("history=%+v err=%v", rows, err)
+	}
+}
+
+func TestHostPolicyMissingBaselineCannotFetchOrSubmit(t *testing.T) {
+	svc := fwAppTestPair(t, nil)
+	calls := 0
+	svc.SetFetchInit(func(context.Context, fwapp.Creds) (json.RawMessage, error) {
+		calls++
+		return nil, errors.New("unexpected read")
+	})
+	svc.SetSendFn(func(context.Context, fwapp.Creds, string, map[string]any, string) (json.RawMessage, error) {
+		calls++
+		return nil, errors.New("unexpected write")
+	})
+	_, mux, _ := fwAppHistServer(t, svc, nil)
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/fw-app/hosts/policy", strings.NewReader(`{"mac":"02:00:00:00:00:01","monitor":false}`)))
+	if rr.Code != 400 || calls != 0 || !strings.Contains(rr.Body.String(), "baseline required") {
+		t.Fatalf("status=%d calls=%d body=%s", rr.Code, calls, rr.Body.String())
 	}
 }

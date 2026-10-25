@@ -10,6 +10,10 @@ import (
 	"time"
 )
 
+var ErrHostPolicyBaseline = errors.New("host policy baseline required")
+var ErrHostPolicyConflict = errors.New("host policy conflict; source changed and no change was submitted; reload before editing")
+var ErrHostPolicyUnavailable = errors.New("host policy preflight unavailable; no change was submitted")
+
 var ErrHostPolicyUncertain = errors.New("host policy was submitted but its refreshed state could not be confirmed")
 
 // HostPolicy is device-level host policy from init (not an allow/block rule).
@@ -32,13 +36,14 @@ type HostPolicy struct {
 // Isolation maps to isolation.external; Emergency maps to acl inverted;
 // Note maps to _note; Tags maps to group tag UIDs.
 type HostPolicyPatch struct {
-	Monitor   *bool     `json:"monitor,omitempty"`
-	Isolation *bool     `json:"isolation,omitempty"`
-	Emergency *bool     `json:"emergency,omitempty"`
-	Adblock   *bool     `json:"adblock,omitempty"`
-	Family    *bool     `json:"family,omitempty"`
-	Note      *string   `json:"note,omitempty"`
-	Tags      *[]string `json:"tags,omitempty"`
+	Baseline  *HostPolicy `json:"baseline,omitempty"`
+	Monitor   *bool       `json:"monitor,omitempty"`
+	Isolation *bool       `json:"isolation,omitempty"`
+	Emergency *bool       `json:"emergency,omitempty"`
+	Adblock   *bool       `json:"adblock,omitempty"`
+	Family    *bool       `json:"family,omitempty"`
+	Note      *string     `json:"note,omitempty"`
+	Tags      *[]string   `json:"tags,omitempty"`
 }
 
 func (p HostPolicyPatch) empty() bool {
@@ -107,16 +112,41 @@ func (s *Service) SetHostPolicy(ctx context.Context, mac string, patch HostPolic
 		}
 		value["tags"] = tags
 	}
+	if patch.Baseline == nil {
+		return ErrHostPolicyBaseline
+	}
+	baselineMAC, baselineErr := ParseMAC(patch.Baseline.MAC)
+	if baselineErr != nil || baselineMAC != mac {
+		return ErrHostPolicyConflict
+	}
 	s.mu.Lock()
 	generation := s.pairGeneration
 	s.mu.Unlock()
+	preflight, err := s.RefreshRules(ctx)
+	if err != nil {
+		return ErrHostPolicyUnavailable
+	}
+	fresh := HostPolicy{}
+	for _, host := range preflight.Hosts {
+		if host.MAC == mac {
+			fresh = host
+			break
+		}
+	}
+	if !hostPolicyBaselineMatches(fresh, *patch.Baseline, value) {
+		return ErrHostPolicyConflict
+	}
 	if _, err := s.sendSet(ctx, generation, mac, map[string]any{
 		"item":  "policy",
 		"value": value,
 	}); err != nil {
+		if errors.Is(err, ErrNotPaired) {
+			return ErrHostPolicyUnavailable
+		}
 		return ErrHostPolicyUncertain
 	}
-	if _, err = s.RefreshRules(ctx); err != nil {
+	snap, err := s.RefreshRules(ctx)
+	if err != nil {
 		return ErrHostPolicyUncertain
 	}
 	s.mu.Lock()
@@ -125,12 +155,9 @@ func (s *Service) SetHostPolicy(ctx context.Context, mac string, patch HostPolic
 	if changed {
 		return ErrHostPolicyUncertain
 	}
-	snap, _, ok := s.RulesSnapshot()
-	if ok {
-		for _, host := range snap.Hosts {
-			if host.MAC == mac && hostPolicyMatches(host.reported, value) {
-				return nil
-			}
+	for _, host := range snap.Hosts {
+		if host.MAC == mac && hostPolicyMatches(host.reported, value) {
+			return nil
 		}
 	}
 	return ErrHostPolicyUncertain
@@ -257,6 +284,64 @@ func hostPolicyMatches(reported, requested map[string]any) bool {
 			}
 		} else if !reflect.DeepEqual(got, want) {
 			return false
+		}
+	}
+	return true
+}
+
+// Compare only fields the request changes, including coupled monitor/ACL effects.
+// Unrelated policy fields and isolation.internal are neither compared nor written.
+func hostPolicyBaselineMatches(fresh, baseline HostPolicy, requested map[string]any) bool {
+	for key := range requested {
+		field := key
+		switch key {
+		case "acl":
+			field = "emergency"
+		case "_note":
+			field = "note"
+		}
+		if !fresh.Known[field] || !baseline.Known[field] {
+			return false
+		}
+		switch field {
+		case "monitor":
+			if fresh.Monitor != baseline.Monitor {
+				return false
+			}
+		case "emergency":
+			if fresh.Emergency != baseline.Emergency {
+				return false
+			}
+		case "isolation":
+			if fresh.Isolated != baseline.Isolated {
+				return false
+			}
+		case "adblock":
+			if fresh.Adblock != baseline.Adblock {
+				return false
+			}
+		case "family":
+			if fresh.Family != baseline.Family {
+				return false
+			}
+		case "note":
+			if fresh.Note != baseline.Note {
+				return false
+			}
+		case "tags":
+			if len(fresh.Tags) != len(baseline.Tags) {
+				return false
+			}
+			counts := map[string]int{}
+			for _, tag := range fresh.Tags {
+				counts[tag]++
+			}
+			for _, tag := range baseline.Tags {
+				if counts[tag] == 0 {
+					return false
+				}
+				counts[tag]--
+			}
 		}
 	}
 	return true

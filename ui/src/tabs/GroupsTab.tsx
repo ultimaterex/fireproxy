@@ -295,7 +295,7 @@ export function GroupsTab({
       </CardHeader>
       <CardContent className="px-0 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:overscroll-contain">
         {writable ? Object.entries(policyLocks).filter(([, locked]) => locked).map(([mac]) => <div key={mac} className="flex flex-wrap items-center justify-between gap-2 border-b px-6 py-3">
-          <p role="status" className="min-w-0 text-sm [overflow-wrap:anywhere]">{devices.find((d) => d.mac === mac)?.name || 'Device'}: policy unavailable or outcome uncertain. Reload before editing.</p>
+          <p role="status" className="min-w-0 text-sm [overflow-wrap:anywhere]">{devices.find((d) => d.mac === mac)?.name || 'Device'}: policy requires a fresh read before editing.</p>
           <Button data-policy-recover="" data-policy-mac={mac} aria-label={`Reload policy for ${preferredName(devices.find((d) => d.mac === mac) ?? { mac, name: "Device" })} (${mac})`} size="sm" variant="secondary" disabled={!!busyMac || !onReloadHostPolicy} onClick={() => void reloadMembership(mac)}>Reload policy</Button>
         </div>) : null}
         {mutationError ? <p role="alert" className="px-6 py-3 text-sm text-destructive">{mutationError}</p> : null}

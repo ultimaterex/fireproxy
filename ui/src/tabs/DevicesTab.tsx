@@ -162,6 +162,7 @@ export function DevicesTab({
 
   async function postHostPolicy(
     mac: string,
+    baseline: FwAppHostPolicy,
     patch: {
       isolation?: boolean
       emergency?: boolean
@@ -174,12 +175,16 @@ export function DevicesTab({
       const r = await api('/v1/fw-app/hosts/policy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mac, ...patch }),
+        body: JSON.stringify({ mac, baseline, ...patch }),
         cache: 'no-store',
       })
       const body = (await r.json().catch(() => ({}))) as {
         error?: string
         policy?: FwAppHostPolicy
+      }
+      if (r.status === 409) {
+        setPolicyLocks((prev) => ({ ...prev, [mac]: true }))
+        return { ok: false, error: 'Policy changed; no change submitted. Reload policy before another edit.' }
       }
       if (!r.ok || !confirmsHostPolicy(body.policy, mac, patch)) throw new Error('unconfirmed')
       return { ok: true, policy: body.policy }
@@ -269,7 +274,7 @@ export function DevicesTab({
       }
       const current = pol.tags ?? []
       const tagsPatch = tagId ? hostTagsAdd(current, tagId) : []
-      const res = await postHostPolicy(d.mac, { tags: tagsPatch })
+      const res = await postHostPolicy(d.mac, pol, { tags: tagsPatch })
       if (!res.ok) {
         setToast(res.error || 'Policy failed')
         return
@@ -293,7 +298,7 @@ export function DevicesTab({
         return
       }
       const next = !pol[key]
-      const res = await postHostPolicy(d.mac, { [key]: next })
+      const res = await postHostPolicy(d.mac, pol, { [key]: next })
       if (!res.ok) {
         setToast(res.error || 'Policy failed')
         return
@@ -321,7 +326,7 @@ export function DevicesTab({
         next ? 'Isolate this device from the internet?' : 'Remove isolation for this device?',
       )
       if (!ok) return
-      const res = await postHostPolicy(d.mac, { isolation: next })
+      const res = await postHostPolicy(d.mac, pol, { isolation: next })
       if (!res.ok) {
         setToast(res.error || 'Policy failed')
         return
@@ -348,7 +353,7 @@ export function DevicesTab({
         next ? 'Enable emergency access (bypass host ACLs)?' : 'Disable emergency access?',
       )
       if (!ok) return
-      const res = await postHostPolicy(d.mac, { emergency: next })
+      const res = await postHostPolicy(d.mac, pol, { emergency: next })
       if (!res.ok) {
         setToast(res.error || 'Policy failed')
         return
@@ -890,7 +895,7 @@ function DeviceGroup({
                       Emergency…
                     </ContextMenu.Item>
                     <ContextMenu.Item className={menuItemCls} disabled={busy} onSelect={() => void onReloadPolicy(row.d)}>
-                      {policyLocks[row.d.mac] ? 'Reload policy — uncertain outcome' : 'Reload policy'}
+                      {policyLocks[row.d.mac] ? 'Reload policy — recheck required' : 'Reload policy'}
                     </ContextMenu.Item>
                     {onSelectDevice ? (
                       <>

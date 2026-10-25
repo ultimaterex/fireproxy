@@ -534,7 +534,7 @@ func TestFWAppHostPolicyAdblockFamilyOK(t *testing.T) {
 
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/fw-app/hosts/policy", strings.NewReader(`{
-		"mac":"AA:BB:CC:DD:EE:01","adblock":false,"family":true
+		"mac":"AA:BB:CC:DD:EE:01","baseline":{"mac":"AA:BB:CC:DD:EE:01","known":{"monitor":true,"isolation":true,"emergency":true,"adblock":true,"family":true},"monitor":true,"isolated":true,"emergency":false,"adblock":true,"family":true},"adblock":false,"family":true
 	}`))
 	req.Header.Set("Content-Type", "application/json")
 	mux.ServeHTTP(rr, req)

@@ -34,8 +34,8 @@ func TestHostPolicyFailedRefreshDoesNotOverlayRequestedState(t *testing.T) {
 		return json.RawMessage(`{"code":200}`), nil
 	})
 	monitor, note := false, "Unconfirmed requested note"
-	err = svc.SetHostPolicy(context.Background(), "AA:BB:CC:DD:EE:01", HostPolicyPatch{Monitor: &monitor, Note: &note})
-	if !errors.Is(err, ErrHostPolicyUncertain) || len(*sent) != 1 {
+	err = setHostPolicyTest(t, svc, "AA:BB:CC:DD:EE:01", HostPolicyPatch{Monitor: &monitor, Note: &note})
+	if !errors.Is(err, ErrHostPolicyUnavailable) || len(*sent) != 0 {
 		t.Fatalf("failure was confirmed or retried: %v sends %d", err, len(*sent))
 	}
 	after, _ := svc.LookupHostPolicy("AA:BB:CC:DD:EE:01")
@@ -65,7 +65,7 @@ func TestSetHostPolicyMonitorIsolation(t *testing.T) {
 
 	mon := false
 	iso := true
-	if err := svc.SetHostPolicy(context.Background(), "aa-bb-cc-dd-ee-01", HostPolicyPatch{
+	if err := setHostPolicyTest(t, svc, "aa-bb-cc-dd-ee-01", HostPolicyPatch{
 		Monitor:   &mon,
 		Isolation: &iso,
 	}); err != nil {
@@ -107,7 +107,7 @@ func TestSetHostPolicyAdblockFamily(t *testing.T) {
 
 	adblock := true
 	family := true
-	if err := svc.SetHostPolicy(context.Background(), "aa-bb-cc-dd-ee-01", HostPolicyPatch{
+	if err := setHostPolicyTest(t, svc, "aa-bb-cc-dd-ee-01", HostPolicyPatch{
 		Adblock: &adblock,
 		Family:  &family,
 	}); err != nil {
@@ -149,7 +149,7 @@ func TestSetHostPolicyEmergencyNoteTags(t *testing.T) {
 	on := true
 	note := "tv night"
 	tags := []string{"10"}
-	if err := svc.SetHostPolicy(context.Background(), "AA:BB:CC:DD:EE:01", HostPolicyPatch{
+	if err := setHostPolicyTest(t, svc, "AA:BB:CC:DD:EE:01", HostPolicyPatch{
 		Emergency: &on,
 		Note:      &note,
 		Tags:      &tags,
@@ -197,7 +197,7 @@ func TestSetHostPolicyEmergencyRejectsStaleInit(t *testing.T) {
 		t.Fatalf("before %+v", before)
 	}
 	on := true
-	if err := svc.SetHostPolicy(context.Background(), "aa-bb-cc-dd-ee-01", HostPolicyPatch{
+	if err := setHostPolicyTest(t, svc, "aa-bb-cc-dd-ee-01", HostPolicyPatch{
 		Emergency: &on,
 	}); !errors.Is(err, ErrHostPolicyUncertain) {
 		t.Fatalf("stale init confirmed: %v", err)
@@ -232,7 +232,7 @@ func TestSetHostPolicyMonitorClearsEmergency(t *testing.T) {
 		t.Fatal(err)
 	}
 	on := true
-	if err := svc.SetHostPolicy(context.Background(), "AA:BB:CC:DD:EE:01", HostPolicyPatch{
+	if err := setHostPolicyTest(t, svc, "AA:BB:CC:DD:EE:01", HostPolicyPatch{
 		Emergency: &on,
 	}); err != nil {
 		t.Fatal(err)
@@ -242,7 +242,7 @@ func TestSetHostPolicyMonitorClearsEmergency(t *testing.T) {
 		t.Fatalf("emergency on %+v", got)
 	}
 	mon := true
-	if err := svc.SetHostPolicy(context.Background(), "AA:BB:CC:DD:EE:01", HostPolicyPatch{
+	if err := setHostPolicyTest(t, svc, "AA:BB:CC:DD:EE:01", HostPolicyPatch{
 		Monitor: &mon,
 	}); err != nil {
 		t.Fatal(err)
@@ -262,7 +262,7 @@ func TestSetHostPolicyMonitorClearsEmergency(t *testing.T) {
 
 func TestSetHostPolicyRequiresPatch(t *testing.T) {
 	svc, _ := pairedMutateService(t)
-	if err := svc.SetHostPolicy(context.Background(), "AA:BB:CC:DD:EE:01", HostPolicyPatch{}); err == nil {
+	if err := setHostPolicyTest(t, svc, "AA:BB:CC:DD:EE:01", HostPolicyPatch{}); err == nil {
 		t.Fatal("empty patch should fail")
 	}
 }
@@ -380,13 +380,17 @@ func TestHostPolicyReadbackRequiresExplicitMatchingFields(t *testing.T) {
 			svc, _ := pairedMutateService(t)
 			writes := 0
 			svc.SetFetchInit(func(context.Context, Creds) (json.RawMessage, error) {
-				return json.RawMessage(`{"hosts":[{"mac":"02:00:00:00:00:01","policy":` + tc.policy + `}]}`), nil
+				policy := tc.policy
+				if writes == 0 {
+					policy = `{"monitor":false,"acl":true,"isolation":{"external":false},"adblock":false,"family":false}`
+				}
+				return json.RawMessage(`{"hosts":[{"mac":"02:00:00:00:00:01","policy":` + policy + `}]}`), nil
 			})
 			svc.SetSendFn(func(context.Context, Creds, string, map[string]any, string) (json.RawMessage, error) {
 				writes++
 				return json.RawMessage(`{"code":200}`), nil
 			})
-			err := svc.SetHostPolicy(context.Background(), "02:00:00:00:00:01", tc.patch)
+			err := setHostPolicyTest(t, svc, "02:00:00:00:00:01", tc.patch)
 			if (err == nil) != tc.confirmed || (!tc.confirmed && !errors.Is(err, ErrHostPolicyUncertain)) || writes != 1 {
 				t.Fatalf("confirmed=%v err=%v writes=%d", tc.confirmed, err, writes)
 			}
@@ -429,8 +433,8 @@ func TestHostPolicyPairChangeCannotConfirmOrOverlay(t *testing.T) {
 		svc.mu.Unlock()
 		return json.RawMessage(`{"hosts":[{"mac":"02:00:00:00:00:01","policy":{"monitor":false}}]}`), nil
 	})
-	err := svc.SetHostPolicy(context.Background(), "02:00:00:00:00:01", HostPolicyPatch{Monitor: hostPolicyBoolPtr(false)})
-	if !errors.Is(err, ErrHostPolicyUncertain) || writes != 1 {
+	err := svc.SetHostPolicy(context.Background(), "02:00:00:00:00:01", HostPolicyPatch{Baseline: &HostPolicy{MAC: "02:00:00:00:00:01", Monitor: true, Known: map[string]bool{"monitor": true}}, Monitor: hostPolicyBoolPtr(false)})
+	if !errors.Is(err, ErrHostPolicyUnavailable) || writes != 0 {
 		t.Fatalf("err=%v writes=%d", err, writes)
 	}
 	if _, _, ok := svc.rules.Get(); ok {
@@ -440,7 +444,7 @@ func TestHostPolicyPairChangeCannotConfirmOrOverlay(t *testing.T) {
 	generation := svc.pairGeneration
 	svc.mu.Unlock()
 	_, err = svc.sendSet(context.Background(), generation-1, "02:00:00:00:00:01", map[string]any{"item": "policy"})
-	if !errors.Is(err, ErrNotPaired) || writes != 1 {
+	if !errors.Is(err, ErrNotPaired) || writes != 0 {
 		t.Fatalf("stale pairing sent: %v writes %d", err, writes)
 	}
 }
@@ -486,4 +490,19 @@ func TestHostPolicyKnownFieldsDoNotInferMissingOrMalformedValues(t *testing.T) {
 			}
 		})
 	}
+}
+
+func setHostPolicyTest(t *testing.T, svc *Service, mac string, patch HostPolicyPatch) error {
+	t.Helper()
+	if patch.empty() {
+		return svc.SetHostPolicy(context.Background(), mac, patch)
+	}
+	if _, _, ok := svc.rules.Get(); !ok {
+		if _, err := svc.RefreshRules(context.Background()); err != nil {
+			return err
+		}
+	}
+	baseline, _ := svc.LookupHostPolicy(mac)
+	patch.Baseline = &baseline
+	return svc.SetHostPolicy(context.Background(), mac, patch)
 }

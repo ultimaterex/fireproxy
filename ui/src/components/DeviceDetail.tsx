@@ -437,7 +437,7 @@ export function DeviceDetail({
       const r = await api('/v1/fw-app/hosts/policy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mac: device.mac, ...patch }),
+        body: JSON.stringify({ mac: device.mac, baseline: prev, ...patch }),
         cache: 'no-store',
       })
       const body = (await r.json().catch(() => ({}))) as {
@@ -447,7 +447,7 @@ export function DeviceDetail({
       if (!r.ok || !confirmsHostPolicy(body.policy, device.mac, patch)) {
         setHostPol(prev)
         setPolUncertain(true)
-        setToast('Policy outcome could not be confirmed. Reload policy before another edit.')
+        setToast(r.status === 409 ? 'Policy changed; no change submitted. Reload policy before another edit.' : 'Policy outcome could not be confirmed. Reload policy before another edit.')
         return
       }
       setHostPol(body.policy)
@@ -470,7 +470,7 @@ export function DeviceDetail({
       const body = await r.json() as { policy?: FwAppHostPolicy }
       if (!r.ok || !isHostPolicy(body.policy, device.mac)) throw new Error('unavailable')
       setHostPol(body.policy)
-      setDraftNote(body.policy.note ?? '')
+      if (!polUncertain || draftNote === (hostPol?.note ?? '')) setDraftNote(body.policy.note ?? '')
       setPolUncertain(false)
     } catch { setToast('Policy could not be reloaded. Previous observations retained.') }
     finally { setPolBusy(false) }
@@ -662,7 +662,7 @@ export function DeviceDetail({
         {section === 'protection' && device.dap ? <DeviceProtectionSummary timeZone={timeZone} dap={device.dap} /> : null}
         {section === 'protection' ? policyInputs : null}
         {section === 'protection' && controlReady ? <div className="flex flex-wrap items-center justify-between gap-2">
-          <p role="status" className="text-sm text-muted-foreground">{polUncertain ? 'Policy outcome is uncertain. Previous observations shown; reload before another edit.' : 'Device policy observations; inherited enforcement may differ.'}</p>
+          <p role="status" className="text-sm text-muted-foreground">{polUncertain ? 'Policy needs reloading. Previous observations shown; reload before another edit.' : 'Device policy observations; inherited enforcement may differ.'}</p>
           <Button size="sm" variant="secondary" disabled={polBusy} onClick={() => void reloadPolicy()}>Reload policy</Button>
         </div> : null}
         {section === 'protection' && controlReady && hostPol ? (
@@ -775,6 +775,7 @@ export function DeviceDetail({
                   <Input
                     className="h-8 min-w-0 flex-1"
                     aria-label="Device note"
+                    aria-describedby={draftNote !== (hostPol.note ?? '') ? 'device-policy-note-source' : undefined}
                     value={draftNote}
                     placeholder={hostPol.known?.note === true ? undefined : "Not reported"}
                     onChange={(e) => setDraftNote(e.target.value)}
@@ -786,6 +787,7 @@ export function DeviceDetail({
                   <Button type="button" size="xs" disabled={polBusy || polUncertain || hostPol.known?.note !== true} onClick={() => void saveNote()}>
                     Save
                   </Button>
+                  {draftNote !== (hostPol.note ?? '') ? <p id="device-policy-note-source" className="basis-full text-xs text-muted-foreground [overflow-wrap:anywhere]">Reported note: {hostPol.note || 'Empty'}</p> : null}
                 </div>
               </div>
             </CardContent>

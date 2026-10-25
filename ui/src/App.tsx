@@ -821,9 +821,10 @@ function App() {
     const tags = member ? hostTagsAdd(before.tags ?? [], groupId) : hostTagsRemove(before.tags ?? [], groupId)
     const res = await api('/v1/fw-app/hosts/policy', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mac, tags }), cache: 'no-store',
+      body: JSON.stringify({ mac, baseline: before, tags }), cache: 'no-store',
     })
     const body = await res.json().catch(() => ({})) as { policy?: unknown }
+    if (res.status === 409) throw new Error('Group policy changed; no change submitted. Reload policy before another edit.')
     if (!res.ok || !confirmsHostPolicy(body.policy, mac, { tags })) {
       throw new Error('Group update could not be confirmed. Reload policy before another edit.')
     }

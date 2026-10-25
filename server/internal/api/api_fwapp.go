@@ -374,14 +374,15 @@ func (s *Server) postFWAppHostPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	caps := fwapp.DefaultRulesCapabilities()
 	var body struct {
-		MAC       string    `json:"mac"`
-		Monitor   *bool     `json:"monitor"`
-		Isolation *bool     `json:"isolation"`
-		Emergency *bool     `json:"emergency"`
-		Adblock   *bool     `json:"adblock"`
-		Family    *bool     `json:"family"`
-		Note      *string   `json:"note"`
-		Tags      *[]string `json:"tags"`
+		Baseline  *fwapp.HostPolicy `json:"baseline"`
+		MAC       string            `json:"mac"`
+		Monitor   *bool             `json:"monitor"`
+		Isolation *bool             `json:"isolation"`
+		Emergency *bool             `json:"emergency"`
+		Adblock   *bool             `json:"adblock"`
+		Family    *bool             `json:"family"`
+		Note      *string           `json:"note"`
+		Tags      *[]string         `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
@@ -418,6 +419,7 @@ func (s *Server) postFWAppHostPolicy(w http.ResponseWriter, r *http.Request) {
 	kind, actor := s.controlActor(r)
 	before, _ := svc.LookupHostPolicy(body.MAC)
 	err := svc.SetHostPolicy(r.Context(), body.MAC, fwapp.HostPolicyPatch{
+		Baseline:  body.Baseline,
 		Monitor:   body.Monitor,
 		Isolation: body.Isolation,
 		Emergency: body.Emergency,
