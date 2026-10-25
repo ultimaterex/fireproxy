@@ -1,11 +1,34 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createAnon } from './anonymity'
-import { displayedUsage, usageCoverage, usageCSV, type UsageWAN } from './usage'
+import { displayedUsage, usageSum, usageCoverage, usageCSV, type UsageWAN } from './usage'
 import { UsageReport } from '@/components/UsageDetail'
 
 const wan: UsageWAN = { id: 'synthetic-id', name: 'Synthetic WAN', begin: 1700000000, end: 1702678400, upload: 0, download: 10, points: [{ timestamp: 1700000000, upload: 0, download: 5 }, { timestamp: 1700086400, download: 5 }] }
 describe('current billing usage coverage', () => {
+  it('withholds unsafe combined summaries while retaining safe direction values', () => {
+    const large = { ...wan, upload: Number.MAX_SAFE_INTEGER, download: 1, points: [{ timestamp: 1700000000, upload: Number.MAX_SAFE_INTEGER, download: 1 }] }
+    expect(usageSum([large.upload, large.download])).toBeUndefined()
+    expect(usageCoverage(large)).toEqual({ average: undefined, mismatch: false, precisionUnavailable: true })
+    const html = renderToStaticMarkup(<UsageReport wan={large} timezone="UTC" captured={1700090000} />)
+    expect(html).toContain('Affected totals and averages are unavailable')
+    expect(html).not.toContain('NaN')
+    expect(html).not.toContain('Infinity')
+    expect(usageCSV(large, 'UTC', 1700090000)).toContain(String(Number.MAX_SAFE_INTEGER))
+  })
+  it('rejects unsafe individual values consistently in the chart, equivalents and CSV', () => {
+    const invalid = { ...wan, upload: Number.MAX_SAFE_INTEGER + 1, download: 10, points: [{ timestamp: 1700000000, upload: Number.MAX_SAFE_INTEGER + 1, download: 10 }] }
+    const shown = displayedUsage({ wans: [invalid], captured_at: 1700090000 }, null).wans[0]!
+    expect(shown.upload).toBeUndefined()
+    expect(shown.points[0].upload).toBeUndefined()
+    expect(shown.download).toBe(10)
+    expect(invalid.upload).toBe(Number.MAX_SAFE_INTEGER + 1)
+    const html = renderToStaticMarkup(<UsageReport wan={invalid} timezone="UTC" captured={1700090000} />)
+    expect(html).toContain('Upload Unknown · download 10 B')
+    const csv = usageCSV(invalid, 'UTC', 1700090000)
+    expect(csv).not.toContain('9007199254740992')
+    expect(csv).toContain('"","10"')
+  })
   it('labels stored-cycle starts and preserves unknown end in exports', () => {
     const historical = { ...wan, end: undefined }
     const csv = usageCSV(historical, 'UTC', 1700090000, true)

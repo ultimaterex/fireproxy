@@ -42,6 +42,24 @@ func TestUsageCoverageAndPerWANPeriods(t *testing.T) {
 	}
 }
 
+func TestUsageRejectsUnsafeByteCountersAndFractionalBucketTimes(t *testing.T) {
+	for _, raw := range []string{`9007199254740992`, `"9007199254740993"`, `1e30`} {
+		if usageNumber(json.RawMessage(raw)) != nil {
+			t.Fatalf("unsafe counter preserved %s", raw)
+		}
+	}
+	if n := usageNumber(json.RawMessage(`9007199254740991`)); n == nil || *n != 9007199254740991 {
+		t.Fatal("safe boundary was lost")
+	}
+	if usageTime(json.RawMessage(`1700000000.5`)) != nil {
+		t.Fatal("fractional day timestamp silently truncated")
+	}
+	view, err := parseUsage(json.RawMessage(`{"wan":{"totalUpload":9007199254740992,"totalDownload":10,"upload":[[1700000000,9007199254740992]],"download":[[1700000000,10]]}}`))
+	if err != nil || len(view.WANs) != 1 || view.WANs[0].Upload != nil || view.WANs[0].Download == nil || len(view.WANs[0].Points) != 1 || view.WANs[0].Points[0].Upload != nil || view.WANs[0].Points[0].Download == nil {
+		t.Fatalf("unsafe counter became zero or lost valid direction %+v %v", view, err)
+	}
+}
+
 func TestUsageReadOnlyContractAndMetadata(t *testing.T) {
 	svc, _ := pairedMutateService(t)
 	svc.obsCache.Set(ObservatorySnapshot{Box: &inventory.Box{Timezone: "UTC"}, MonthlyWANs: []inventory.WANUsage{{UUID: "wan-a", Name: "Synthetic WAN"}}}, time.Now())

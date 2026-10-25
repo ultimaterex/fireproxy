@@ -7,7 +7,7 @@ import type { Anon } from '@/lib/anonymity'
 import { fmtBytes } from '@/lib/format'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { eventDate } from '@/lib/upstream-events'
-import { displayedUsage, usageCoverage, usageCSV, type UsageView, type UsageWAN, type UsageHistoryView } from '@/lib/usage'
+import { displayedUsage, normalizedUsageWAN, usageSum, usageCoverage, usageCSV, type UsageView, type UsageWAN, type UsageHistoryView } from '@/lib/usage'
 
 export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; timeZone?: string; onPlan?: () => void }) {
   const [view, setView] = useState<UsageView | null>(null)
@@ -89,10 +89,11 @@ export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; tim
   </div>
 }
 
-export function UsageReport({ wan, timezone, captured, historical = false }: { wan: UsageWAN; timezone: string; captured: number; historical?: boolean }) {
-  const coverage = usageCoverage(wan)
+export function UsageReport({ wan: input, timezone, captured, historical = false }: { wan: UsageWAN; timezone: string; captured: number; historical?: boolean }) {
+  const coverage = usageCoverage(input)
+  const wan = normalizedUsageWAN(input)
   const maximum = Math.max(1, ...wan.points.flatMap(point => [point.upload ?? 0, point.download ?? 0]))
-  const total = wan.upload == null || wan.download == null ? undefined : wan.upload + wan.download
+  const total = usageSum([wan.upload, wan.download])
   const label = (stamp?: number) => eventDate(stamp, timezone)
   return <div className="space-y-3">
     <p className="text-xs text-muted-foreground">{historical && wan.begin ? `Stored cycle starting ${label(wan.begin)} · end not reported` : wan.begin && wan.end && wan.end > wan.begin ? `${label(wan.begin)} – ${label(wan.end)}` : 'Billing period unavailable'} · {timezone}</p>
@@ -108,6 +109,7 @@ export function UsageReport({ wan, timezone, captured, historical = false }: { w
         <details className="text-xs"><summary className="min-h-6 cursor-pointer rounded py-1 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">Bucket values · {wan.points.length}</summary><ul className="divide-y pt-2">{wan.points.map(point => <li key={point.timestamp} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2"><span>{label(point.timestamp)}</span><span>Upload {point.upload == null ? 'Unknown' : fmtBytes(point.upload)} · download {point.download == null ? 'Unknown' : fmtBytes(point.download)}</span></li>)}</ul></details>
       </> : <p className="text-sm text-muted-foreground">Daily buckets unavailable. Reported totals are shown above when supplied.</p>}
       {coverage.mismatch ? <p className="text-xs text-amber-400">Returned bucket sums differ from reported totals.</p> : null}
+      {coverage.precisionUnavailable ? <p className="text-xs text-muted-foreground">Some byte values or sums exceed reliable numeric precision. Affected totals and averages are unavailable.</p> : null}
       <details className="text-xs text-muted-foreground"><summary className="min-h-6 cursor-pointer rounded py-1 focus-visible:outline-2 focus-visible:outline-ring">Coverage and units</summary><p className="pt-1">Bucket timestamps and bytes are reported by the router. Missing values remain unknown. The router may zero-fill absent counters; zeros do not establish collection coverage. {historical ? 'Historical collection coverage is not supplied.' : 'The most recent bucket may be partial.'} Bucket average divides the sum by {wan.points.length} returned buckets only when both directions are present in every bucket.</p></details>
     </CardContent></Card>
     <p className="text-xs text-muted-foreground">Read {label(captured)}</p>
