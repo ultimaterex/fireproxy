@@ -7,6 +7,7 @@ import type { Anon } from '@/lib/anonymity'
 import { fmtBytes } from '@/lib/format'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { eventDate } from '@/lib/upstream-events'
+import { alarmZone } from '@/lib/alarm-summary'
 import { displayedUsage, normalizedUsageWAN, usageSum, usageCoverage, usageCSV, type UsageView, type UsageWAN, type UsageHistoryView } from '@/lib/usage'
 
 export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; timeZone?: string; onPlan?: () => void }) {
@@ -62,7 +63,7 @@ export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; tim
   const shown = displayedUsage({ wans: inventory, captured_at: captured ?? 0 }, anon)
   const wan = rawWAN ? displayedUsage({ wans: [rawWAN], captured_at: captured ?? 0 }, anon).wans[0] : undefined
   const shownCycles = displayedUsage({ wans: cycles, captured_at: captured ?? 0 }, anon).wans
-  const zone = timeZone || view?.timezone || history?.timezone || 'UTC'
+  const zone = alarmZone(timeZone || view?.timezone || history?.timezone)
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">WAN data usage</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Refresh</Button></div>
     {onPlan ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onPlan}>Billing plan</Button> : null}
@@ -92,11 +93,12 @@ export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; tim
 export function UsageReport({ wan: input, timezone, captured, historical = false }: { wan: UsageWAN; timezone: string; captured: number; historical?: boolean }) {
   const coverage = usageCoverage(input)
   const wan = normalizedUsageWAN(input)
+  const zone = alarmZone(timezone)
   const maximum = Math.max(1, ...wan.points.flatMap(point => [point.upload ?? 0, point.download ?? 0]))
   const total = usageSum([wan.upload, wan.download])
-  const label = (stamp?: number) => eventDate(stamp, timezone)
+  const label = (stamp?: number) => eventDate(stamp, zone)
   return <div className="space-y-3">
-    <p className="text-xs text-muted-foreground">{historical && wan.begin ? `Stored cycle starting ${label(wan.begin)} · end not reported` : wan.begin && wan.end && wan.end > wan.begin ? `${label(wan.begin)} – ${label(wan.end)}` : 'Billing period unavailable'} · {timezone}</p>
+    <p className="text-xs text-muted-foreground">{historical && wan.begin ? `Stored cycle starting ${label(wan.begin)} · end not reported` : wan.begin && wan.end && wan.end > wan.begin ? `${label(wan.begin)} – ${label(wan.end)}` : 'Billing period unavailable'} · {zone}</p>
     <Card className="min-w-0 gap-0 py-0"><CardContent className="flex flex-wrap gap-x-8 gap-y-3 px-4 py-3">{[['Upload', wan.upload], ['Download', wan.download], ['Total', total], ['Bucket average', coverage.average]].map(([name, value]) => <div key={name}><p className="font-mono text-xl tabular-nums">{fmtBytes(value as number | undefined)}</p><p className="text-xs text-muted-foreground">{name}</p></div>)}</CardContent></Card>
     <Card className="min-w-0 gap-0 py-0"><CardContent className="space-y-3 px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-medium">Reported day buckets</h2><span className="text-xs"><span className="text-sky-400">Upload</span> / <span className="text-chart-2">download</span> <span className="text-muted-foreground">· bytes</span></span></div>

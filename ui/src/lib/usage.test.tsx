@@ -3,9 +3,19 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { createAnon } from './anonymity'
 import { displayedUsage, usageSum, usageCoverage, usageCSV, type UsageWAN } from './usage'
 import { UsageReport } from '@/components/UsageDetail'
+import { eventDate } from './upstream-events'
 
 const wan: UsageWAN = { id: 'synthetic-id', name: 'Synthetic WAN', begin: 1700000000, end: 1702678400, upload: 0, download: 10, points: [{ timestamp: 1700000000, upload: 0, download: 5 }, { timestamp: 1700086400, download: 5 }] }
 describe('current billing usage coverage', () => {
+  it('uses an explicit UTC fallback consistently in period labels and CSV metadata', () => {
+    const html = renderToStaticMarkup(<UsageReport wan={wan} timezone="Invalid/Zone" captured={1700090000} />)
+    expect(html).toContain('· UTC')
+    expect(html).toContain(eventDate(wan.begin, 'UTC'))
+    expect(html).not.toContain('Invalid/Zone')
+    const csv = usageCSV(wan, 'Invalid/Zone', 1700090000)
+    expect(csv).toContain('"UTC"')
+    expect(csv).not.toContain('Invalid/Zone')
+  })
   it('withholds unsafe combined summaries while retaining safe direction values', () => {
     const large = { ...wan, upload: Number.MAX_SAFE_INTEGER, download: 1, points: [{ timestamp: 1700000000, upload: Number.MAX_SAFE_INTEGER, download: 1 }] }
     expect(usageSum([large.upload, large.download])).toBeUndefined()

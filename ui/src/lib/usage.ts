@@ -1,4 +1,5 @@
 import type { Anon } from './anonymity'
+import { alarmZone } from './alarm-summary'
 
 export type UsagePoint = { timestamp: number; upload?: number; download?: number }
 export type UsageWAN = { id: string; name?: string; begin?: number; end?: number; upload?: number; download?: number; points: UsagePoint[] }
@@ -55,7 +56,7 @@ function cell(value: string | number | undefined): string {
 
 export function usageCSV(input: UsageWAN, timezone: string, captured: number, historical = false): string {
   const wan = normalizedUsageWAN(input)
-  const metadata = [wan.name || wan.id, iso(wan.begin), iso(wan.end), timezone, iso(captured)]
+  const metadata = [wan.name || wan.id, iso(wan.begin), iso(wan.end), alarmZone(timezone), iso(captured)]
   const rows: (string | number | undefined)[][] = [
     ['record', 'wan', 'period_start_utc', 'period_end_utc', 'timezone', 'captured_utc', 'bucket_start_utc', 'upload_bytes', 'download_bytes', 'coverage'],
     ['total', ...metadata, '', wan.upload, wan.download, historical ? 'Stored historical billing cycle; end not reported; coverage unknown' : 'Reported current billing cycle'],
