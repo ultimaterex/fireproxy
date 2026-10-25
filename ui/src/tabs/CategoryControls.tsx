@@ -8,7 +8,7 @@ import { CategoryAppCapabilities } from '@/components/CategoryAppCapabilities'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
-import { categoryLabel, configuredCategoryLabel, categoryRules, type CategoryControlsView } from '@/lib/category-controls'
+import { isCategoryControlsView, categoryLabel, configuredCategoryLabel, categoryRules, type CategoryControlsView } from '@/lib/category-controls'
 import { regionDirectionLabel, regionScopeKey } from '@/lib/regions'
 import { ruleScheduleLabel } from '@/lib/rule-metadata'
 
@@ -29,7 +29,8 @@ export function CategoryControls({ anon, onRule, onEdit, onCreate, returnRuleID,
       try {
         const response = await api('/v1/fw-app/protection/categories', { signal: controller.signal })
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as CategoryControlsView
+        const next: unknown = await response.json()
+        if (!isCategoryControlsView(next)) throw new Error('invalid observations')
         if (!controller.signal.aborted) setView(next)
       } catch { if (!controller.signal.aborted) setFailed(true) }
       finally { if (!controller.signal.aborted) setBusy(false) }

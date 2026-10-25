@@ -1,11 +1,11 @@
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
 import { ContentSkeleton } from '@/components/Skeleton'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import type { Anon } from '@/lib/anonymity'
 import { api } from '@/lib/api'
-import { adBlockDraftChanges, type AdBlockConfigView } from '@/lib/adblock-config'
+import { isAdBlockConfigView, adBlockDraftChanges, type AdBlockConfigView } from '@/lib/adblock-config'
 
 export function AdBlockConfigEditor({ anon }: { anon: Anon | null }) {
  const [view, setView] = useState<AdBlockConfigView | null>(null)
@@ -17,6 +17,7 @@ export function AdBlockConfigEditor({ anon }: { anon: Anon | null }) {
  const [message, setMessage] = useState('')
  const [revision, setRevision] = useState(0)
  const reviewFocus = useInlineReviewFocus(review)
+ const applying = useRef(false)
  const anonymous = !!anon
  useEffect(() => {
   const controller = new AbortController()
@@ -26,7 +27,8 @@ export function AdBlockConfigEditor({ anon }: { anon: Anon | null }) {
    try {
     const response = await api('/v1/fw-app/protection/adblock/config', { signal: controller.signal })
     if (!response.ok) throw new Error('unavailable')
-    const next = await response.json() as AdBlockConfigView
+    const next: unknown = await response.json()
+    if (!isAdBlockConfigView(next)) throw new Error('invalid observations')
     if (!controller.signal.aborted) { setView(next); setDraft(next.mode ?? ''); setReview(false); setNeedsReload(false) }
    } catch { if (!controller.signal.aborted) { setNeedsReload(true); setMessage('Ad Block configuration could not be loaded.') } }
    finally { if (!controller.signal.aborted) setBusy(false) }
@@ -36,8 +38,8 @@ export function AdBlockConfigEditor({ anon }: { anon: Anon | null }) {
  const changes = view ? adBlockDraftChanges(view, draft) : null
  const cancel = () => { if (view) setDraft(view.mode ?? ''); setReview(false); setMessage('') }
  const apply = async () => {
-  if (!view || !changes?.changed || !changes.valid || saving || busy || needsReload || !view.writable || anonymous) return
-  setSaving(true); setMessage('')
+  if (applying.current || !view || !changes?.changed || !changes.valid || saving || busy || needsReload || !view.writable || anonymous) return
+  applying.current = true; setSaving(true); setMessage('')
   try {
    const response = await api('/v1/fw-app/protection/adblock/config', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes.patch) })
    if (!response.ok) {
@@ -46,9 +48,10 @@ export function AdBlockConfigEditor({ anon }: { anon: Anon | null }) {
     return
    }
    const result = await response.json() as { view: AdBlockConfigView }
+   if (!isAdBlockConfigView(result.view) || result.view.mode !== changes.patch.mode) throw new Error('unconfirmed mode')
    setView(result.view); setDraft(result.view.mode ?? ''); setReview(false); setMessage('Stored filter mode verified by readback.')
   } catch { setNeedsReload(true); setMessage('Update outcome could not be confirmed. Reload before retrying; draft retained.') }
-  finally { setSaving(false) }
+  finally { applying.current = false; setSaving(false) }
  }
  if (anonymous) return <p className="text-sm text-muted-foreground">Ad Block editing is unavailable in anonymity mode.</p>
  return <div {...reviewFocus} className="space-y-3">

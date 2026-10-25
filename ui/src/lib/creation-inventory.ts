@@ -16,7 +16,8 @@ function base(v: unknown): v is Record<string, unknown> {
   ids.add(key); return true
  })
 }
-function rules(v: Record<string, unknown>): boolean {
+export function isScopedControlRules(value: unknown): boolean {
+ const v={rules:value}
  if (!Array.isArray(v.rules)) return false
  const ids = new Set<string>()
  return v.rules.every(row => {
@@ -29,9 +30,9 @@ function rules(v: Record<string, unknown>): boolean {
   ids.add(rule.id as string); return true
  })
 }
-export function isDNSCreationView(v: unknown): v is DNSCreationView { return base(v) && rules(v) }
+export function isDNSCreationView(v: unknown): v is DNSCreationView { return base(v) && isScopedControlRules(v.rules) }
 export function isQueueCreationView(v: unknown, country = false): v is QueueCreationView {
- return base(v) && rules(v) && (country ? v.match_type === 'country' : v.match_type === undefined) && (v.countries === undefined || codes(v.countries)) && ['country_vocabulary','country_match_unknown'].every(key => v[key] === undefined || typeof v[key] === 'boolean')
+ return base(v) && isScopedControlRules(v.rules) && (country ? v.match_type === 'country' : v.match_type === undefined) && (v.countries === undefined || codes(v.countries)) && ['country_vocabulary','country_match_unknown'].every(key => v[key] === undefined || typeof v[key] === 'boolean')
 }
-export function isRegionsView(v: unknown): v is RegionsView { return base(v) && rules(v) && codes(v.countries) && typeof v.vocabulary_available === 'boolean' }
+export function isRegionsView(v: unknown): v is RegionsView { return base(v) && isScopedControlRules(v.rules) && codes(v.countries) && typeof v.vocabulary_available === 'boolean' }
 export function isAppBlockCreationView(v: unknown): v is AppBlockCreationView { return base(v) && strings(v.apps) && new Set(v.apps).size === v.apps.length && typeof v.capability_available === 'boolean' && typeof v.match_unknown === 'boolean' }
