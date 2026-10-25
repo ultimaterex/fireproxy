@@ -28,3 +28,18 @@ export function ddnsDraftChanges(view: DDNSConfigView, draft: DDNSDraft) {
   }
   return { patch, rows, valid, changed: rows.length > 0 }
 }
+
+export function isDDNSConfigView(value: unknown): value is DDNSConfigView {
+ if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+ const v=value as Record<string,unknown>
+ if(typeof v.revision!=='string'||!v.revision.trim()||typeof v.writable!=='boolean'||!['enabled','v4_enabled','v6_enabled','address_override','wan_selection_available'].every(key=>v[key]===undefined||typeof v[key]==='boolean')||v.wan_mode!==undefined&&!['automatic','wan','unreported'].includes(String(v.wan_mode))||v.wan_id!==undefined&&typeof v.wan_id!=='string')return false
+ if(v.wan_mode==='wan'&&(typeof v.wan_id!=='string'||!v.wan_id.trim()))return false
+ const ids=new Set<string>()
+ return v.wans===undefined||Array.isArray(v.wans)&&v.wans.every(row=>{if(!row||typeof row!=='object'||typeof row.id!=='string'||!row.id.trim()||typeof row.name!=='string'||ids.has(row.id))return false;ids.add(row.id);return true})
+}
+export function ddnsPatchConfirmed(before: DDNSConfigView, after: DDNSConfigView, patch: DDNSPatch): boolean {
+ if(!DDNS_FIELDS.every(({key})=>after[key]===(patch[key]===undefined?before[key]:patch[key])))return false
+ if(patch.wan_selection){if(after.wan_mode!==patch.wan_selection.mode||patch.wan_selection.mode==='wan'&&after.wan_id!==patch.wan_selection.id)return false}
+ else if(after.wan_mode!==before.wan_mode||after.wan_id!==before.wan_id)return false
+ return patch.clear_address_override ? after.address_override===false : after.address_override===before.address_override
+}

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import type { Anon } from '@/lib/anonymity'
 import { api } from '@/lib/api'
-import { DDNS_FIELDS, ddnsDraftChanges, initialDDNSDraft, type DDNSConfigView, type DDNSDraft, type DDNSField } from '@/lib/ddns-config'
+import { DDNS_FIELDS, isDDNSConfigView, ddnsPatchConfirmed, ddnsDraftChanges, initialDDNSDraft, type DDNSConfigView, type DDNSDraft, type DDNSField } from '@/lib/ddns-config'
 
 export function DDNSConfigEditor({ anon }: { anon: Anon | null }) {
   const [view, setView] = useState<DDNSConfigView | null>(null)
@@ -25,7 +25,8 @@ export function DDNSConfigEditor({ anon }: { anon: Anon | null }) {
       try {
         const response = await api('/v1/fw-app/ddns/config', { signal: controller.signal })
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as DDNSConfigView
+        const next: unknown = await response.json()
+        if (!isDDNSConfigView(next)) throw new Error('invalid observations')
         if (!controller.signal.aborted) { setView(next); setDraft(initialDDNSDraft(next)); setReview(false); setNeedsReload(false) }
       } catch { if (!controller.signal.aborted) { setMessage('DDNS policy could not be loaded.'); setNeedsReload(true) } }
       finally { if (!controller.signal.aborted) setBusy(false) }
@@ -46,6 +47,7 @@ export function DDNSConfigEditor({ anon }: { anon: Anon | null }) {
         return
       }
       const result = await response.json() as { view: DDNSConfigView }
+      if (!isDDNSConfigView(result.view) || !ddnsPatchConfirmed(view,result.view,changes.patch)) throw new Error('unconfirmed update')
       setView(result.view); setDraft(initialDDNSDraft(result.view)); setReview(false)
       setMessage('Stored DDNS policy verified by readback. DNS publication and propagation remain unverified.')
     } catch { setNeedsReload(true); setMessage('Update outcome could not be confirmed. Reload before retrying; draft retained.') }
