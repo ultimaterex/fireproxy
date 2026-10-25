@@ -324,7 +324,7 @@ func writeFWAppRulesErr(w http.ResponseWriter, svc *fwapp.Service, err error) {
 	code := http.StatusBadRequest
 	if errors.Is(err, fwapp.ErrNotPaired) || errors.Is(err, fwapp.ErrRuleCreateExists) || errors.Is(err, fwapp.ErrRuleCreateScope) {
 		code = http.StatusConflict
-	} else if errors.Is(err, fwapp.ErrLocalUnreach) || errors.Is(err, fwapp.ErrRuleCreateUnavailable) || errors.Is(err, fwapp.ErrRuleCreateUncertain) {
+	} else if errors.Is(err, fwapp.ErrLocalUnreach) || errors.Is(err, fwapp.ErrRuleCreateUnavailable) || errors.Is(err, fwapp.ErrRuleCreateUncertain) || errors.Is(err, fwapp.ErrHostPolicyUncertain) {
 		code = http.StatusBadGateway
 	}
 	writeJSON(w, code, map[string]any{

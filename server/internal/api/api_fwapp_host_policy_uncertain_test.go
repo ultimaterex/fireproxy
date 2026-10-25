@@ -1,0 +1,52 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"fireproxy/server/internal/fwapp"
+	"fireproxy/server/internal/store"
+)
+
+func TestHostPolicyRefreshFailureIsNotSuccessfulHistoryOrRequestedCache(t *testing.T) {
+	svc := fwAppTestPair(t, nil)
+	fail := false
+	svc.SetFetchInit(func(context.Context, fwapp.Creds) (json.RawMessage, error) {
+		if fail {
+			return nil, errors.New("synthetic read unavailable")
+		}
+		return json.RawMessage(`{"hosts":[{"mac":"02:00:00:00:00:01","policy":{"monitor":true,"_note":"Original note"}}],"policyRules":[]}`), nil
+	})
+	if _, err := svc.RefreshRules(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := svc.LookupHostPolicy("02:00:00:00:00:01")
+	writes := 0
+	svc.SetSendFn(func(_ context.Context, _ fwapp.Creds, kind string, data map[string]any, target string) (json.RawMessage, error) {
+		if kind != fwapp.MTypeSet || data["item"] != "policy" || target != "02:00:00:00:00:01" {
+			t.Fatal("unexpected operation")
+		}
+		writes++
+		return json.RawMessage(`{"code":200}`), nil
+	})
+	_, mux, p := fwAppHistServer(t, svc, nil)
+	fail = true
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/fw-app/hosts/policy", strings.NewReader(`{"mac":"02:00:00:00:00:01","monitor":false,"note":"Unconfirmed requested note"}`)))
+	if rr.Code != 502 || writes != 1 || !strings.Contains(rr.Body.String(), "could not be confirmed") || strings.Contains(rr.Body.String(), `"policy":`) {
+		t.Fatalf("uncertain result %d %s writes %d", rr.Code, rr.Body.String(), writes)
+	}
+	after, _ := svc.LookupHostPolicy("02:00:00:00:00:01")
+	if after.Monitor != before.Monitor || after.Note != before.Note {
+		t.Fatalf("requested values overlaid cache: %+v", after)
+	}
+	rows, err := p.QueryControlEvents(store.ControlEventQuery{Scheme: "firewalla", Action: "host.policy", Limit: 10})
+	if err != nil || len(rows) != 1 || rows[0].Result != "502" || rows[0].AfterJSON != "" {
+		t.Fatalf("uncertain write marked successful: %+v %v", rows, err)
+	}
+}

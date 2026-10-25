@@ -3,9 +3,12 @@ package fwapp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
+
+var ErrHostPolicyUncertain = errors.New("host policy was submitted but its refreshed state could not be confirmed")
 
 // HostPolicy is device-level host policy from init (not an allow/block rule).
 type HostPolicy struct {
@@ -102,9 +105,11 @@ func (s *Service) SetHostPolicy(ctx context.Context, mac string, patch HostPolic
 	}); err != nil {
 		return err
 	}
-	_, err = s.RefreshRules(ctx)
+	if _, err = s.RefreshRules(ctx); err != nil {
+		return ErrHostPolicyUncertain
+	}
 	s.overlayHostPolicy(mac, patch)
-	return err
+	return nil
 }
 
 func (s *Service) overlayHostPolicy(mac string, patch HostPolicyPatch) {

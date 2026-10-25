@@ -3,10 +3,45 @@ package fwapp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestHostPolicyFailedRefreshDoesNotOverlayRequestedState(t *testing.T) {
+	svc, sent := pairedMutateService(t)
+	initRaw, err := os.ReadFile(filepath.Join("testdata", "init_rules_min.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.SetFetchInit(func(context.Context, Creds) (json.RawMessage, error) { return json.RawMessage(initRaw), nil })
+	if _, err := svc.RefreshRules(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := svc.LookupHostPolicy("50:BA:02:CA:D4:8A")
+	svc.SetFetchInit(func(context.Context, Creds) (json.RawMessage, error) {
+		return nil, errors.New("synthetic refresh unavailable")
+	})
+	svc.SetSendFn(func(_ context.Context, _ Creds, kind string, data map[string]any, target string) (json.RawMessage, error) {
+		if kind != MTypeSet {
+			t.Fatalf("unexpected operation %s", kind)
+		}
+		*sent = append(*sent, sentCmd{item: data["item"].(string), data: data, target: target})
+		return json.RawMessage(`{"code":200}`), nil
+	})
+	monitor, note := false, "Unconfirmed requested note"
+	err = svc.SetHostPolicy(context.Background(), "50:BA:02:CA:D4:8A", HostPolicyPatch{Monitor: &monitor, Note: &note})
+	if !errors.Is(err, ErrHostPolicyUncertain) || len(*sent) != 1 {
+		t.Fatalf("failure was confirmed or retried: %v sends %d", err, len(*sent))
+	}
+	after, _ := svc.LookupHostPolicy("50:BA:02:CA:D4:8A")
+	beforeJSON, _ := json.Marshal(before)
+	afterJSON, _ := json.Marshal(after)
+	if string(beforeJSON) != string(afterJSON) {
+		t.Fatalf("uncertain requested state overlaid cache: before %s after %s", beforeJSON, afterJSON)
+	}
+}
 
 func TestSetHostPolicyMonitorIsolation(t *testing.T) {
 	svc, sent := pairedMutateService(t)

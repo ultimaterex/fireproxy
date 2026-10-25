@@ -12,7 +12,7 @@ func MapError(err error) string {
 	if err == nil {
 		return ResultOK
 	}
-	if errors.Is(err, fwapp.ErrLocalUnreach) || errors.Is(err, fwapp.ErrFeatureUncertain) {
+	if errors.Is(err, fwapp.ErrLocalUnreach) || errors.Is(err, fwapp.ErrFeatureUncertain) || errors.Is(err, fwapp.ErrHostPolicyUncertain) {
 		return Result502
 	}
 	msg := strings.ToLower(err.Error())
