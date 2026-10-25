@@ -1,3 +1,4 @@
+import { confirmsHostPolicy, isHostPolicy } from '@/lib/host-policy'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -440,7 +441,7 @@ export function DeviceDetail({
         error?: string
         policy?: FwAppHostPolicy
       }
-      if (!r.ok || !body.policy || body.policy.mac?.toUpperCase() !== device.mac.toUpperCase() || !hostPolicyMatchesPatch(body.policy, patch)) {
+      if (!r.ok || !confirmsHostPolicy(body.policy, device.mac, patch)) {
         setHostPol(prev)
         setPolUncertain(true)
         setToast('Policy outcome could not be confirmed. Reload policy before another edit.')
@@ -464,8 +465,7 @@ export function DeviceDetail({
     try {
       const r = await api(`/v1/fw-app/hosts/policy?mac=${encodeURIComponent(device.mac)}&refresh=1`, { cache: 'no-store' })
       const body = await r.json() as { policy?: FwAppHostPolicy }
-      if (!r.ok || !body.policy || body.policy.mac?.toUpperCase() !== device.mac.toUpperCase()
-          || typeof body.policy.monitor !== 'boolean' || typeof body.policy.isolated !== 'boolean') throw new Error('unavailable')
+      if (!r.ok || !isHostPolicy(body.policy, device.mac)) throw new Error('unavailable')
       setHostPol(body.policy)
       setDraftNote(body.policy.note ?? '')
       setPolUncertain(false)
@@ -868,29 +868,6 @@ export function DeviceDetail({
       </div>
     </div>
   )
-}
-
-type HostPolicyPatch = {
-  monitor?: boolean
-  isolation?: boolean
-  emergency?: boolean
-  adblock?: boolean
-  family?: boolean
-  note?: string
-  tags?: string[]
-}
-
-function hostPolicyMatchesPatch(pol: FwAppHostPolicy, patch: HostPolicyPatch): boolean {
-  if (patch.emergency != null && pol.emergency !== patch.emergency) return false
-  if (patch.emergency === true && patch.monitor == null && pol.monitor !== false) return false
-  if (patch.monitor === true && patch.emergency == null && pol.emergency !== false) return false
-  if (patch.monitor != null && pol.monitor !== patch.monitor) return false
-  if (patch.isolation != null && pol.isolated !== patch.isolation) return false
-  if (patch.adblock != null && pol.adblock !== patch.adblock) return false
-  if (patch.family != null && pol.family !== patch.family) return false
-  if (patch.note != null && (pol.note ?? '') !== patch.note) return false
-  if (patch.tags != null && [...(pol.tags ?? [])].sort().join('\0') !== [...patch.tags].sort().join('\0')) return false
-  return true
 }
 
 export function groupNameFor(

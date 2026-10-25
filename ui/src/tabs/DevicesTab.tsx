@@ -1,3 +1,4 @@
+import { confirmsHostPolicy, isHostPolicy } from '@/lib/host-policy'
 import { useEffect, useMemo, useRef, useState, Fragment } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, SlidersHorizontal, Tag as TagIcon, User, X } from 'lucide-react'
@@ -119,6 +120,7 @@ export function DevicesTab({
   const pickerRef = useRef<HTMLDivElement>(null)
   const groupPickerRef = useRef<HTMLDivElement>(null)
   const [wakeReady, setWakeReady] = useState(false)
+  const [policyLocks, setPolicyLocks] = useNavigationViewState<Record<string, boolean>>('devices.policyLocks', {})
   const [actionBusy, setActionBusy] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
@@ -148,13 +150,13 @@ export function DevicesTab({
     }
   }, [])
 
-  async function fetchHostPolicy(mac: string): Promise<FwAppHostPolicy | null> {
-    const r = await api(`/v1/fw-app/hosts/policy?mac=${encodeURIComponent(mac)}`, {
+  async function fetchHostPolicy(mac: string, refresh = false): Promise<FwAppHostPolicy | null> {
+    const r = await api(`/v1/fw-app/hosts/policy?mac=${encodeURIComponent(mac)}${refresh ? '&refresh=1' : ''}`, {
       cache: 'no-store',
     })
     if (!r.ok) return null
     const body = (await r.json().catch(() => ({}))) as { policy?: FwAppHostPolicy }
-    return body.policy ?? null
+    return isHostPolicy(body.policy, mac) ? body.policy : null
   }
 
   async function postHostPolicy(
@@ -167,18 +169,34 @@ export function DevicesTab({
       tags?: string[]
     },
   ): Promise<{ ok: boolean; error?: string; policy?: FwAppHostPolicy }> {
-    const r = await api('/v1/fw-app/hosts/policy', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mac, ...patch }),
-      cache: 'no-store',
-    })
-    const body = (await r.json().catch(() => ({}))) as {
-      error?: string
-      policy?: FwAppHostPolicy
+    try {
+      const r = await api('/v1/fw-app/hosts/policy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mac, ...patch }),
+        cache: 'no-store',
+      })
+      const body = (await r.json().catch(() => ({}))) as {
+        error?: string
+        policy?: FwAppHostPolicy
+      }
+      if (!r.ok || !confirmsHostPolicy(body.policy, mac, patch)) throw new Error('unconfirmed')
+      return { ok: true, policy: body.policy }
+    } catch {
+      setPolicyLocks((prev) => ({ ...prev, [mac]: true }))
+      return { ok: false, error: 'Policy outcome uncertain. Use Reload policy before another edit.' }
     }
-    if (!r.ok) return { ok: false, error: body.error || 'Policy failed' }
-    return { ok: true, policy: body.policy }
+  }
+
+  async function reloadDevicePolicy(d: Device) {
+    if (actionBusy) return
+    setActionBusy(d.mac)
+    try {
+      if (!await fetchHostPolicy(d.mac, true)) throw new Error('unavailable')
+      setPolicyLocks((prev) => ({ ...prev, [d.mac]: false }))
+      setToast('Policy observations reloaded')
+    } catch { setToast('Policy reload failed; uncertain outcome remains locked') }
+    finally { setActionBusy(null) }
   }
 
   async function wakeDevice(d: Device) {
@@ -239,23 +257,23 @@ export function DevicesTab({
   }
 
   async function setDeviceGroup(d: Device, tagId: string | null) {
-    if (!writesAllowed || !wakeReady || actionBusy) return
+    if (!writesAllowed || !wakeReady || actionBusy || policyLocks[d.mac]) return
     if (!tagId && !window.confirm('Clear all group memberships for this device?')) return
     setActionBusy(d.mac)
     try {
-      const pol = await fetchHostPolicy(d.mac)
-      if (!pol) {
-        setToast('Policy failed')
+      const pol = await fetchHostPolicy(d.mac, true)
+      if (!pol || pol.known?.tags !== true) {
+        setToast('Policy field is not reported; no change submitted')
         return
       }
-      const current = pol.tags ?? d.tag_ids ?? []
+      const current = pol.tags ?? []
       const tagsPatch = tagId ? hostTagsAdd(current, tagId) : []
       const res = await postHostPolicy(d.mac, { tags: tagsPatch })
       if (!res.ok) {
         setToast(res.error || 'Policy failed')
         return
       }
-      onGroupUpdated?.(d.mac, res.policy?.tags ?? tagsPatch)
+      onGroupUpdated?.(d.mac, res.policy?.tags ?? [])
       setToast(tagId ? `Group · ${labelTag(tagId, 'group')}` : 'Group cleared')
     } catch {
       setToast('Policy failed')
@@ -265,12 +283,12 @@ export function DevicesTab({
   }
 
   async function togglePolicyFlag(d: Device, key: 'adblock' | 'family') {
-    if (!writesAllowed || !wakeReady || actionBusy) return
+    if (!writesAllowed || !wakeReady || actionBusy || policyLocks[d.mac]) return
     setActionBusy(d.mac)
     try {
-      const pol = await fetchHostPolicy(d.mac)
-      if (!pol) {
-        setToast('Policy failed')
+      const pol = await fetchHostPolicy(d.mac, true)
+      if (!pol || pol.known?.[key] !== true) {
+        setToast('Policy field is not reported; no change submitted')
         return
       }
       const next = !pol[key]
@@ -289,12 +307,12 @@ export function DevicesTab({
   }
 
   async function toggleIsolation(d: Device) {
-    if (!writesAllowed || !wakeReady || actionBusy) return
+    if (!writesAllowed || !wakeReady || actionBusy || policyLocks[d.mac]) return
     setActionBusy(d.mac)
     try {
-      const pol = await fetchHostPolicy(d.mac)
-      if (!pol) {
-        setToast('Policy failed')
+      const pol = await fetchHostPolicy(d.mac, true)
+      if (!pol || pol.known?.isolation !== true) {
+        setToast('Policy field is not reported; no change submitted')
         return
       }
       const next = !pol.isolated
@@ -316,12 +334,12 @@ export function DevicesTab({
   }
 
   async function toggleEmergency(d: Device) {
-    if (!writesAllowed || !wakeReady || actionBusy) return
+    if (!writesAllowed || !wakeReady || actionBusy || policyLocks[d.mac]) return
     setActionBusy(d.mac)
     try {
-      const pol = await fetchHostPolicy(d.mac)
-      if (!pol) {
-        setToast('Policy failed')
+      const pol = await fetchHostPolicy(d.mac, true)
+      if (!pol || pol.known?.emergency !== true) {
+        setToast('Policy field is not reported; no change submitted')
         return
       }
       const next = !pol.emergency
@@ -632,6 +650,8 @@ export function DevicesTab({
                   onSelectDevice={onSelectDevice}
                   wakeReady={writesAllowed && wakeReady}
                   actionBusy={actionBusy}
+                  policyLocks={policyLocks}
+                  onReloadPolicy={reloadDevicePolicy}
                   onWake={wakeDevice}
                   onRename={renameDevice}
                   onSetGroup={setDeviceGroup}
@@ -676,6 +696,8 @@ function DeviceGroup({
   onSelectDevice,
   wakeReady,
   actionBusy,
+  policyLocks,
+  onReloadPolicy,
   onWake,
   onRename,
   onSetGroup,
@@ -698,6 +720,8 @@ function DeviceGroup({
   onSelectDevice?: (d: Device) => void
   wakeReady: boolean
   actionBusy: string | null
+  policyLocks: Record<string, boolean>
+  onReloadPolicy: (d: Device) => void
   onWake: (d: Device) => void
   onRename: (d: Device) => void
   onSetGroup: (d: Device, tagId: string | null) => void
@@ -808,14 +832,14 @@ function DeviceGroup({
                       Rename…
                     </ContextMenu.Item>
                     <ContextMenu.Sub>
-                      <ContextMenu.SubTrigger className={menuItemCls} disabled={busy}>
+                      <ContextMenu.SubTrigger className={menuItemCls} disabled={busy || !!policyLocks[row.d.mac]}>
                         Add group…
                       </ContextMenu.SubTrigger>
                       <ContextMenu.Portal>
                         <ContextMenu.SubContent className="z-50 min-w-36 rounded-lg border bg-popover py-1 shadow-md">
                           <ContextMenu.Item
                             className={menuItemCls}
-                            disabled={busy}
+                            disabled={busy || !!policyLocks[row.d.mac]}
                             onSelect={() => onSetGroup(row.d, null)}
                           >
                             Clear all groups…
@@ -824,7 +848,7 @@ function DeviceGroup({
                             <ContextMenu.Item
                               key={t.id}
                               className={menuItemCls}
-                              disabled={busy}
+                              disabled={busy || !!policyLocks[row.d.mac]}
                               onSelect={() => onSetGroup(row.d, t.id)}
                             >
                               {labelTag(t.id, 'group') !== t.id
@@ -838,31 +862,34 @@ function DeviceGroup({
                     <ContextMenu.Separator className="my-1 h-px bg-border" />
                     <ContextMenu.Item
                       className={menuItemCls}
-                      disabled={busy}
+                      disabled={busy || !!policyLocks[row.d.mac]}
                       onSelect={() => onToggleAdblock(row.d)}
                     >
                       Adblock device override / inherit
                     </ContextMenu.Item>
                     <ContextMenu.Item
                       className={menuItemCls}
-                      disabled={busy}
+                      disabled={busy || !!policyLocks[row.d.mac]}
                       onSelect={() => onToggleFamily(row.d)}
                     >
                       Family device override / inherit
                     </ContextMenu.Item>
                     <ContextMenu.Item
                       className={menuItemCls}
-                      disabled={busy}
+                      disabled={busy || !!policyLocks[row.d.mac]}
                       onSelect={() => void onToggleIsolation(row.d)}
                     >
                       Isolate…
                     </ContextMenu.Item>
                     <ContextMenu.Item
                       className={menuItemCls}
-                      disabled={busy}
+                      disabled={busy || !!policyLocks[row.d.mac]}
                       onSelect={() => void onToggleEmergency(row.d)}
                     >
                       Emergency…
+                    </ContextMenu.Item>
+                    <ContextMenu.Item className={menuItemCls} disabled={busy} onSelect={() => void onReloadPolicy(row.d)}>
+                      {policyLocks[row.d.mac] ? 'Reload policy — uncertain outcome' : 'Reload policy'}
                     </ContextMenu.Item>
                     {onSelectDevice ? (
                       <>
