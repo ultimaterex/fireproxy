@@ -344,19 +344,17 @@ func (s *Server) getFWAppHostPolicy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "mac required", http.StatusBadRequest)
 		return
 	}
-	if _, _, ok := svc.RulesSnapshot(); !ok || r.URL.Query().Get("refresh") == "1" {
-		if _, err := svc.RefreshRules(r.Context()); err != nil {
-			if errors.Is(err, fwapp.ErrNotPaired) {
-				writeFWAppRulesErr(w, svc, err)
-			} else {
-				writeJSON(w, http.StatusBadGateway, map[string]any{"error": "Device policy observations could not be refreshed"})
-			}
-			return
-		}
-	}
-	pol, ok := svc.LookupHostPolicy(mac)
-	if !ok {
+	if _, err := fwapp.ParseMAC(mac); err != nil {
 		http.Error(w, "invalid mac", http.StatusBadRequest)
+		return
+	}
+	pol, err := svc.ReadHostPolicy(r.Context(), mac, r.URL.Query().Get("refresh") == "1")
+	if err != nil {
+		if errors.Is(err, fwapp.ErrNotPaired) {
+			writeFWAppRulesErr(w, svc, err)
+		} else {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "Device policy observations could not be refreshed"})
+		}
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -418,7 +416,7 @@ func (s *Server) postFWAppHostPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	kind, actor := s.controlActor(r)
 	before, _ := svc.LookupHostPolicy(body.MAC)
-	err := svc.SetHostPolicy(r.Context(), body.MAC, fwapp.HostPolicyPatch{
+	pol, err := svc.UpdateHostPolicy(r.Context(), body.MAC, fwapp.HostPolicyPatch{
 		Baseline:  body.Baseline,
 		Monitor:   body.Monitor,
 		Isolation: body.Isolation,
@@ -505,7 +503,6 @@ func (s *Server) postFWAppHostPolicy(w http.ResponseWriter, r *http.Request) {
 		writeFWAppRulesErr(w, svc, err)
 		return
 	}
-	pol, _ := svc.LookupHostPolicy(mac)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,

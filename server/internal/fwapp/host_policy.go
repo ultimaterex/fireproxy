@@ -67,18 +67,62 @@ func (s *Service) LookupHostPolicy(mac string) (HostPolicy, bool) {
 	return HostPolicy{MAC: mac, Monitor: true}, true
 }
 
+// ReadHostPolicy returns one owned cache/source snapshot. A forced read must
+// never be replaced by a later observation arriving in the shared cache.
+func (s *Service) ReadHostPolicy(ctx context.Context, mac string, force bool) (HostPolicy, error) {
+	mac, err := ParseMAC(mac)
+	if err != nil {
+		return HostPolicy{}, err
+	}
+	s.mu.Lock()
+	generation := s.pairGeneration
+	creds, paired, err := s.vault.Load()
+	s.mu.Unlock()
+	if err != nil {
+		return HostPolicy{}, err
+	}
+	if !paired || creds.SymKey == "" {
+		return HostPolicy{}, ErrNotPaired
+	}
+	snap, _, ok := s.RulesSnapshot()
+	if force || !ok {
+		snap, err = s.RefreshRules(ctx)
+		if err != nil {
+			return HostPolicy{}, err
+		}
+	}
+	s.mu.Lock()
+	changed := generation != s.pairGeneration
+	s.mu.Unlock()
+	if changed {
+		return HostPolicy{}, ErrNotPaired
+	}
+	for _, host := range snap.Hosts {
+		if host.MAC == mac {
+			return host, nil
+		}
+	}
+	return HostPolicy{MAC: mac, Monitor: true}, nil
+}
+
 var hostPolicyMutation sync.Mutex
 
 // SetHostPolicy confirms requested fields from fresh init, never an acknowledgement.
 func (s *Service) SetHostPolicy(ctx context.Context, mac string, patch HostPolicyPatch) error {
+	_, err := s.UpdateHostPolicy(ctx, mac, patch)
+	return err
+}
+
+// UpdateHostPolicy returns the exact confirmed response, not a later cache lookup.
+func (s *Service) UpdateHostPolicy(ctx context.Context, mac string, patch HostPolicyPatch) (HostPolicy, error) {
 	hostPolicyMutation.Lock()
 	defer hostPolicyMutation.Unlock()
 	mac, err := ParseMAC(mac)
 	if err != nil {
-		return err
+		return HostPolicy{}, err
 	}
 	if patch.empty() {
-		return fmt.Errorf("monitor, isolation, emergency, adblock, family, note, or tags required")
+		return HostPolicy{}, fmt.Errorf("monitor, isolation, emergency, adblock, family, note, or tags required")
 	}
 	value := map[string]any{}
 	if patch.Monitor != nil {
@@ -113,18 +157,18 @@ func (s *Service) SetHostPolicy(ctx context.Context, mac string, patch HostPolic
 		value["tags"] = tags
 	}
 	if patch.Baseline == nil {
-		return ErrHostPolicyBaseline
+		return HostPolicy{}, ErrHostPolicyBaseline
 	}
 	baselineMAC, baselineErr := ParseMAC(patch.Baseline.MAC)
 	if baselineErr != nil || baselineMAC != mac {
-		return ErrHostPolicyConflict
+		return HostPolicy{}, ErrHostPolicyConflict
 	}
 	s.mu.Lock()
 	generation := s.pairGeneration
 	s.mu.Unlock()
 	preflight, err := s.RefreshRules(ctx)
 	if err != nil {
-		return ErrHostPolicyUnavailable
+		return HostPolicy{}, ErrHostPolicyUnavailable
 	}
 	fresh := HostPolicy{}
 	for _, host := range preflight.Hosts {
@@ -134,33 +178,33 @@ func (s *Service) SetHostPolicy(ctx context.Context, mac string, patch HostPolic
 		}
 	}
 	if !hostPolicyBaselineMatches(fresh, *patch.Baseline, value) {
-		return ErrHostPolicyConflict
+		return HostPolicy{}, ErrHostPolicyConflict
 	}
 	if _, err := s.sendSet(ctx, generation, mac, map[string]any{
 		"item":  "policy",
 		"value": value,
 	}); err != nil {
 		if errors.Is(err, ErrNotPaired) {
-			return ErrHostPolicyUnavailable
+			return HostPolicy{}, ErrHostPolicyUnavailable
 		}
-		return ErrHostPolicyUncertain
+		return HostPolicy{}, ErrHostPolicyUncertain
 	}
 	snap, err := s.RefreshRules(ctx)
 	if err != nil {
-		return ErrHostPolicyUncertain
+		return HostPolicy{}, ErrHostPolicyUncertain
 	}
 	s.mu.Lock()
 	changed := generation != s.pairGeneration
 	s.mu.Unlock()
 	if changed {
-		return ErrHostPolicyUncertain
+		return HostPolicy{}, ErrHostPolicyUncertain
 	}
 	for _, host := range snap.Hosts {
 		if host.MAC == mac && hostPolicyMatches(host.reported, value) {
-			return nil
+			return host, nil
 		}
 	}
-	return ErrHostPolicyUncertain
+	return HostPolicy{}, ErrHostPolicyUncertain
 }
 
 func applyHostPolicyPatch(hp HostPolicy, patch HostPolicyPatch) HostPolicy {

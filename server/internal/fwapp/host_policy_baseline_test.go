@@ -89,6 +89,53 @@ type hostPolicyCacheRaceStore struct {
 	onRules func()
 }
 
+func TestHostPolicyReadReturnsOwnResponseAfterCacheReplacement(t *testing.T) {
+	const mac = "02:00:00:00:00:01"
+	svc, _ := pairedMutateService(t)
+	stale := HostPolicy{MAC: mac, Monitor: false, Known: map[string]bool{"monitor": true}}
+	svc.vault.Store = &hostPolicyCacheRaceStore{Store: svc.vault.Store, onRules: func() { svc.rules.Set(RulesSnapshot{Hosts: []HostPolicy{stale}}, time.Now()) }}
+	reads := 0
+	svc.SetFetchInit(func(context.Context, Creds) (json.RawMessage, error) {
+		reads++
+		return json.RawMessage(`{"hosts":[{"mac":"` + mac + `","policy":{"monitor":true}}]}`), nil
+	})
+	got, err := svc.ReadHostPolicy(context.Background(), mac, true)
+	if err != nil || !got.Monitor || reads != 1 {
+		t.Fatalf("fresh response replaced: %+v err=%v reads=%d", got, err, reads)
+	}
+	got, err = svc.ReadHostPolicy(context.Background(), mac, false)
+	if err != nil || got.Monitor || reads != 1 {
+		t.Fatalf("cached observation mismatch: %+v err=%v reads=%d", got, err, reads)
+	}
+	if _, err := svc.ReadHostPolicy(context.Background(), "invalid", true); err == nil || reads != 1 {
+		t.Fatalf("invalid identity fetched source: err=%v reads=%d", err, reads)
+	}
+}
+
+func TestHostPolicyUpdateReturnsOwnConfirmationAfterCacheReplacement(t *testing.T) {
+	const mac = "02:00:00:00:00:01"
+	svc, sent := pairedMutateService(t)
+	svc.SetSendFn(func(_ context.Context, _ Creds, _ string, data map[string]any, target string) (json.RawMessage, error) {
+		*sent = append(*sent, sentCmd{item: "policy", data: data, target: target})
+		return json.RawMessage(`{"code":200}`), nil
+	})
+	baseline := HostPolicy{MAC: mac, Monitor: true, Known: map[string]bool{"monitor": true}}
+	svc.vault.Store = &hostPolicyCacheRaceStore{Store: svc.vault.Store, onRules: func() { svc.rules.Set(RulesSnapshot{Hosts: []HostPolicy{baseline}}, time.Now()) }}
+	reads := 0
+	svc.SetFetchInit(func(context.Context, Creds) (json.RawMessage, error) {
+		reads++
+		return hostPolicyFixtureAfterWrites(t, json.RawMessage(`{"hosts":[{"mac":"`+mac+`","policy":{"monitor":true}}]}`), *sent), nil
+	})
+	got, err := svc.UpdateHostPolicy(context.Background(), mac, HostPolicyPatch{Baseline: &baseline, Monitor: hostPolicyBoolPtr(false)})
+	if err != nil || got.Monitor || reads != 2 || len(*sent) != 1 {
+		t.Fatalf("confirmation replaced: %+v err=%v reads=%d writes=%d", got, err, reads, len(*sent))
+	}
+	cached, _ := svc.LookupHostPolicy(mac)
+	if !cached.Monitor {
+		t.Fatal("test did not replace cache")
+	}
+}
+
 func (s *hostPolicyCacheRaceStore) PutKV(key string, value []byte) error {
 	err := s.Store.PutKV(key, value)
 	if key == kvRulesCache {
