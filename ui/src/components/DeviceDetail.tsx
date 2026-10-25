@@ -10,6 +10,7 @@ import { protectionOverrideLabel, type ProtectionService } from '@/lib/protectio
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { DeviceIcon } from '@/components/DeviceIcon'
 import { Flag } from '@/components/Flag'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { IndeterminateBar } from '@/components/IndeterminateBar'
 import { Toast } from '@/components/Toast'
 import { Badge } from '@/components/ui/badge'
@@ -236,7 +237,8 @@ export function DeviceDetail({
   const [pushUnifi, setPushUnifi] = useState(false)
   const [renameBusy, setRenameBusy] = useState(false)
   const [dnsBusy, setDnsBusy] = useState(false)
-  const [hostPol, setHostPol] = useState<FwAppHostPolicy | null>(null)
+  const [hostPolValue, setHostPol] = useState<FwAppHostPolicy | null>(null)
+  const hostPol = isHostPolicy(hostPolValue, device.mac) ? hostPolValue : null
   const [polBusy, setPolBusy] = useState(false)
   const [policyLocks, setPolicyLocks] = useHostPolicySafety()
   const polUncertain = !!policyLocks[device.mac]
@@ -295,25 +297,25 @@ export function DeviceDetail({
       setHostPol(null)
       return
     }
-    let cancelled = false
-    ;(async () => {
+    const controller = new AbortController()
+    setPolBusy(true)
+    void (async () => {
       try {
         const r = await api(`/v1/fw-app/hosts/policy?mac=${encodeURIComponent(device.mac)}`, {
-          cache: 'no-store',
+          cache: 'no-store', signal: controller.signal,
         })
-        if (!r.ok || cancelled) return
-        const body = (await r.json()) as { policy?: FwAppHostPolicy }
-        if (!cancelled && body.policy) {
+        if (!r.ok) throw new Error('unavailable')
+        const body = await r.json() as { policy?: unknown }
+        if (!isHostPolicy(body.policy, device.mac)) throw new Error('invalid policy response')
+        if (!controller.signal.aborted) {
           setHostPol(body.policy)
           setDraftNote(body.policy.note ?? '')
         }
       } catch {
-        if (!cancelled) setHostPol(null)
-      }
+        if (!controller.signal.aborted) setHostPol(null)
+      } finally { if (!controller.signal.aborted) setPolBusy(false) }
     })()
-    return () => {
-      cancelled = true
-    }
+    return () => controller.abort()
   }, [controlReady, device.mac])
 
   function startRename() {
@@ -662,9 +664,10 @@ export function DeviceDetail({
         {section === 'protection' && device.dap ? <DeviceProtectionSummary timeZone={timeZone} dap={device.dap} /> : null}
         {section === 'protection' ? policyInputs : null}
         {section === 'protection' && controlReady ? <div className="flex flex-wrap items-center justify-between gap-2">
-          <p role="status" className="text-sm text-muted-foreground">{polUncertain ? 'Policy needs reloading. Previous observations shown; reload before another edit.' : 'Device policy observations; inherited enforcement may differ.'}</p>
+          <p role="status" className="text-sm text-muted-foreground">{polUncertain ? hostPol ? 'Policy needs reloading. Previous observations shown; reload before another edit.' : 'Policy needs reloading before another edit.' : polBusy && !hostPol ? 'Reading device policy observations…' : !hostPol ? 'Device policy observations are unavailable. Reload policy to try again.' : 'Device policy observations; inherited enforcement may differ.'}</p>
           <Button size="sm" variant="secondary" disabled={polBusy} onClick={() => void reloadPolicy()}>Reload policy</Button>
         </div> : null}
+        {section === 'protection' && controlReady && polBusy && !hostPol ? <ContentSkeleton label="Loading device policy" rows={2} /> : null}
         {section === 'protection' && controlReady && hostPol ? (
           <Card className="@container gap-0 py-0">
             <CardHeader className={SECTION_HEADER}>

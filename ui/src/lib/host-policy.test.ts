@@ -22,3 +22,13 @@ it('rejects malformed success and keeps valid unknown observations distinct', ()
   expect(isHostPolicy({ ...policy, known: {} }, mac)).toBe(true)
   expect(confirmsHostPolicy({ ...policy, known: {} }, mac, { isolation: false })).toBe(false)
 })
+
+it('does not treat a known marker as proof of an absent boolean value', () => {
+  for (const key of ['emergency', 'adblock', 'family']) {
+    expect(isHostPolicy({ ...policy, [key]: undefined, known: { [key]: true } }, mac)).toBe(false)
+    expect(isHostPolicy({ ...policy, [key]: null }, mac)).toBe(false)
+  }
+  expect(isHostPolicy({ ...policy, known: null }, mac)).toBe(true)
+  expect(isHostPolicy({ ...policy, note: null }, mac)).toBe(false)
+  expect(isHostPolicy({ ...policy, tags: null }, mac)).toBe(false)
+})

@@ -7,9 +7,10 @@ export function isHostPolicy(value: unknown, mac: string): value is FwAppHostPol
   const p = value as FwAppHostPolicy
   return typeof p.mac === 'string' && p.mac.toUpperCase() === mac.toUpperCase()
     && typeof p.monitor === 'boolean' && typeof p.isolated === 'boolean'
-    && ['emergency', 'adblock', 'family'].every((key) => p[key as keyof FwAppHostPolicy] == null || typeof p[key as keyof FwAppHostPolicy] === 'boolean')
-    && (p.note == null || typeof p.note === 'string')
-    && (p.tags == null || Array.isArray(p.tags) && p.tags.every((tag) => typeof tag === 'string'))
+    && ['emergency', 'adblock', 'family'].every((key) => p[key as keyof FwAppHostPolicy] === undefined || typeof p[key as keyof FwAppHostPolicy] === 'boolean')
+    && ['emergency', 'adblock', 'family'].every((key) => p.known?.[key] !== true || typeof p[key as keyof FwAppHostPolicy] === 'boolean')
+    && (p.note === undefined || typeof p.note === 'string')
+    && (p.tags === undefined || Array.isArray(p.tags) && p.tags.every((tag) => typeof tag === 'string'))
     && (p.known == null || typeof p.known === 'object' && !Array.isArray(p.known) && Object.values(p.known).every((v) => typeof v === 'boolean'))
 }
 
