@@ -142,6 +142,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/fw-app/ping", s.postFWAppPing)
 	mux.HandleFunc("POST /v1/fw-app/wol", s.postFWAppWOL)
 	mux.HandleFunc("GET /v1/fw-app/features", s.getFWAppFeatures)
+	mux.HandleFunc("GET /v1/fw-app/alarms/archived", s.getFWAppAlarmArchive)
 	mux.HandleFunc("PUT /v1/fw-app/features/{id}", s.putFWAppFeature)
 	mux.HandleFunc("POST /v1/fw-app/hosts/rename", s.postFWAppHostRename)
 	mux.HandleFunc("POST /v1/fw-app/hosts/dns", s.postFWAppHostDNS)

@@ -99,6 +99,7 @@ import { GroupsTab } from '@/tabs/GroupsTab'
 import { LegacyTab, type LegacyPage } from '@/tabs/LegacyTab'
 import { alarmTypeLabel } from '@/lib/alarm-presentation'
 import { AlarmsTab } from '@/tabs/AlarmsTab'
+import { AlarmArchive } from '@/tabs/AlarmArchive'
 import { MetricsTab } from '@/tabs/MetricsTab'
 import { UsageDetail } from '@/components/UsageDetail'
 import { UsagePlanEditor } from '@/tabs/UsagePlanEditor'
@@ -1316,7 +1317,7 @@ function App() {
             />
           )}
 
-          {tab === 'alarms' && (
+          {tab === 'alarms' && !findLast(stack, 'alarm-archive') && (
             <AlarmsTab
               timeZone={showBox?.timezone}
               nowMs={showNowMs}
@@ -1325,10 +1326,12 @@ function App() {
               onSelectDevice={openDevice}
               controlLanOk={controlLanOk}
               onAlarmCount={onAlarmCount}
+              onArchive={() => setStack(frames => pushFrame(frames, { kind: 'alarm-archive', label: 'Archived alarms' }))}
               anon={anon}
               cidrs={cidrs}
             />
           )}
+          {tab === 'alarms' && findLast(stack, 'alarm-archive') && <AlarmArchive anon={anon} cidrs={cidrs} timeZone={showBox?.timezone} nowMs={showNowMs} selectedAid={findLast(stack, 'archived-alarm')?.aid} onAlarm={alarm => setStack(frames => pushFrame(frames, { kind: 'archived-alarm', aid: alarm.aid, label: 'Archived alarm' }))} onDevice={openDevice} />}
 
           {tab === 'inventory' && (
             <InventoryTab

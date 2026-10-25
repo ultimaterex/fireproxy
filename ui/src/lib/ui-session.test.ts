@@ -13,6 +13,15 @@ function storage(raw: string | null = null) {
 }
 
 describe('reload UI session', () => {
+  it('restores archived alarm origins without accepting fractional identities', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'alarms' }, { kind: 'alarm-archive', label: 'Archived alarms' }, { kind: 'archived-alarm', aid: 42, label: 'Archived alarm' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+    storage(encodeUiSession({ ...session, stack: [session.stack[0], session.stack[1], { kind: 'archived-alarm', aid: 1.5, label: 'Invalid' }] }))
+    expect(readUiSession().stack).toEqual([{ kind: 'tab', tab: 'metrics' }])
+  })
   it('restores exact scan results and device drilldown, rejecting malformed IDs', () => {
     storage()
     const session = readUiSession()

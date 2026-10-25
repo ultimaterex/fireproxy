@@ -23,6 +23,7 @@ export function AlarmsTab({
   controlLanOk, timeZone, nowMs,
   selectedAid, onSelectAlarm, onSelectDevice,
   onAlarmCount,
+  onArchive,
   anon = null,
   cidrs = [],
 }: {
@@ -36,6 +37,7 @@ export function AlarmsTab({
   cidrs?: CidrMap[]
   /** Push active count to the notifications bell after load/mutate. */
   onAlarmCount?: (count: number, limited: boolean) => void
+  onArchive?: () => void
 }) {
   const [view, setView] = useState<AlarmsView | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -183,6 +185,7 @@ export function AlarmsTab({
           />
         ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {onArchive ? <Button type="button" size="sm" variant="outline" disabled={busyAid != null} onClick={onArchive}>View archived alarms</Button> : null}
           <Button type="button" size="sm" variant="outline" disabled={busy || busyAid != null} onClick={() => void load()}>Reload alarms</Button>
           <Button
             ref={ignoreAllTrigger}
@@ -207,7 +210,7 @@ export function AlarmsTab({
 
       <div>
           {view ? (
-            <AlarmBrowser timeZone={timeZone} nowMs={nowMs} alarms={shownAlarms} activeCount={count} onOpen={onSelectAlarm} />
+            <AlarmBrowser key={anon ? 'anonymous' : 'private'} statePrefix={anon ? 'alarms.anonymous' : 'alarms'} timeZone={timeZone} nowMs={nowMs} alarms={shownAlarms} activeCount={count} onOpen={onSelectAlarm} />
           ) : busy ? (
             <ContentSkeleton label="Loading alarms" />
           ) : (

@@ -43,6 +43,8 @@ function validFrame(value: unknown): value is NavFrame {
   if (!text('label')) return false
   switch (frame.kind) {
     case 'alarm': return Number.isInteger(frame.aid) && Number(frame.aid) > 0
+    case 'archived-alarm': return Number.isSafeInteger(frame.aid) && Number(frame.aid) > 0
+    case 'alarm-archive': return true
     case 'scan-result': return text('id') && /^[a-f0-9]{64}$/.test(String(frame.id))
     case 'usage': return true
     case 'usage-plan': return true

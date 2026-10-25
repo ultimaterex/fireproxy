@@ -25,6 +25,7 @@ import type {
   VPNPeer,
   WirelessView,
 } from './types'
+import { knownAlarmType } from './alarm-presentation'
 
 export const DEST_POOL = [
   { name: 'Cloudflare', domain: 'cloudflare.com' },
@@ -902,6 +903,7 @@ function fakeFlow(anon: Anon, r: RankedFlow, kind: 'device' | 'dest' | 'region',
 export function anonymizeAlarms(anon: Anon, alarms: AlarmSample[], cidrs: CidrMap[] = []): AlarmSample[] {
   return alarms.map((alarm) => ({
     ...alarm,
+    type: knownAlarmType(alarm.type) ? alarm.type : undefined,
     event: alarm.event ? {
       result: alarm.event.result,
       result_method: alarm.event.result_method,

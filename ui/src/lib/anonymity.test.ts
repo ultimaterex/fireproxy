@@ -376,6 +376,15 @@ describe('anonymizeControlEvents', () => {
 
 
 describe('alarm privacy', () => {
+  it('hides unrecognized source type strings while retaining known prefixed and legacy families', () => {
+    const source = [{ aid: 1, type: 'ALARM_PRIVATE_CUSTOM_IDENTITY' }, { aid: 2, type: 'ALARM_VIDEO' }, { aid: 3, type: 'VIDEO' }]
+    const shown = anonymizeAlarms(A(), source)
+    expect(shown[0].type).toBeUndefined()
+    expect(shown[1].type).toBe('ALARM_VIDEO')
+    expect(shown[2].type).toBe('VIDEO')
+    expect(JSON.stringify(shown)).not.toContain('PRIVATE_CUSTOM_IDENTITY')
+    expect(source[0].type).toBe('ALARM_PRIVATE_CUSTOM_IDENTITY')
+  })
   it('masks device identity and free text without mutating the original', () => {
     const original = [{ aid: 42, type: 'ALARM_LARGE_UPLOAD', timestamp: 1700000000,
       device_name: 'Rex private laptop', device_mac: 'AA:BB:CC:DD:EE:FF', device_ip: '10.9.1.2',
