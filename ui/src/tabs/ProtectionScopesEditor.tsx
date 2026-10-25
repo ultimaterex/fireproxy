@@ -7,10 +7,11 @@ import { Card, CardContent } from '@/components/ui/card'
 import type { Anon } from '@/lib/anonymity'
 import { api } from '@/lib/api'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
-import { protectionOverrideLabel, protectionScopeChanges, protectionScopeLabel, protectionServiceLabel, type ProtectionScope, type ProtectionScopeSelection, type ProtectionScopesView, type ProtectionService } from '@/lib/protection-scopes'
+import { isProtectionScope, isProtectionScopesView, protectionOverrideLabel, protectionScopeChanges, protectionScopeLabel, protectionServiceLabel, type ProtectionScope, type ProtectionScopeSelection, type ProtectionScopesView, type ProtectionService } from '@/lib/protection-scopes'
 
 export function ProtectionScopesEditor({ service, selected, anon, onSelect, onBack }: { service: ProtectionService; selected?: ProtectionScopeSelection; anon: Anon | null; onSelect: (selection: ProtectionScopeSelection) => void; onBack: () => void }) {
   const [view, setView] = useState<ProtectionScopesView | null>(null)
+  const [loadedFor, setLoadedFor] = useState('')
   const [busy, setBusy] = useState(true)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -27,6 +28,7 @@ export function ProtectionScopesEditor({ service, selected, anon, onSelect, onBa
  const reviewFocus = useInlineReviewFocus(review)
   const anonymous = !!anon
   const selectedKind = selected?.scopeKind, selectedID = selected?.id
+  const observationKey = JSON.stringify([service, selectedKind, selectedID])
   useEffect(() => {
     const controller = new AbortController()
     if (anonymous) return () => controller.abort()
@@ -35,9 +37,10 @@ export function ProtectionScopesEditor({ service, selected, anon, onSelect, onBa
       try {
         const response = await api(`/v1/fw-app/protection/scopes?service=${service}`, { signal: controller.signal })
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as ProtectionScopesView
+        const next: unknown = await response.json()
+        if (!isProtectionScopesView(next,service)) throw new Error('invalid observations')
         if (!controller.signal.aborted) {
-          setView(next); setNeedsReload(false); setReview(false)
+          setView(next); setLoadedFor(observationKey); setNeedsReload(false); setReview(false)
           const scope = next.scopes.find(scope => scope.kind === selectedKind && scope.id === selectedID)
           const choices = selectedKind === 'system' ? ['on', 'off'] : ['on', 'inherit', 'exclude']
           setDraft(scope && choices.includes(scope.state) ? scope.state : '')
@@ -46,8 +49,8 @@ export function ProtectionScopesEditor({ service, selected, anon, onSelect, onBa
       finally { if (!controller.signal.aborted) setBusy(false) }
     })()
     return () => controller.abort()
-  }, [service, selectedKind, selectedID, anonymous, revision])
-  const current = view?.service === service ? view : null
+  }, [service, selectedKind, selectedID, anonymous, revision, observationKey])
+  const current = loadedFor === observationKey && view?.service === service ? view : null
   const scope = current?.scopes.find(scope => scope.kind === selectedKind && scope.id === selectedID)
   const changes = scope ? protectionScopeChanges(service, scope, draft) : null
   const rows = (current?.scopes ?? []).filter(scope => (kind === 'all' || scope.kind === kind) && (state === 'all' || scope.state === state) && (!query.trim() || [scope.label, scope.id, protectionScopeLabel(scope)].join(' ').toLowerCase().includes(query.trim().toLowerCase())))
@@ -65,6 +68,7 @@ export function ProtectionScopesEditor({ service, selected, anon, onSelect, onBa
         return
       }
       const result = await response.json() as { scope: ProtectionScope }
+      if (!isProtectionScope(result.scope) || result.scope.kind !== scope.kind || result.scope.id !== scope.id || result.scope.state !== changes.patch.state) throw new Error('unconfirmed scope')
       setView(current => current ? { ...current, scopes: current.scopes.map(scope => scope.kind === result.scope.kind && scope.id === result.scope.id ? result.scope : scope) } : current)
       setDraft(result.scope.state); setReview(false); setMessage('Stored scope override verified by readback.')
     } catch { setNeedsReload(true); setMessage('Update outcome could not be confirmed. Reload before retrying; draft retained.') }

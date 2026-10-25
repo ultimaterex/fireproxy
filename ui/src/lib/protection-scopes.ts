@@ -11,3 +11,13 @@ export function protectionScopeChanges(service: ProtectionService, scope: Protec
   const baseline = choices.includes(scope.state) ? scope.state : ''
   return { valid: scope.writable && choices.includes(state), changed: state !== baseline, patch: { service, kind: scope.kind, id: scope.id, revision: scope.revision, state } }
 }
+
+const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+export function isProtectionScope(v: unknown): v is ProtectionScope {
+ return object(v) && ['system','device','tag','network'].includes(String(v.kind)) && typeof v.id === 'string' && typeof v.label === 'string' && ['on','off','inherit','exclude','unset','unknown'].includes(String(v.state)) && typeof v.revision === 'string' && !!v.revision.trim() && typeof v.writable === 'boolean' && (v.tag_type === undefined || typeof v.tag_type === 'string')
+}
+export function isProtectionScopesView(v: unknown, service: ProtectionService): v is ProtectionScopesView {
+ if (!object(v) || v.service !== service || !Array.isArray(v.scopes) || v.runtime_enabled !== undefined && typeof v.runtime_enabled !== 'boolean' || v.omitted !== undefined && (!Number.isSafeInteger(v.omitted) || (v.omitted as number) < 0) || v.missing_inventories !== undefined && (!Array.isArray(v.missing_inventories) || !v.missing_inventories.every(item => typeof item === 'string'))) return false
+ const ids = new Set<string>()
+ return v.scopes.every(row => { if (!isProtectionScope(row)) return false; const key=JSON.stringify([row.kind,row.id]); if(ids.has(key)) return false; ids.add(key); return true })
+}
