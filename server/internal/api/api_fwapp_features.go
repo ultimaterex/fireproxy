@@ -16,7 +16,13 @@ func (s *Server) getFWAppFeatures(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	view, err := svc.ListFeatures(r.Context())
+	var view fwapp.FeaturesView
+	var err error
+	if r.URL.Query().Get("refresh") == "1" {
+		view, err = svc.RefreshFeatures(r.Context())
+	} else {
+		view, err = svc.ListFeatures(r.Context())
+	}
 	if err != nil {
 		writeFWAppFeaturesErr(w, view, err)
 		return
@@ -49,6 +55,12 @@ func (s *Server) putFWAppFeature(w http.ResponseWriter, r *http.Request) {
 	if !supported {
 		http.Error(w, "unknown feature id", http.StatusBadRequest)
 		return
+	}
+	for _, feature := range current.Features {
+		if feature.ID == id && !feature.Known {
+			writeFWAppFeaturesErr(w, current, fwapp.ErrFeatureUnknown)
+			return
+		}
 	}
 
 	kind, actor := s.controlActor(r)
@@ -87,9 +99,9 @@ func featureState(features []fwapp.Feature, id string) (bool, bool) {
 
 func writeFWAppFeaturesErr(w http.ResponseWriter, view fwapp.FeaturesView, err error) {
 	code := http.StatusBadRequest
-	if errors.Is(err, fwapp.ErrNotPaired) {
+	if errors.Is(err, fwapp.ErrNotPaired) || errors.Is(err, fwapp.ErrFeatureUnknown) {
 		code = http.StatusConflict
-	} else if errors.Is(err, fwapp.ErrLocalUnreach) {
+	} else if errors.Is(err, fwapp.ErrLocalUnreach) || errors.Is(err, fwapp.ErrFeatureUncertain) {
 		code = http.StatusBadGateway
 	}
 	writeJSON(w, code, map[string]any{

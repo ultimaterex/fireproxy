@@ -58,6 +58,30 @@ func TestFWAppFeaturesGet(t *testing.T) {
 	}
 }
 
+func TestFWAppUnknownFeatureCannotWriteAndExplicitReloadRefreshes(t *testing.T) {
+	svc := featureTestService(t)
+	raw := `{}`
+	writes := 0
+	svc.SetFetchInit(func(context.Context, fwapp.Creds) (json.RawMessage, error) { return json.RawMessage(raw), nil })
+	svc.SetSendFn(func(context.Context, fwapp.Creds, string, map[string]any, string) (json.RawMessage, error) {
+		writes++
+		return nil, nil
+	})
+	_, mux, p := fwAppHistServer(t, svc, nil)
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPut, "/v1/fw-app/features/adblock", strings.NewReader(`{"enabled":false}`)))
+	if rr.Code != 409 || writes != 0 || len(featureHistory(t, p)) != 0 {
+		t.Fatalf("unknown write/history %d %s", rr.Code, rr.Body.String())
+	}
+	raw = `{"runtimeFeatures":{"adblock":false}}`
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/v1/fw-app/features?refresh=1", nil))
+	var view fwapp.FeaturesView
+	if rr.Code != 200 || json.Unmarshal(rr.Body.Bytes(), &view) != nil || !view.Features[0].Known || view.Features[0].Enabled || !view.Features[0].Writable {
+		t.Fatalf("fresh explicit false %+v %s", view, rr.Body.String())
+	}
+}
+
 func TestFWAppFeaturesPutRecordsHistory(t *testing.T) {
 	svc := featureTestService(t)
 	_, mux, p := fwAppHistServer(t, svc, nil)

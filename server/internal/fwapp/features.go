@@ -3,6 +3,7 @@ package fwapp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -36,12 +37,16 @@ type Feature struct {
 	ID       string `json:"id"`
 	Label    string `json:"label"`
 	Enabled  bool   `json:"enabled"`
+	Known    bool   `json:"known"`
+	Source   string `json:"source,omitempty"`
 	Writable bool   `json:"writable"`
 	Confirm  bool   `json:"confirm"`
 }
 
 // DNSPosture is the read-only DNS state exposed by the init response.
 type DNSPosture struct {
+	UnboundKnown   bool     `json:"unbound_known"`
+	DoHKnown       bool     `json:"doh_known"`
 	UnboundEnabled bool     `json:"unbound_enabled"`
 	DoHEnabled     bool     `json:"doh_enabled"`
 	DoHSelected    []string `json:"doh_selected"`
@@ -59,14 +64,14 @@ type FeaturesView struct {
 
 type rawInitFeatures struct {
 	RuntimeFeatures        map[string]json.RawMessage `json:"runtimeFeatures"`
-	RuntimeDynamicFeatures map[string]string          `json:"runtimeDynamicFeatures"`
+	RuntimeDynamicFeatures map[string]json.RawMessage `json:"runtimeDynamicFeatures"`
 	DoHConfig              struct {
 		AllServers      []string `json:"allServers"`
 		SelectedServers []string `json:"selectedServers"`
 	} `json:"dohConfig"`
 	UnboundConfig struct {
 		VPNClient *struct {
-			State bool `json:"state"`
+			State *bool `json:"state"`
 		} `json:"vpnClient"`
 	} `json:"unboundConfig"`
 }
@@ -84,27 +89,47 @@ func ParseInitFeatures(raw []byte) (FeaturesView, error) {
 
 	features := make([]Feature, 0, len(curatedFeatures))
 	enabledByID := make(map[string]bool, len(curatedFeatures))
+	knownByID := make(map[string]bool, len(curatedFeatures))
 	for _, meta := range curatedFeatures {
 		enabled, ok := runtimeFeatureBool(root.RuntimeFeatures[meta.ID])
+		source := "runtime"
 		if !ok {
-			enabled = root.RuntimeDynamicFeatures[meta.ID] == "1"
+			source = "dynamic"
+			switch strings.TrimSpace(string(root.RuntimeDynamicFeatures[meta.ID])) {
+			case `"1"`:
+				enabled, ok = true, true
+			case `"0"`:
+				enabled, ok = false, true
+			}
+		}
+		if !ok {
+			source = ""
 		}
 		enabledByID[meta.ID] = enabled
+		knownByID[meta.ID] = ok
 		features = append(features, Feature{
 			ID:      meta.ID,
 			Label:   meta.Label,
 			Enabled: enabled,
+			Known:   ok,
+			Source:  source,
 			Confirm: meta.Confirm,
 		})
 	}
 
-	unboundSummary := "off"
-	if enabledByID["unbound"] {
+	unboundSummary := "unknown"
+	if knownByID["unbound"] {
+		unboundSummary = "off"
+	}
+	if knownByID["unbound"] && enabledByID["unbound"] {
 		unboundSummary = "on"
 	}
 	if root.UnboundConfig.VPNClient != nil {
-		vpnState := "off"
-		if root.UnboundConfig.VPNClient.State {
+		vpnState := "unknown"
+		if root.UnboundConfig.VPNClient.State != nil {
+			vpnState = "off"
+		}
+		if root.UnboundConfig.VPNClient.State != nil && *root.UnboundConfig.VPNClient.State {
 			vpnState = "on"
 		}
 		unboundSummary += " · vpnClient " + vpnState
@@ -113,6 +138,8 @@ func ParseInitFeatures(raw []byte) (FeaturesView, error) {
 	return FeaturesView{
 		Features: features,
 		DNS: DNSPosture{
+			UnboundKnown:   knownByID["unbound"],
+			DoHKnown:       knownByID["doh"],
 			UnboundEnabled: enabledByID["unbound"],
 			DoHEnabled:     enabledByID["doh"],
 			DoHSelected:    append([]string(nil), root.DoHConfig.SelectedServers...),
@@ -182,7 +209,7 @@ func (s *Service) ListFeatures(ctx context.Context) (FeaturesView, error) {
 		return FeaturesView{
 			Status:   status,
 			Features: defaultFeatureRows(),
-			DNS:      DNSPosture{UnboundSummary: "off"},
+			DNS:      DNSPosture{UnboundSummary: "unknown"},
 		}, nil
 	}
 	// Persisted observatory data may be warm after restart while feature state
@@ -204,31 +231,93 @@ func (s *Service) ListFeatures(ctx context.Context) (FeaturesView, error) {
 	view.Status = s.Status()
 	writable := view.Status.State == "lan-ok"
 	for i := range view.Features {
-		view.Features[i].Writable = writable
+		view.Features[i].Writable = writable && view.Features[i].Known
 	}
 	return view, nil
 }
 
+func (s *Service) RefreshFeatures(ctx context.Context) (FeaturesView, error) {
+	if err := s.refreshInitForced(ctx); err != nil {
+		return FeaturesView{Status: s.Status()}, err
+	}
+	return s.ListFeatures(ctx)
+}
+
 // SetFeature toggles one allowlisted feature and refreshes init state.
+var featureMutation sync.Mutex
+var ErrFeatureUnknown = errors.New("feature state is not reported; reload before changing it")
+var ErrFeatureUncertain = errors.New("feature change could not be confirmed; reload before another action")
+
 func (s *Service) SetFeature(ctx context.Context, id string, enabled bool) (FeaturesView, error) {
+	featureMutation.Lock()
+	defer featureMutation.Unlock()
 	id = strings.TrimSpace(id)
 	if _, ok := writableFeatureIDs[id]; !ok {
 		return FeaturesView{}, fmt.Errorf("feature %q not supported", id)
+	}
+	s.mu.Lock()
+	generation := s.pairGeneration
+	s.mu.Unlock()
+	if err := s.refreshInitForced(ctx); err != nil {
+		return FeaturesView{Status: s.Status()}, err
+	}
+	before, _, ok := s.features.Get()
+	before.Status = s.Status()
+	known := false
+	if ok {
+		for _, feature := range before.Features {
+			if feature.ID == id {
+				known = feature.Known
+			}
+		}
+	}
+	if !known {
+		return before, ErrFeatureUnknown
 	}
 	item := "disableFeature"
 	if enabled {
 		item = "enableFeature"
 	}
-	if _, err := s.sendCmd(ctx, map[string]any{
+	s.mu.Lock()
+	if generation != s.pairGeneration {
+		s.mu.Unlock()
+		return FeaturesView{}, ErrNotPaired
+	}
+	creds, paired, err := s.vault.Load()
+	if err != nil || !paired || creds.SymKey == "" {
+		s.mu.Unlock()
+		return FeaturesView{}, ErrNotPaired
+	}
+	_, sendErr := s.send(ctx, creds, MTypeCmd, map[string]any{
 		"item":  item,
 		"value": map[string]any{"featureName": id},
-	}); err != nil {
-		return FeaturesView{Status: s.Status()}, err
+	}, "0.0.0.0")
+	if sendErr != nil {
+		s.lastPingOK = false
+		s.lastPingAt = time.Now().UTC()
+		s.state = "lan-down"
+		s.lastErr = "feature change outcome unavailable"
+	}
+	s.mu.Unlock()
+	if sendErr != nil {
+		return FeaturesView{Status: s.Status()}, ErrFeatureUncertain
 	}
 	if err := s.refreshInitForced(ctx); err != nil {
-		return FeaturesView{Status: s.Status()}, err
+		return FeaturesView{Status: s.Status()}, ErrFeatureUncertain
 	}
-	return s.ListFeatures(ctx)
+	after, err := s.ListFeatures(ctx)
+	s.mu.Lock()
+	changed := generation != s.pairGeneration
+	s.mu.Unlock()
+	if err != nil || changed {
+		return FeaturesView{Status: s.Status()}, ErrFeatureUncertain
+	}
+	for _, feature := range after.Features {
+		if feature.ID == id && feature.Known && feature.Enabled == enabled {
+			return after, nil
+		}
+	}
+	return after, ErrFeatureUncertain
 }
 
 func defaultFeatureRows() []Feature {

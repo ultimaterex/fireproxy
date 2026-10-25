@@ -3,10 +3,100 @@ package fwapp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestFeatureUnknownVersusExplicitFalse(t *testing.T) {
+	for _, test := range []struct {
+		raw            string
+		known, enabled bool
+		source         string
+	}{
+		{`{}`, false, false, ""},
+		{`{"runtimeFeatures":{"adblock":false}}`, true, false, "runtime"},
+		{`{"runtimeFeatures":{"adblock":true},"runtimeDynamicFeatures":{"adblock":"0"}}`, true, true, "runtime"},
+		{`{"runtimeFeatures":{"adblock":"false"}}`, false, false, ""},
+		{`{"runtimeDynamicFeatures":{"adblock":"0"}}`, true, false, "dynamic"},
+		{`{"runtimeDynamicFeatures":{"adblock":"1"}}`, true, true, "dynamic"},
+		{`{"runtimeDynamicFeatures":{"adblock":true}}`, false, false, ""},
+		{`{"runtimeDynamicFeatures":{"adblock":"other"}}`, false, false, ""},
+	} {
+		view, err := ParseInitFeatures([]byte(test.raw))
+		if err != nil || view.Features[0].Known != test.known || view.Features[0].Enabled != test.enabled || view.Features[0].Source != test.source {
+			t.Fatalf("%s => %+v %v", test.raw, view, err)
+		}
+		if view.DNS.DoHKnown || view.DNS.UnboundKnown || view.DNS.UnboundSummary != "unknown" {
+			t.Fatalf("unknown DNS fabricated: %+v", view.DNS)
+		}
+	}
+}
+
+func TestFeatureWriteFreshUnknownPreflightAndExactReadback(t *testing.T) {
+	svc, sent := pairedMutateService(t)
+	raw := `{"runtimeFeatures":{"adblock":true}}`
+	svc.SetFetchInit(func(context.Context, Creds) (json.RawMessage, error) { return json.RawMessage(raw), nil })
+	if view, err := svc.ListFeatures(context.Background()); err != nil || !view.Features[0].Known || !view.Features[0].Writable {
+		t.Fatalf("known view %+v %v", view, err)
+	}
+	raw = `{}`
+	if _, err := svc.SetFeature(context.Background(), "adblock", false); !errors.Is(err, ErrFeatureUnknown) || len(*sent) != 0 {
+		t.Fatalf("cached known state bypassed fresh unknown: %v (%d writes)", err, len(*sent))
+	}
+	raw = `{"runtimeFeatures":{"adblock":true}}`
+	writes := 0
+	svc.SetSendFn(func(context.Context, Creds, string, map[string]any, string) (json.RawMessage, error) {
+		writes++
+		return json.RawMessage(`{"code":200}`), nil
+	})
+	if _, err := svc.SetFeature(context.Background(), "adblock", false); !errors.Is(err, ErrFeatureUncertain) || writes != 1 {
+		t.Fatalf("wrong readback confirmed/retried: %v writes %d", err, writes)
+	}
+	svc.SetSendFn(func(context.Context, Creds, string, map[string]any, string) (json.RawMessage, error) {
+		writes++
+		raw = `{}`
+		return json.RawMessage(`{"code":200}`), nil
+	})
+	if _, err := svc.SetFeature(context.Background(), "adblock", false); !errors.Is(err, ErrFeatureUncertain) || writes != 2 {
+		t.Fatalf("missing readback confirmed/retried: %v writes %d", err, writes)
+	}
+}
+
+func TestFeaturePreflightCannotCrossPairingGeneration(t *testing.T) {
+	svc, sent := pairedMutateService(t)
+	svc.SetFetchInit(func(context.Context, Creds) (json.RawMessage, error) {
+		svc.mu.Lock()
+		svc.pairGeneration++
+		svc.mu.Unlock()
+		return json.RawMessage(`{"runtimeFeatures":{"adblock":true}}`), nil
+	})
+	if _, err := svc.SetFeature(context.Background(), "adblock", false); err == nil || len(*sent) != 0 {
+		t.Fatalf("pair change reached feature write: %v", err)
+	}
+}
+
+func TestFeatureUnknownRowsReadOnlyAndUnpairedUnknown(t *testing.T) {
+	svc, _ := pairedMutateService(t)
+	svc.SetFetchInit(func(context.Context, Creds) (json.RawMessage, error) { return json.RawMessage(`{}`), nil })
+	view, err := svc.ListFeatures(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, feature := range view.Features {
+		if feature.Known || feature.Writable {
+			t.Fatalf("unknown writable: %+v", feature)
+		}
+	}
+	if err := svc.Unpair(); err != nil {
+		t.Fatal(err)
+	}
+	view, err = svc.ListFeatures(context.Background())
+	if err != nil || view.DNS.UnboundSummary != "unknown" || view.DNS.DoHKnown {
+		t.Fatalf("unpaired off invented: %+v %v", view, err)
+	}
+}
 
 func TestListFeaturesWithWarmObservatoryOnly(t *testing.T) {
 	svc, _ := pairedMutateService(t)
