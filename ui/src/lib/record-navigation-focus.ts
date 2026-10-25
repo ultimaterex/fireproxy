@@ -18,6 +18,8 @@ export function useRecordReturnFocus<T extends HTMLElement>(key: string, enabled
 
 export function useRecordHeadingFocus(record: string | undefined) {
   const heading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => { if (record) heading.current?.focus({ preventScroll: true }) }, [record])
+  useEffect(() => {
+    if (record && (document.activeElement === document.body || document.activeElement === document.documentElement)) heading.current?.focus({ preventScroll: true })
+  }, [record])
   return heading
 }
