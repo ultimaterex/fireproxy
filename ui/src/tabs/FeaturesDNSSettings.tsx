@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { ArrowLeft } from 'lucide-react'
 
@@ -111,6 +111,7 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const applying = useRef(false)
   const [needsReload, setNeedsReload] = useNavigationViewState('features.needsReload', false)
 
   const load = useCallback(async (explicit = false) => {
@@ -135,11 +136,12 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
   }, [load])
 
   async function toggle(feature: Feature, enabled: boolean) {
-    if (busy || loading || error || needsReload || !feature.known || view?.status.state !== 'lan-ok' || !feature.writable) return
+    if (applying.current || busy || loading || error || needsReload || !feature.known || view?.status.state !== 'lan-ok' || !feature.writable) return
     if (feature.confirm && !window.confirm(`${enabled ? 'Enable' : 'Disable'} ${feature.label}?`)) {
       return
     }
 
+    applying.current = true
     setBusy(true)
     setNeedsReload(true)
     setError(null)
@@ -147,7 +149,7 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
       const r = await api(`/v1/fw-app/features/${encodeURIComponent(feature.id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled }),
+        body: JSON.stringify({ enabled, baseline: feature.enabled }),
       })
       const body: unknown = await r.json().catch(() => null)
       if (!r.ok) throw new Error(responseError(body, `Feature change could not be confirmed (${r.status}). Reload features before another action.`))
@@ -159,6 +161,7 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'save failed')
     } finally {
+      applying.current = false
       setBusy(false)
     }
   }

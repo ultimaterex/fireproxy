@@ -252,9 +252,10 @@ func (s *Service) RefreshFeatures(ctx context.Context) (FeaturesView, error) {
 // SetFeature toggles one allowlisted feature and refreshes init state.
 var featureMutation sync.Mutex
 var ErrFeatureUnknown = errors.New("feature state is not reported; reload before changing it")
+var ErrFeatureConflict = errors.New("feature state changed; reload features before applying again")
 var ErrFeatureUncertain = errors.New("feature change could not be confirmed; reload before another action")
 
-func (s *Service) SetFeature(ctx context.Context, id string, enabled bool) (FeaturesView, error) {
+func (s *Service) SetFeature(ctx context.Context, id string, enabled, baseline bool) (FeaturesView, error) {
 	featureMutation.Lock()
 	defer featureMutation.Unlock()
 	id = strings.TrimSpace(id)
@@ -268,14 +269,18 @@ func (s *Service) SetFeature(ctx context.Context, id string, enabled bool) (Feat
 	if err != nil {
 		return before, err
 	}
-	known := false
+	known, current := false, false
 	for _, feature := range before.Features {
 		if feature.ID == id {
 			known = feature.Known
+			current = feature.Enabled
 		}
 	}
 	if !known {
 		return before, ErrFeatureUnknown
+	}
+	if current != baseline {
+		return before, ErrFeatureConflict
 	}
 	item := "disableFeature"
 	if enabled {

@@ -42,7 +42,7 @@ func TestFeatureWriteFreshUnknownPreflightAndExactReadback(t *testing.T) {
 		t.Fatalf("known view %+v %v", view, err)
 	}
 	raw = `{}`
-	if _, err := svc.SetFeature(context.Background(), "adblock", false); !errors.Is(err, ErrFeatureUnknown) || len(*sent) != 0 {
+	if _, err := svc.SetFeature(context.Background(), "adblock", false, true); !errors.Is(err, ErrFeatureUnknown) || len(*sent) != 0 {
 		t.Fatalf("cached known state bypassed fresh unknown: %v (%d writes)", err, len(*sent))
 	}
 	raw = `{"runtimeFeatures":{"adblock":true}}`
@@ -51,7 +51,7 @@ func TestFeatureWriteFreshUnknownPreflightAndExactReadback(t *testing.T) {
 		writes++
 		return json.RawMessage(`{"code":200}`), nil
 	})
-	if _, err := svc.SetFeature(context.Background(), "adblock", false); !errors.Is(err, ErrFeatureUncertain) || writes != 1 {
+	if _, err := svc.SetFeature(context.Background(), "adblock", false, true); !errors.Is(err, ErrFeatureUncertain) || writes != 1 {
 		t.Fatalf("wrong readback confirmed/retried: %v writes %d", err, writes)
 	}
 	svc.SetSendFn(func(context.Context, Creds, string, map[string]any, string) (json.RawMessage, error) {
@@ -59,7 +59,7 @@ func TestFeatureWriteFreshUnknownPreflightAndExactReadback(t *testing.T) {
 		raw = `{}`
 		return json.RawMessage(`{"code":200}`), nil
 	})
-	if _, err := svc.SetFeature(context.Background(), "adblock", false); !errors.Is(err, ErrFeatureUncertain) || writes != 2 {
+	if _, err := svc.SetFeature(context.Background(), "adblock", false, true); !errors.Is(err, ErrFeatureUncertain) || writes != 2 {
 		t.Fatalf("missing readback confirmed/retried: %v writes %d", err, writes)
 	}
 }
@@ -72,8 +72,49 @@ func TestFeaturePreflightCannotCrossPairingGeneration(t *testing.T) {
 		svc.mu.Unlock()
 		return json.RawMessage(`{"runtimeFeatures":{"adblock":true}}`), nil
 	})
-	if _, err := svc.SetFeature(context.Background(), "adblock", false); err == nil || len(*sent) != 0 {
+	if _, err := svc.SetFeature(context.Background(), "adblock", false, true); err == nil || len(*sent) != 0 {
 		t.Fatalf("pair change reached feature write: %v", err)
+	}
+}
+
+func TestFeaturePreflightComparesDisplayedBaseline(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		raw      string
+		baseline bool
+		wantErr  error
+	}{
+		{"changed selected state", `{"runtimeFeatures":{"adblock":false}}`, true, ErrFeatureConflict},
+		{"unknown selected state", `{"runtimeFeatures":{"safe_search":true}}`, true, ErrFeatureUnknown},
+		{"unrelated feature changed", `{"runtimeFeatures":{"adblock":true,"safe_search":false}}`, true, nil},
+		{"explicit false baseline", `{"runtimeFeatures":{"adblock":false}}`, false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, _ := pairedMutateService(t)
+			reads, writes := 0, 0
+			svc.SetFetchInit(func(context.Context, Creds) (json.RawMessage, error) {
+				reads++
+				if writes > 0 {
+					return json.RawMessage(`{"runtimeFeatures":{"adblock":false}}`), nil
+				}
+				return json.RawMessage(tc.raw), nil
+			})
+			svc.SetSendFn(func(_ context.Context, _ Creds, _ string, data map[string]any, _ string) (json.RawMessage, error) {
+				writes++
+				value := data["value"].(map[string]any)
+				if len(value) != 1 || value["featureName"] != "adblock" {
+					t.Fatalf("unexpected upstream data: %+v", data)
+				}
+				return json.RawMessage(`{"code":200}`), nil
+			})
+			_, err := svc.SetFeature(context.Background(), "adblock", false, tc.baseline)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err=%v want=%v", err, tc.wantErr)
+			}
+			if tc.wantErr != nil && (writes != 0 || reads != 1) || tc.wantErr == nil && (writes != 1 || reads != 2) {
+				t.Fatalf("reads=%d writes=%d", reads, writes)
+			}
+		})
 	}
 }
 
@@ -109,7 +150,7 @@ func TestFeatureFreshResponseCannotBeSubstitutedBySharedCache(t *testing.T) {
 				}
 				return
 			}
-			view, err := svc.SetFeature(context.Background(), "adblock", false)
+			view, err := svc.SetFeature(context.Background(), "adblock", false, true)
 			switch scenario {
 			case "unknown preflight":
 				if !errors.Is(err, ErrFeatureUnknown) || reads != 1 || writes != 0 {
@@ -254,7 +295,7 @@ func TestSetFeature_sendShape(t *testing.T) {
 		return json.RawMessage(`{"code":200}`), nil
 	})
 
-	view, err := svc.SetFeature(context.Background(), "adblock", false)
+	view, err := svc.SetFeature(context.Background(), "adblock", false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +314,7 @@ func TestSetFeature_sendShape(t *testing.T) {
 		t.Fatalf("returned features = %d", len(view.Features))
 	}
 
-	if _, err := svc.SetFeature(context.Background(), "game", true); err == nil {
+	if _, err := svc.SetFeature(context.Background(), "game", true, false); err == nil {
 		t.Fatal("unknown feature id should fail")
 	}
 	if len(*sent) != 1 {

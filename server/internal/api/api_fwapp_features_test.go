@@ -58,6 +58,43 @@ func TestFWAppFeaturesGet(t *testing.T) {
 	}
 }
 
+func TestFWAppFeaturesRequireBaselineBeforeAnySourceOperation(t *testing.T) {
+	svc := featureTestService(t)
+	calls := 0
+	svc.SetFetchInit(func(context.Context, fwapp.Creds) (json.RawMessage, error) {
+		calls++
+		return json.RawMessage(fwAppFeaturesInit), nil
+	})
+	svc.SetSendFn(func(context.Context, fwapp.Creds, string, map[string]any, string) (json.RawMessage, error) {
+		calls++
+		return nil, nil
+	})
+	_, mux, p := fwAppHistServer(t, svc, nil)
+	for _, body := range []string{`{"enabled":false}`, `{"enabled":false,"baseline":null}`, `{"enabled":false,"baseline":"false"}`} {
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPut, "/v1/fw-app/features/adblock", strings.NewReader(body)))
+		if rr.Code != 400 || calls != 0 || len(featureHistory(t, p)) != 0 {
+			t.Fatalf("invalid baseline accepted: code=%d calls=%d", rr.Code, calls)
+		}
+	}
+}
+
+func TestFWAppFeatureStaleBaselineReturnsConflictWithoutSend(t *testing.T) {
+	svc := featureTestService(t)
+	writes := 0
+	svc.SetSendFn(func(context.Context, fwapp.Creds, string, map[string]any, string) (json.RawMessage, error) {
+		writes++
+		return nil, nil
+	})
+	_, mux, p := fwAppHistServer(t, svc, nil)
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPut, "/v1/fw-app/features/adblock", strings.NewReader(`{"enabled":true,"baseline":false}`)))
+	rows := featureHistory(t, p)
+	if rr.Code != 409 || writes != 0 || len(rows) != 1 || rows[0].Result != "409" || rows[0].BeforeJSON != `{"enabled":false}` || rows[0].AfterJSON != "" {
+		t.Fatalf("conflict wrote or recorded success: code=%d writes=%d rows=%+v", rr.Code, writes, rows)
+	}
+}
+
 func TestFWAppUnknownFeatureCannotWriteAndExplicitReloadRefreshes(t *testing.T) {
 	svc := featureTestService(t)
 	raw := `{}`
@@ -69,7 +106,7 @@ func TestFWAppUnknownFeatureCannotWriteAndExplicitReloadRefreshes(t *testing.T) 
 	})
 	_, mux, p := fwAppHistServer(t, svc, nil)
 	rr := httptest.NewRecorder()
-	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPut, "/v1/fw-app/features/adblock", strings.NewReader(`{"enabled":false}`)))
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPut, "/v1/fw-app/features/adblock", strings.NewReader(`{"enabled":false,"baseline":true}`)))
 	if rr.Code != 409 || writes != 0 || len(featureHistory(t, p)) != 0 {
 		t.Fatalf("unknown write/history %d %s", rr.Code, rr.Body.String())
 	}
@@ -87,7 +124,7 @@ func TestFWAppFeaturesPutRecordsHistory(t *testing.T) {
 	_, mux, p := fwAppHistServer(t, svc, nil)
 
 	rr := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/v1/fw-app/features/adblock", strings.NewReader(`{"enabled":false}`))
+	req := httptest.NewRequest(http.MethodPut, "/v1/fw-app/features/adblock", strings.NewReader(`{"enabled":false,"baseline":true}`))
 	req.Header.Set("Content-Type", "application/json")
 	mux.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
@@ -119,7 +156,7 @@ func TestFWAppFeaturesPutUnknownNoHistory(t *testing.T) {
 	_, mux, p := fwAppHistServer(t, svc, nil)
 
 	rr := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/v1/fw-app/features/game", strings.NewReader(`{"enabled":true}`))
+	req := httptest.NewRequest(http.MethodPut, "/v1/fw-app/features/game", strings.NewReader(`{"enabled":true,"baseline":false}`))
 	mux.ServeHTTP(rr, req)
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("unknown %d %s", rr.Code, rr.Body.String())
@@ -137,7 +174,7 @@ func TestFWAppFeaturesPutUnpairedNoHistory(t *testing.T) {
 	_, mux, p := fwAppHistServer(t, svc, nil)
 
 	rr := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/v1/fw-app/features/adblock", strings.NewReader(`{"enabled":false}`))
+	req := httptest.NewRequest(http.MethodPut, "/v1/fw-app/features/adblock", strings.NewReader(`{"enabled":false,"baseline":true}`))
 	mux.ServeHTTP(rr, req)
 	if rr.Code != http.StatusConflict {
 		t.Fatalf("unpaired %d %s", rr.Code, rr.Body.String())
@@ -156,7 +193,7 @@ func TestFWAppFeaturesPutLANDownRecordsFailure(t *testing.T) {
 	_, mux, p := fwAppHistServer(t, svc, nil)
 
 	rr := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/v1/fw-app/features/adblock", strings.NewReader(`{"enabled":false}`))
+	req := httptest.NewRequest(http.MethodPut, "/v1/fw-app/features/adblock", strings.NewReader(`{"enabled":false,"baseline":true}`))
 	mux.ServeHTTP(rr, req)
 	if rr.Code != http.StatusBadGateway {
 		t.Fatalf("LAN down %d %s", rr.Code, rr.Body.String())
