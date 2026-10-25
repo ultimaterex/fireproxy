@@ -1,3 +1,5 @@
+import { confirmsHostPolicy, isHostPolicy } from '@/lib/host-policy'
+import { hostTagsAdd, hostTagsRemove } from '@/lib/host-tags'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
@@ -794,27 +796,36 @@ function App() {
     ])
   }
 
-  async function setHostTags(mac: string, tags: string[]) {
+  async function reloadHostTags(mac: string) {
+    const res = await api(`/v1/fw-app/hosts/policy?mac=${encodeURIComponent(mac)}&refresh=1`, { cache: 'no-store' })
+    const body = await res.json().catch(() => ({})) as { policy?: unknown }
+    if (!res.ok || !isHostPolicy(body.policy, mac) || body.policy.known?.tags !== true) {
+      throw new Error('Group membership is not reported. No change submitted; reload policy before editing.')
+    }
+    return body.policy
+  }
+
+  function updateHostTags(mac: string, tags: string[]) {
+    setDevices((prev) => prev.map((d) => d.mac.toUpperCase() === mac.toUpperCase() ? { ...d, tag_ids: tags } : d))
+  }
+
+  async function reloadGroupMembership(mac: string) {
+    const policy = await reloadHostTags(mac)
+    updateHostTags(mac, policy.tags ?? [])
+  }
+
+  async function setHostTags(mac: string, groupId: string, member: boolean) {
+    const before = await reloadHostTags(mac)
+    const tags = member ? hostTagsAdd(before.tags ?? [], groupId) : hostTagsRemove(before.tags ?? [], groupId)
     const res = await api('/v1/fw-app/hosts/policy', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mac, tags }),
-      cache: 'no-store',
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mac, tags }), cache: 'no-store',
     })
-    const body = (await res.json().catch(() => ({}))) as {
-      error?: string
-      policy?: { tags?: string[] }
+    const body = await res.json().catch(() => ({})) as { policy?: unknown }
+    if (!res.ok || !confirmsHostPolicy(body.policy, mac, { tags })) {
+      throw new Error('Group update could not be confirmed. Reload policy before another edit.')
     }
-    if (!res.ok) {
-      const msg = body.error || `Update failed (${res.status})`
-      setError(msg)
-      throw new Error(msg)
-    }
-    const nextTags = body.policy?.tags ?? tags
-    const key = mac.toUpperCase()
-    setDevices((prev) =>
-      prev.map((d) => (d.mac.toUpperCase() === key ? { ...d, tag_ids: nextTags } : d)),
-    )
+    updateHostTags(mac, body.policy.tags ?? [])
   }
 
   const goDevicesSwitch = (info: { macs: string[]; switchMac: string; switchName: string }) => {
@@ -1607,7 +1618,7 @@ function App() {
               canRenameTag={!!tagCaps['tag.rename']}
               canDeleteTag={!!tagCaps['tag.delete']}
               {...(!anonOn && controlLanOk && tagCaps['host.group']
-                ? { onSetHostTags: setHostTags }
+                ? { onSetHostTags: setHostTags, onReloadHostPolicy: reloadGroupMembership }
                 : {})}
               onViewInDevices={goDevicesGroup}
             />

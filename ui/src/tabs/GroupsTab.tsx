@@ -25,7 +25,6 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { preferredName } from '@/lib/format'
-import { hostTagsAdd, hostTagsRemove } from '@/lib/host-tags'
 import type { Device, Tag } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -82,6 +81,7 @@ export function GroupsTab({
   canRenameTag = false,
   canDeleteTag = false,
   onSetHostTags,
+  onReloadHostPolicy,
   onViewInDevices,
 }: {
   groups: GroupRow[]
@@ -90,11 +90,13 @@ export function GroupsTab({
   canCreateTag?: boolean
   canRenameTag?: boolean
   canDeleteTag?: boolean
-  onSetHostTags?: (mac: string, tags: string[]) => Promise<void>
+  onSetHostTags?: (mac: string, groupId: string, member: boolean) => Promise<void>
+  onReloadHostPolicy?: (mac: string) => Promise<void>
   onViewInDevices: (id: string, tagType: TagKind) => void
 }) {
   const [typeFilter, setTypeFilter] = useNavigationViewState<TypeFilter>('groups.typeFilter', 'all')
   const [selectedKey, setSelectedKey] = useNavigationViewState<string | null>('groups.selectedKey', null)
+  const [policyLocks, setPolicyLocks] = useNavigationViewState<Record<string, boolean>>('groups.policyLocks', {})
   const [busyMac, setBusyMac] = useState<string | null>(null)
   const [addKey, setAddKey] = useState(0)
   const [mutationError, setMutationError] = useState<string | null>(null)
@@ -130,13 +132,14 @@ export function GroupsTab({
       .sort((a, b) => preferredName(a).localeCompare(preferredName(b)))
   }, [writable, selected, members, devices])
 
-  async function setMembership(device: Device, next: string[]) {
-    if (!onSetHostTags) return
+  async function setMembership(device: Device, member: boolean) {
+    if (!onSetHostTags || !selected || busyMac || policyLocks[device.mac]) return
     setBusyMac(device.mac)
     setMutationError(null)
     try {
-      await onSetHostTags(device.mac, next)
+      await onSetHostTags(device.mac, selected.id, member)
     } catch (err) {
+      setPolicyLocks((prev) => ({ ...prev, [device.mac]: true }))
       setMutationError(err instanceof Error ? err.message : 'Group update failed')
     } finally {
       setBusyMac(null)
@@ -147,13 +150,24 @@ export function GroupsTab({
     if (!selected || !writable) return
     const device = devices.find((d) => d.mac.toUpperCase() === mac.toUpperCase())
     if (!device) return
-    await setMembership(device, hostTagsAdd(device.tag_ids ?? [], selected.id))
+    await setMembership(device, true)
     setAddKey((k) => k + 1)
   }
 
   async function unassign(device: Device) {
     if (!selected || !writable) return
-    await setMembership(device, hostTagsRemove(device.tag_ids ?? [], selected.id))
+    await setMembership(device, false)
+  }
+
+  async function reloadMembership(mac: string) {
+    if (!onReloadHostPolicy || busyMac) return
+    setBusyMac(mac)
+    try {
+      await onReloadHostPolicy(mac)
+      setPolicyLocks((prev) => ({ ...prev, [mac]: false }))
+      setMutationError(null)
+    } catch { setMutationError('Policy could not be reloaded. Further edits remain locked.') }
+    finally { setBusyMac(null) }
   }
 
   const list = (
@@ -267,6 +281,10 @@ export function GroupsTab({
         </div>
       </CardHeader>
       <CardContent className="px-0 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:overscroll-contain">
+        {writable ? Object.entries(policyLocks).filter(([, locked]) => locked).map(([mac]) => <div key={mac} className="flex flex-wrap items-center justify-between gap-2 border-b px-6 py-3">
+          <p role="status" className="min-w-0 text-sm [overflow-wrap:anywhere]">{devices.find((d) => d.mac === mac)?.name || 'Device'}: policy unavailable or outcome uncertain. Reload before editing.</p>
+          <Button size="sm" variant="secondary" disabled={!!busyMac || !onReloadHostPolicy} onClick={() => void reloadMembership(mac)}>Reload policy</Button>
+        </div>) : null}
         {mutationError ? <p role="alert" className="px-6 py-3 text-sm text-destructive">{mutationError}</p> : null}
         {writable ? (
           <div className="flex items-center gap-2 border-b px-6 py-3">
@@ -280,7 +298,7 @@ export function GroupsTab({
               </SelectTrigger>
               <SelectContent position="popper">
                 {candidates.map((d) => (
-                  <SelectItem key={d.mac} value={d.mac}>
+                  <SelectItem key={d.mac} value={d.mac} disabled={!!policyLocks[d.mac]}>
                     {preferredName(d)}
                   </SelectItem>
                 ))}
@@ -310,7 +328,7 @@ export function GroupsTab({
                         type="button"
                         size="xs"
                         variant="outline"
-                        disabled={!!busyMac}
+                        disabled={!!busyMac || !!policyLocks[d.mac]}
                         onClick={() => void unassign(d)}
                       >
                         Remove
