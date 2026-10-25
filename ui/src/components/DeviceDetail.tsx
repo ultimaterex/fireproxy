@@ -1,3 +1,4 @@
+import { useHostPolicySafety } from '@/lib/host-policy-safety'
 import { confirmsHostPolicy, isHostPolicy } from '@/lib/host-policy'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -237,7 +238,9 @@ export function DeviceDetail({
   const [dnsBusy, setDnsBusy] = useState(false)
   const [hostPol, setHostPol] = useState<FwAppHostPolicy | null>(null)
   const [polBusy, setPolBusy] = useState(false)
-  const [polUncertain, setPolUncertain] = useNavigationViewState('device.policyUncertain', false)
+  const [policyLocks, setPolicyLocks] = useHostPolicySafety()
+  const polUncertain = !!policyLocks[device.mac]
+  const setPolUncertain = (locked: boolean) => setPolicyLocks((prev) => ({ ...prev, [device.mac]: locked }))
   const [draftNote, setDraftNote] = useState('')
 
   const groupTags = useMemo(

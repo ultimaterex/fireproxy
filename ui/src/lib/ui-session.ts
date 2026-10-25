@@ -5,6 +5,7 @@ import type { NavigationViewState } from './navigation-view-state'
 
 const KEY = 'fp-ui-session-v1'
 type UiSession = {
+  hostPolicyLocks: Record<string, boolean>
   stack: NavFrame[]
   query: string
   wirelessMode: WirelessMode
@@ -86,7 +87,7 @@ function validFrame(value: unknown): value is NavFrame {
 }
 
 export function readUiSession(): UiSession {
-  const defaults: UiSession = { stack: [{ kind: 'tab', tab: 'metrics' }], query: '', wirelessMode: 'radios', settingsOpen: null, seenId: '1w', chartRange: '6h', viewStates: new Map() }
+  const defaults: UiSession = { stack: [{ kind: 'tab', tab: 'metrics' }], query: '', wirelessMode: 'radios', settingsOpen: null, seenId: '1w', chartRange: '6h', viewStates: new Map(), hostPolicyLocks: {} }
   try {
     const value = decodeUiSession(sessionStorage.getItem(KEY) ?? '{}') as Partial<UiSession> | null
     if (!value || typeof value !== 'object') return defaults
@@ -99,6 +100,31 @@ export function readUiSession(): UiSession {
     if (CHART_RANGES.some((option) => option.id === value.chartRange)) defaults.chartRange = value.chartRange!
     if (value.viewStates instanceof Map && value.viewStates.size <= 64) {
       defaults.viewStates = new Map([...value.viewStates].filter(([key, state]) => typeof key === 'string' && state instanceof Map))
+    }
+
+    const validMac = (mac: string) => /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac)
+    const takeLocks = (locks: unknown) => {
+      if (!locks || typeof locks !== 'object' || Array.isArray(locks)) return
+      for (const [mac, locked] of Object.entries(locks)) {
+        if (locked === true && validMac(mac)) defaults.hostPolicyLocks[mac] = true
+      }
+    }
+    if (value.hostPolicyLocks != null) takeLocks(value.hostPolicyLocks)
+    else {
+      // Upgrade existing view-local safety state once. Navigation preferences
+      // may be cleared on tab changes; uncertainty must survive that operation.
+      for (const [key, state] of defaults.viewStates) {
+        takeLocks(state.get('devices.policyLocks'))
+        takeLocks(state.get('groups.policyLocks'))
+        if (state.get('device.policyUncertain') === true) {
+          try {
+            const frames: unknown = JSON.parse(key)
+            if (Array.isArray(frames)) for (const frame of frames) {
+              if (frame?.kind === 'device' && typeof frame.mac === 'string' && validMac(frame.mac)) defaults.hostPolicyLocks[frame.mac] = true
+            }
+          } catch { /* Invalid origin cannot identify a device. */ }
+        }
+      }
     }
   } catch { /* Corrupt or unavailable storage must not block the UI. */ }
   return defaults

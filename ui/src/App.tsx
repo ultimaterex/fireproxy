@@ -1,3 +1,4 @@
+import { HostPolicySafetyContext } from '@/lib/host-policy-safety'
 import { confirmsHostPolicy, isHostPolicy } from '@/lib/host-policy'
 import { hostTagsAdd, hostTagsRemove } from '@/lib/host-tags'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -197,6 +198,7 @@ function App() {
   const previousAnonOn = useRef(anonOn)
   const [auth, setAuth] = useState<'checking' | 'needed' | 'ok'>('checking')
   const { contentRef, key: navigationViewKey } = useNavigationScroll(stack, auth === 'ok' && networkState !== 'loading')
+  const [hostPolicyLocks, setHostPolicyLocks] = useState(() => savedUi.hostPolicyLocks)
   const [viewStates] = useState(() => savedUi.viewStates)
   let navigationViewState = viewStates.get(navigationViewKey)
   if (!navigationViewState) {
@@ -205,7 +207,7 @@ function App() {
   }
   useEffect(() => {
     if (auth !== 'ok') return
-    const save = () => writeUiSession({ stack, query, wirelessMode, settingsOpen, seenId, chartRange, viewStates })
+    const save = () => writeUiSession({ stack, query, wirelessMode, settingsOpen, seenId, chartRange, viewStates, hostPolicyLocks })
     const hidden = () => { if (document.visibilityState === 'hidden') save() }
     save()
     window.addEventListener('pagehide', save)
@@ -214,7 +216,7 @@ function App() {
       window.removeEventListener('pagehide', save)
       document.removeEventListener('visibilitychange', hidden)
     }
-  }, [auth, stack, query, wirelessMode, settingsOpen, seenId, chartRange, viewStates])
+  }, [auth, stack, query, wirelessMode, settingsOpen, seenId, chartRange, viewStates, hostPolicyLocks])
   const [oidcEnabled, setOidcEnabled] = useState(false)
   const [oidcName, setOidcName] = useState('')
 
@@ -1151,6 +1153,7 @@ function App() {
             tab === 'topology' ? 'min-w-full' : 'max-w-[1480px]',
           )}
         >
+          <HostPolicySafetyContext.Provider value={[hostPolicyLocks, setHostPolicyLocks]}>
           <NavigationViewStateContext.Provider key={navigationViewKey} value={navigationViewState}>
           {error && <p className="mb-4 text-sm text-destructive">{error}</p>}
 
@@ -1626,6 +1629,7 @@ function App() {
             </>
           )}
           </NavigationViewStateContext.Provider>
+          </HostPolicySafetyContext.Provider>
         </main>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { useHostPolicySafety } from '@/lib/host-policy-safety'
 import { useMemo, useState } from 'react'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { ArrowLeft, MonitorSmartphone, Tag as TagIcon, User } from 'lucide-react'
@@ -96,7 +97,7 @@ export function GroupsTab({
 }) {
   const [typeFilter, setTypeFilter] = useNavigationViewState<TypeFilter>('groups.typeFilter', 'all')
   const [selectedKey, setSelectedKey] = useNavigationViewState<string | null>('groups.selectedKey', null)
-  const [policyLocks, setPolicyLocks] = useNavigationViewState<Record<string, boolean>>('groups.policyLocks', {})
+  const [policyLocks, setPolicyLocks] = useHostPolicySafety()
   const [busyMac, setBusyMac] = useState<string | null>(null)
   const [addKey, setAddKey] = useState(0)
   const [mutationError, setMutationError] = useState<string | null>(null)

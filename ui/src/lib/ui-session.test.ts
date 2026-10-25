@@ -121,3 +121,19 @@ describe('reload UI session', () => {
     expect(() => writeUiSession(readUiSession())).not.toThrow()
   })
 })
+
+it('retains shared policy uncertainty while rejecting malformed identities or lock values', () => {
+  storage(encodeUiSession({ hostPolicyLocks: { '02:00:00:00:00:01': true, '02:00:00:00:00:02': false, '02:00:00:00:00:03': 'true', 'invalid': true } }))
+  expect(readUiSession().hostPolicyLocks).toEqual({ '02:00:00:00:00:01': true })
+})
+it('migrates view-local policy locks once without restoring a cleared shared lock', () => {
+  const views = new Map([
+    [JSON.stringify([{ kind: 'tab', tab: 'devices' }, { kind: 'device', mac: '02:00:00:00:00:01' }]), new Map<string, unknown>([['device.policyUncertain', true]])],
+    ['inventory', new Map<string, unknown>([['devices.policyLocks', { '02:00:00:00:00:02': true }]])],
+    ['groups', new Map<string, unknown>([['groups.policyLocks', { '02:00:00:00:00:03': true }]])],
+  ])
+  storage(encodeUiSession({ viewStates: views }))
+  expect(Object.keys(readUiSession().hostPolicyLocks)).toHaveLength(3)
+  storage(encodeUiSession({ viewStates: views, hostPolicyLocks: {} }))
+  expect(readUiSession().hostPolicyLocks).toEqual({})
+})

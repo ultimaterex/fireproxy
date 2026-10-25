@@ -1,3 +1,4 @@
+import { useHostPolicySafety } from '@/lib/host-policy-safety'
 import { confirmsHostPolicy, isHostPolicy } from '@/lib/host-policy'
 import { useEffect, useMemo, useRef, useState, Fragment } from 'react'
 import { createPortal } from 'react-dom'
@@ -120,7 +121,7 @@ export function DevicesTab({
   const pickerRef = useRef<HTMLDivElement>(null)
   const groupPickerRef = useRef<HTMLDivElement>(null)
   const [wakeReady, setWakeReady] = useState(false)
-  const [policyLocks, setPolicyLocks] = useNavigationViewState<Record<string, boolean>>('devices.policyLocks', {})
+  const [policyLocks, setPolicyLocks] = useHostPolicySafety()
   const [actionBusy, setActionBusy] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
