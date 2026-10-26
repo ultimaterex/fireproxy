@@ -7,9 +7,9 @@ export type WirelessMode = 'radios' | 'networks' | 'clients'
 export type NavFrame =
   | { kind: 'tab'; tab: Tab }
   | { kind: 'settings-module'; module: 'unifi-sync'; label: string }
-  | { kind: 'alarm'; aid: number; label: string }
+  | { kind: 'alarm'; aid: number; label: string; source?: 'retained' }
   | { kind: 'alarm-archive'; label: string }
-  | { kind: 'archived-alarm'; aid: number; label: string }
+  | { kind: 'archived-alarm'; aid: number; label: string; source?: 'retained' }
   | { kind: 'scan-result'; id: string; label: string }
   | { kind: 'usage'; label: string }
   | { kind: 'usage-plan'; label: string }

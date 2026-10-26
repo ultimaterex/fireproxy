@@ -96,6 +96,7 @@ import {
 import { loadAllViewModes, saveViewMode } from '@/lib/view-mode'
 import type { LegacyPage } from '@/tabs/LegacyTab'
 import { alarmTypeLabel } from '@/lib/alarm-presentation'
+import type { RetainedAlarms, RetainedAlarmState } from '@/lib/retained-alarms'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { RouteBoundary } from '@/components/RouteBoundary'
 import { WirelessTab, WirelessAPDetail, WirelessNetworkDetail, apLabel, netKey, clientLabel } from '@/tabs/WirelessTab'
@@ -157,6 +158,8 @@ function App() {
   const [modes, setModes] = useState<Record<Tab, ViewMode>>(() => loadAllViewModes(TABS))
   const [wirelessMode, setWirelessMode] = useState<WirelessMode>(savedUi.wirelessMode)
   const [view, setView] = useState<LatestView | null>(null)
+  const [alarmCaptures, setAlarmCaptures] = useState<Partial<Record<RetainedAlarmState, RetainedAlarms>>>({})
+  const rememberAlarmCapture = useCallback((capture: RetainedAlarms) => setAlarmCaptures(previous => ({ ...previous, [capture.state]: capture })), [])
   const [history, setHistory] = useState<HistoryPoint[]>([])
   const [devices, setDevices] = useState<Device[]>([])
   const [network, setNetwork] = useState<NetIface[]>([])
@@ -227,7 +230,7 @@ function App() {
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
 
   useEffect(() => {
-    const onNeed = () => setAuth('needed')
+    const onNeed = () => { setAlarmCaptures({}); setAuth('needed') }
     window.addEventListener(AUTH_EVENT, onNeed)
     return () => window.removeEventListener(AUTH_EVENT, onNeed)
   }, [])
@@ -1337,10 +1340,13 @@ function App() {
 
           {tab === 'alarms' && !findLast(stack, 'alarm-archive') && (
             <AlarmsTab
+              retainedCapture={alarmCaptures.active}
+              onCaptured={rememberAlarmCapture}
               timeZone={showBox?.timezone}
               nowMs={showNowMs}
               selectedAid={findLast(stack, 'alarm')?.aid}
-              onSelectAlarm={(alarm) => setStack((frames) => pushFrame(frames, { kind: 'alarm', aid: alarm.aid, label: alarmTypeLabel(alarm.type) }))}
+              selectedRetained={findLast(stack, 'alarm')?.source === 'retained'}
+              onSelectAlarm={(alarm, source) => setStack((frames) => pushFrame(frames, { kind: 'alarm', aid: alarm.aid, label: alarmTypeLabel(alarm.type), ...(source ? { source } : {}) }))}
               onSelectDevice={openDevice}
               controlLanOk={controlLanOk}
               onAlarmCount={onAlarmCount}
@@ -1349,7 +1355,7 @@ function App() {
               cidrs={cidrs}
             />
           )}
-          {tab === 'alarms' && findLast(stack, 'alarm-archive') && <AlarmArchive anon={anon} cidrs={cidrs} timeZone={showBox?.timezone} nowMs={showNowMs} selectedAid={findLast(stack, 'archived-alarm')?.aid} onAlarm={alarm => setStack(frames => pushFrame(frames, { kind: 'archived-alarm', aid: alarm.aid, label: 'Archived alarm' }))} onDevice={openDevice} />}
+          {tab === 'alarms' && findLast(stack, 'alarm-archive') && <AlarmArchive retainedCapture={alarmCaptures.archived} onCaptured={rememberAlarmCapture} anon={anon} cidrs={cidrs} timeZone={showBox?.timezone} nowMs={showNowMs} selectedAid={findLast(stack, 'archived-alarm')?.aid} selectedRetained={findLast(stack, 'archived-alarm')?.source === 'retained'} onAlarm={(alarm, source) => setStack(frames => pushFrame(frames, { kind: 'archived-alarm', aid: alarm.aid, label: 'Archived alarm', ...(source ? { source } : {}) }))} onDevice={openDevice} />}
 
           {tab === 'inventory' && (
             <InventoryTab

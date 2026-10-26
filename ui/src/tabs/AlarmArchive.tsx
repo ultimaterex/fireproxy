@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlarmBrowser, AlarmDetail } from '@/components/AlarmBrowser'
+import { AlarmSourcePicker, RetainedAlarmCapture } from '@/components/RetainedAlarmCapture'
+import type { RetainedAlarms } from '@/lib/retained-alarms'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
@@ -10,10 +12,13 @@ import { isAlarmArchiveView, type AlarmArchiveView } from '@/lib/alarm-archive'
 import type { AlarmSample } from '@/lib/types'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 
-export function AlarmArchive({ anon, cidrs = [], timeZone, nowMs, selectedAid, onAlarm, onDevice }: {
-  anon: Anon | null; cidrs?: CidrMap[]; timeZone?: string; nowMs?: number; selectedAid?: number
-  onAlarm: (alarm: AlarmSample) => void; onDevice?: (mac: string, label: string) => void
+export function AlarmArchive({ retainedCapture, onCaptured, anon, cidrs = [], timeZone, nowMs, selectedAid, selectedRetained = false, onAlarm, onDevice }: {
+  retainedCapture?: RetainedAlarms; onCaptured: (capture: RetainedAlarms) => void
+  anon: Anon | null; cidrs?: CidrMap[]; timeZone?: string; nowMs?: number; selectedAid?: number; selectedRetained?: boolean
+  onAlarm: (alarm: AlarmSample, source?: 'retained') => void; onDevice?: (mac: string, label: string) => void
 }) {
+  const [savedSource, setAlarmSource] = useNavigationViewState('alarmArchive.source', 'loaded')
+  const alarmSource = selectedRetained || savedSource === 'retained' ? 'retained' : 'loaded'
   const [view, setView] = useState<AlarmArchiveView | null>(null)
   const [busy, setBusy] = useState(true), [failed, setFailed] = useState(false), [unsupported, setUnsupported] = useState(false), [revision, setRevision] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -23,6 +28,7 @@ export function AlarmArchive({ anon, cidrs = [], timeZone, nowMs, selectedAid, o
     if (document.activeElement === document.body || document.activeElement === document.documentElement) heading.current?.focus({ preventScroll: true })
   }, [selectedAid, returnRecord, busy, view])
   useEffect(() => {
+    if (alarmSource === 'retained') return
     const controller = new AbortController()
     void (async () => {
       setBusy(true); setFailed(false); setUnsupported(false)
@@ -37,13 +43,19 @@ export function AlarmArchive({ anon, cidrs = [], timeZone, nowMs, selectedAid, o
       finally { if (!controller.signal.aborted) setBusy(false) }
     })()
     return () => controller.abort()
-  }, [revision])
+  }, [revision, alarmSource])
   const alarms = view ? (anon ? anonymizeAlarms(anon, view.alarms, cidrs) : view.alarms) : []
   const selected = alarms.find(alarm => alarm.aid === selectedAid)
   const zone = alarmZone(timeZone)
   const readAt = view ? (anon ? anon.shiftTS(view.read_at) : view.read_at) : undefined
+  if (alarmSource === 'retained') return <div className="space-y-3">
+    <h1 className="text-lg font-semibold">Archived alarms</h1>
+    {selectedAid == null ? <AlarmSourcePicker source={alarmSource} onChange={setAlarmSource} /> : null}
+    <RetainedAlarmCapture state="archived" view={retainedCapture} onCaptured={onCaptured} anon={anon} cidrs={cidrs} timeZone={timeZone} nowMs={nowMs} selectedAid={selectedAid} onOpen={alarm => onAlarm(alarm, 'retained')} onDevice={onDevice} />
+  </div>
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">{selectedAid == null ? <h1 ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">Archived alarms</h1> : <h2 className="text-sm font-medium">Archived alarm summary</h2>}<Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reload archive</Button></div>
+    <AlarmSourcePicker source={alarmSource} onChange={setAlarmSource} />
     <p className="text-xs text-muted-foreground">Firewalla retained archive · read-only · up to 500 returned entries.</p>
     {busy && view ? <p role="status" className="text-sm text-muted-foreground">Refreshing archive; showing the previous response.</p> : null}
     {failed || unsupported ? <p role="status" className="text-sm text-muted-foreground">{unsupported ? 'Archived alarm reads are unavailable on this server.' : 'Archived alarms could not be refreshed.'}{view ? ' Showing the previous response.' : ' Archive coverage is unknown.'}</p> : null}
