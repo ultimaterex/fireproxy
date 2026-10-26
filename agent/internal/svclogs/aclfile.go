@@ -2,6 +2,8 @@ package svclogs
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -21,49 +23,48 @@ func (r *ACLFileReader) ReadNotable(max int) (lines []agentws.LogLine, newOffset
 	if r == nil || r.Path == "" {
 		return nil, 0, nil
 	}
-	fi, err := os.Stat(r.Path)
+	f, err := os.Open(r.Path)
+	if err != nil {
+		return nil, r.Offset, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
 	if err != nil {
 		return nil, r.Offset, err
 	}
 	size := fi.Size()
 	off := r.Offset
 	if size < off {
-		off = 0 // rotated
+		off = 0
 	}
-	// First read / offset 0 on a large file: start near the end (Blocked-only still applies).
 	if off == 0 && size > ACLTailBytes {
 		off = size - ACLTailBytes
 	}
-	newOffset = off
-	if size == off {
-		return nil, off, nil
-	}
-	f, err := os.Open(r.Path)
-	if err != nil {
-		return nil, off, err
-	}
-	defer f.Close()
 	if _, err := f.Seek(off, 0); err != nil {
 		return nil, off, err
 	}
+	identity := aclFileIdentity(f, fi)
+	consumed := off
 	sc := bufio.NewScanner(f)
-	buf := make([]byte, 0, 64*1024)
-	sc.Buffer(buf, 1024*1024)
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	// Scanner reads ahead. Track split advances, including CRLF, rather than the
+	// file descriptor position or stat size, so a capped batch leaves unread rows.
+	sc.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		advance, token, err := bufio.ScanLines(data, atEOF)
+		consumed += int64(advance)
+		return advance, token, err
+	})
 	now := time.Now().Unix()
 	for sc.Scan() {
 		text := sc.Text()
-		if !notableACL(text) {
+		if !notableACL(text) || !QuietKeep("info", text) {
 			continue
 		}
-		if !QuietKeep("info", text) {
-			continue
+		eventID := ""
+		if identity != "" {
+			eventID = fmt.Sprintf("acl:%x", sha256.Sum256([]byte(fmt.Sprintf("%s:%d:%s", identity, consumed, text))))
 		}
-		lines = append(lines, agentws.LogLine{
-			TS:       now,
-			Source:   "dnsmasq",
-			Severity: "warn",
-			Line:     text,
-		})
+		lines = append(lines, agentws.LogLine{EventID: eventID, TS: now, Source: "dnsmasq", Severity: "warn", Line: text})
 		if max > 0 && len(lines) >= max {
 			break
 		}
@@ -71,9 +72,7 @@ func (r *ACLFileReader) ReadNotable(max int) (lines []agentws.LogLine, newOffset
 	if err := sc.Err(); err != nil {
 		return lines, off, err
 	}
-	return lines, size, nil
+	return lines, consumed, nil
 }
 
-func notableACL(line string) bool {
-	return strings.Contains(line, "[ACL][Blocked]")
-}
+func notableACL(line string) bool { return strings.Contains(line, "[ACL][Blocked]") }

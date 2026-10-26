@@ -1,8 +1,10 @@
 package svclogs
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -54,5 +56,79 @@ func TestACLFileReaderRotation(t *testing.T) {
 	}
 	if len(lines) != 1 {
 		t.Fatalf("after rotate got %d", len(lines))
+	}
+}
+
+func TestACLFileReaderCapRetryAndByteOffsets(t *testing.T) {
+	for _, newline := range []string{"\n", "\r\n"} {
+		t.Run(fmt.Sprintf("newline-%q", newline), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "acl.log")
+			first := "noise café" + newline + "same [ACL][Blocked] event" + newline
+			second := "noise" + newline + "same [ACL][Blocked] event" + newline
+			if err := os.WriteFile(path, []byte(first+second), 0600); err != nil {
+				t.Fatal(err)
+			}
+			r := &ACLFileReader{Path: path}
+			rows, off, err := r.ReadNotable(1)
+			if err != nil || len(rows) != 1 || off != int64(len(first)) {
+				t.Fatalf("first rows=%+v offset=%d err=%v", rows, off, err)
+			}
+			retry, retryOff, err := r.ReadNotable(1)
+			if err != nil || len(retry) != 1 || retryOff != off || retry[0].EventID == "" || retry[0].EventID != rows[0].EventID {
+				t.Fatalf("unacked retry %+v %d %v", retry, retryOff, err)
+			}
+			r.Offset = off // acknowledged first batch
+			next, end, err := r.ReadNotable(1)
+			if err != nil || len(next) != 1 || end != int64(len(first+second)) || next[0].EventID == rows[0].EventID {
+				t.Fatalf("next %+v %d %v", next, end, err)
+			}
+			r.Offset = end
+			empty, _, err := r.ReadNotable(1)
+			if err != nil || len(empty) != 0 {
+				t.Fatalf("drained %+v %v", empty, err)
+			}
+			// Appending does not change identities on replay.
+			f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = f.WriteString("new [ACL][Blocked] event" + newline)
+			f.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.Offset = 0
+			replay, _, err := r.ReadNotable(1)
+			if err != nil || replay[0].EventID != rows[0].EventID {
+				t.Fatalf("append changed replay identity %+v %v", replay, err)
+			}
+		})
+	}
+}
+
+func TestACLCollectorDoesNotAdvanceBeforeAcknowledgement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acl.log")
+	content := strings.Repeat("[ACL][Blocked] event\n", MaxLinesPerBatch+3)
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := &Collector{ACL: &ACLFileReader{Path: path}, Store: &CursorStore{}}
+	batches, pending, err := c.Collect(5)
+	if err != nil || len(batches) != 1 || len(batches[0].Lines) != MaxLinesPerBatch {
+		t.Fatalf("collect %+v %v", batches, err)
+	}
+	if c.Store.ACLOffset != 0 || pending.ACLOffset >= int64(len(content)) {
+		t.Fatal("cursor skipped unread records")
+	}
+	retry, _, err := c.Collect(5)
+	if err != nil || retry[0].Lines[0].EventID != batches[0].Lines[0].EventID {
+		t.Fatal("retry identity changed")
+	}
+	if err := c.ApplyCursors(pending); err != nil {
+		t.Fatal(err)
+	}
+	last, pending, err := c.Collect(5)
+	if err != nil || len(last[0].Lines) != 3 || pending.ACLOffset != int64(len(content)) {
+		t.Fatalf("remaining %+v %+v %v", last, pending, err)
 	}
 }

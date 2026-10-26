@@ -161,8 +161,17 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			dropped := env.LogsBatch.Dropped
-			if h.Persist != nil && len(env.LogsBatch.Lines) > 0 {
-				_ = h.Persist.InsertLogLines(env.LogsBatch.Lines)
+			if len(env.LogsBatch.Lines) > 0 {
+				if h.Persist == nil {
+					h.failFetch("persistence_error")
+					return
+				}
+				if err := h.Persist.InsertLogLines(env.LogsBatch.Lines); err != nil {
+					// No ACK or live fan-out until the batch is durable. Closing
+					// the session leaves agent cursors uncommitted for replay.
+					h.failFetch("persistence_error")
+					return
+				}
 			}
 			_ = h.write(agentws.Envelope{
 				Type:    agentws.TypeLogsAck,
