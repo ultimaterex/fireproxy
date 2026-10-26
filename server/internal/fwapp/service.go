@@ -39,6 +39,7 @@ type Service struct {
 
 	ddnsLookupIP   DNSLookupFunc
 	scanManagement scanManagementState
+	scanSchedule   scanScheduleState
 	speedJobs      map[string]*SpeedtestJob
 	// IndexSpeedtest merges LAN history into the server catalog (optional).
 	IndexSpeedtest func(results []SpeedtestResult)

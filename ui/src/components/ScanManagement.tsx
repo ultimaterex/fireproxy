@@ -83,7 +83,7 @@ function PrivateScanManagement({ timeZone }: { timeZone?: string }) {
     {message ? <p role="status" className="text-sm [overflow-wrap:anywhere]">{message}</p> : null}
     {needsReload && view ? <p className="text-xs text-muted-foreground">Reload controls to inspect current observations and obtain a new review token before another submission.</p> : null}
     {view ? <>
-      <div className="space-y-1 text-xs text-muted-foreground"><p>Latest reported task: {view.snapshot?.latest?.state ?? 'Unknown'}{view.snapshot?.latest?.started ? ` · started ${eventDate(view.snapshot.latest.started, zone)}` : ''}.</p><p>Latest-task coverage cannot establish all running jobs or global idle. Scheduling, external scans and device-port scan controls are unavailable here.</p></div>
+      <div className="space-y-1 text-xs text-muted-foreground"><p>Latest reported task: {view.snapshot?.latest?.state ?? 'Unknown'}{view.snapshot?.latest?.started ? ` · started ${eventDate(view.snapshot.latest.started, zone)}` : ''}.</p><p>Latest-task coverage cannot establish all running jobs or global idle. Recurring schedule changes use the separate schedule editor. External and device-port scan controls are unavailable here.</p></div>
       {expired ? <p role="status" className="text-xs text-muted-foreground">Scan review expired or is unavailable. Reload controls before reviewing an operation.</p> : null}
       {review ? <div className="space-y-3 text-sm">
         <h3 data-review-heading tabIndex={-1} className="font-medium">Review internal scan request</h3>

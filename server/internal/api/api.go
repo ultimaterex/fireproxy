@@ -132,6 +132,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/fw-app/protection/acl-match", s.getFWAppACLMatch)
 	mux.HandleFunc("GET /v1/fw-app/protection/scan-management", s.getFWAppScanManagement)
 	mux.HandleFunc("POST /v1/fw-app/protection/scan-management", s.postFWAppScanManagement)
+	mux.HandleFunc("GET /v1/fw-app/protection/scan-schedule", s.getFWAppScanSchedule)
+	mux.HandleFunc("PATCH /v1/fw-app/protection/scan-schedule", s.patchFWAppScanSchedule)
 	mux.HandleFunc("PATCH /v1/fw-app/protection/scopes", s.patchFWAppProtectionScope)
 	mux.HandleFunc("GET /v1/fw-app/protection/regions", s.getFWAppRegions)
 	mux.HandleFunc("GET /v1/fw-app/protection/categories", s.getFWAppCategoryControls)
