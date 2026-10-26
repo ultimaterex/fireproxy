@@ -37,6 +37,7 @@ type Service struct {
 
 	preferInitUntil time.Time // observatory: prefer init over agent until this time
 
+	ddnsLookupIP   DNSLookupFunc
 	scanManagement scanManagementState
 	speedJobs      map[string]*SpeedtestJob
 	// IndexSpeedtest merges LAN history into the server catalog (optional).

@@ -3,6 +3,7 @@ import { CopyButton } from '@/components/CopyText'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { ContentSkeleton } from '@/components/Skeleton'
+import { DNSAnswerObservation } from '@/components/DNSAnswerObservation'
 import type { Anon } from '@/lib/anonymity'
 import { isDDNSResponse, ddnsFamily, serviceState, useNetworkServiceRead, type DDNSResponse, type DDNSView } from '@/lib/network-service-read'
 
@@ -17,6 +18,7 @@ export function DDNSDetail({ anon, timeZone, onEdit }: { anon: Anon | null; time
     {loading && !view ? <ContentSkeleton label="Loading DDNS" rows={3} /> : view?.ddns ? <DDNSSnapshot view={view.ddns} anon={anon} /> : !failed ? <p className="text-sm text-muted-foreground">{unsupported ? 'DDNS reads are unavailable on this server.' : 'DDNS settings are unavailable in this snapshot.'}</p> : null}
     <p className="text-xs text-muted-foreground">Reload reads the existing snapshot. It does not request a DDNS update.</p>
     {view?.refreshed_at ? <SnapshotTime at={view.refreshed_at} timeZone={timeZone} anonymous={!!anon} /> : null}
+    {anon ? <p className="text-xs text-muted-foreground">DNS answer observations are hidden in anonymity mode.</p> : <DNSAnswerObservation timeZone={timeZone} />}
   </div>
 }
 
