@@ -181,3 +181,35 @@ func TestRegionRevisionAndTruncationGuard(t *testing.T) {
 		t.Fatal("truncated preflight wrote")
 	}
 }
+
+func TestRegionCreateRejectsUnreviewedLifetimeAndReadOnly(t *testing.T) {
+	for _, test := range []struct {
+		name, field string
+		value       any
+	}{
+		{"schedule", "cronTime", "0 0 * * *"},
+		{"duration", "duration", 60},
+		{"expiry", "expire", 2000000000},
+		{"read only", "method", "auto"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			svc, root, writes := regionsTestService(t)
+			view, err := svc.GetRegions(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			original := svc.sendFn
+			svc.SetSendFn(func(ctx context.Context, creds Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+				raw, err := original(ctx, creds, mtype, data, target)
+				if mtype == MTypeCmd {
+					root["policyRules"].([]any)[0].(map[string]any)[test.field] = test.value
+				}
+				return raw, err
+			})
+			result, err := svc.CreateRegionRule(context.Background(), CreateRegionRequest{Country: "US", Kind: "system", ID: "0.0.0.0", Direction: "bidirection", Revision: view.Revision})
+			if !errors.Is(err, ErrRegionUncertain) || result.Rule != nil || !result.Attempted || *writes != 1 {
+				t.Fatalf("unreviewed readback accepted or retried: result=%+v err=%v writes=%d", result, err, *writes)
+			}
+		})
+	}
+}
