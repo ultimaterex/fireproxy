@@ -508,11 +508,10 @@ export function RulesTab({
     [scopes, resolveScopeLabel],
   )
 
-  const dapRules = show?.dapRules ?? []
-  const dapScope: FwAppScopeChip | null =
-    dapRules.length > 0
-      ? { id: DAP_SCOPE_ID, kind: 'all', label: 'Active Protect', count: dapRules.length }
-      : null
+  const dapRules = useMemo(() => show?.dapRules ?? [], [show?.dapRules])
+  const dapScope = useMemo<FwAppScopeChip | null>(() => dapRules.length > 0
+    ? { id: DAP_SCOPE_ID, kind: 'all', label: 'Active Protect', count: dapRules.length }
+    : null, [dapRules.length])
 
   const activeScope: FwAppScopeChip | undefined =
     scopeId === DAP_SCOPE_ID

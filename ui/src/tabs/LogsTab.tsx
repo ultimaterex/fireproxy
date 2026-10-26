@@ -39,8 +39,10 @@ export function LogsTab() {
   const stickBottom = useRef(true)
   const sourceRef = useRef(source)
   const qRef = useRef(q)
-  sourceRef.current = source
-  qRef.current = q
+  useEffect(() => {
+    sourceRef.current = source
+    qRef.current = q
+  }, [source, q])
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ range })

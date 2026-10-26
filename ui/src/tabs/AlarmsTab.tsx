@@ -147,7 +147,7 @@ export function AlarmsTab({
   }
 
   const count = view?.active_alarm_count ?? 0
-  const alarms = view?.new_alarms ?? []
+  const alarms = useMemo(() => view?.new_alarms ?? [], [view?.new_alarms])
   const shownAlarms = useMemo(
     () => (anon ? anonymizeAlarms(anon, alarms, cidrs) : alarms),
     [anon, alarms, cidrs],

@@ -136,10 +136,12 @@ export function SettingsTab({
   const tplink = mods?.find((m) => m.id === 'tplink-sync')
   const fwApp = mods?.find((m) => m.id === 'fw-app')
 
+  const unifiEnabled = unifi?.enabled
+  const nameSyncEnabled = unifi?.name_sync_enabled
   useEffect(() => {
-    if (open !== 'unifi-sync' || !unifi) return
-    void loadRows(!!unifi.name_sync_enabled, unifi.enabled)
-  }, [open, unifi?.enabled, unifi?.name_sync_enabled, loadRows])
+    if (open !== 'unifi-sync' || unifiEnabled == null) return
+    void loadRows(!!nameSyncEnabled, unifiEnabled)
+  }, [open, unifiEnabled, nameSyncEnabled, loadRows])
 
   if (!mods && !error) return <ContentSkeleton label="Loading settings" variant="cards" />
 
