@@ -37,7 +37,8 @@ type Service struct {
 
 	preferInitUntil time.Time // observatory: prefer init over agent until this time
 
-	speedJobs map[string]*SpeedtestJob
+	scanManagement scanManagementState
+	speedJobs      map[string]*SpeedtestJob
 	// IndexSpeedtest merges LAN history into the server catalog (optional).
 	IndexSpeedtest func(results []SpeedtestResult)
 	// OnSpeedtestQueued runs synchronously after a job is registered, before the worker starts.
