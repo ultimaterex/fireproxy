@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"fireproxy/server/internal/dnsauthority"
 	"fireproxy/server/internal/tplink"
 )
 
@@ -38,6 +39,7 @@ type Service struct {
 	preferInitUntil time.Time // observatory: prefer init over agent until this time
 
 	ddnsLookupIP   DNSLookupFunc
+	ddnsAuthority  dnsauthority.Resolver
 	scanManagement scanManagementState
 	scanSchedule   scanScheduleState
 	speedJobs      map[string]*SpeedtestJob
