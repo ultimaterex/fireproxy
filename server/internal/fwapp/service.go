@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"fireproxy/server/internal/dnsauthority"
+	"fireproxy/server/internal/mspalarms"
 	"fireproxy/server/internal/tplink"
 )
 
@@ -38,11 +39,13 @@ type Service struct {
 
 	preferInitUntil time.Time // observatory: prefer init over agent until this time
 
-	ddnsLookupIP   DNSLookupFunc
-	ddnsAuthority  dnsauthority.Resolver
-	scanManagement scanManagementState
-	scanSchedule   scanScheduleState
-	speedJobs      map[string]*SpeedtestJob
+	mspAlarmReader     mspalarms.Reader
+	mspAlarmGeneration uint64
+	ddnsLookupIP       DNSLookupFunc
+	ddnsAuthority      dnsauthority.Resolver
+	scanManagement     scanManagementState
+	scanSchedule       scanScheduleState
+	speedJobs          map[string]*SpeedtestJob
 	// IndexSpeedtest merges LAN history into the server catalog (optional).
 	IndexSpeedtest func(results []SpeedtestResult)
 	// OnSpeedtestQueued runs synchronously after a job is registered, before the worker starts.

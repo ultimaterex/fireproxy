@@ -3,6 +3,7 @@ import { AlertDialog } from 'radix-ui'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { ShieldAlert } from 'lucide-react'
 
+import { MSPAlarmCapture } from '@/components/MSPAlarmCapture'
 import { AlarmBrowser, AlarmDetail } from '@/components/AlarmBrowser'
 import { AlarmSourcePicker, RetainedAlarmCapture } from '@/components/RetainedAlarmCapture'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
@@ -168,6 +169,7 @@ export function AlarmsTab({
   if (alarmSource === 'retained') return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Alarms</h1>{onArchive ? <Button size="sm" variant="outline" onClick={onArchive}>View archived alarms</Button> : null}</div>
     {selectedAid == null ? <AlarmSourcePicker source={alarmSource} onChange={setAlarmSource} /> : null}
+    {!anon ? <MSPAlarmCapture /> : null}
     <RetainedAlarmCapture state="active" view={retainedCapture} onCaptured={onCaptured} anon={anon} cidrs={cidrs} timeZone={timeZone} nowMs={nowMs} selectedAid={selectedAid} onOpen={alarm => onSelectAlarm(alarm, 'retained')} onDevice={onSelectDevice} />
   </div>
 
@@ -186,6 +188,7 @@ export function AlarmsTab({
 
   return (
     <div className="space-y-3">
+      {!anon ? <MSPAlarmCapture /> : null}
       <div className="flex flex-wrap items-center gap-2">
         <ShieldAlert className="size-5 text-muted-foreground" />
         <h1 className="text-lg font-semibold tracking-tight">Alarms</h1>
