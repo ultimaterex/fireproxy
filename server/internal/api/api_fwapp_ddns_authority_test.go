@@ -28,10 +28,10 @@ func (f *authorityAPIFake) LookupNS(_ context.Context, host string) ([]*net.NS, 
 	return []*net.NS{{Host: "ns.example.test."}}, nil
 }
 func (f *authorityAPIFake) LookupIP(context.Context, string, string) ([]net.IP, error) {
-	return []net.IP{net.ParseIP("192.0.2.53")}, nil
+	return []net.IP{net.ParseIP("8.8.8.8")}, nil
 }
 func (f *authorityAPIFake) Exchange(_ context.Context, ip netip.Addr, host string, typ dnsmessage.Type) (dnsmessage.Message, error) {
-	if ip.String() != "192.0.2.53" || host != "synthetic.example.test." {
+	if ip.String() != "8.8.8.8" || host != "synthetic.example.test." {
 		panic("wrong exact target")
 	}
 	if f.fail {

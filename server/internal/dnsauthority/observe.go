@@ -245,7 +245,7 @@ func Observe(ctx context.Context, hostname string, r Resolver) (View, error) {
 		for _, ip := range ips {
 			addr, ok := netip.AddrFromSlice(ip)
 			addr = addr.Unmap()
-			if ok && addr.IsGlobalUnicast() && !addr.IsPrivate() && !addr.IsLoopback() && !addr.IsLinkLocalUnicast() && !seen[addr] {
+			if ok && publicAuthorityEndpoint(addr) && !seen[addr] {
 				seen[addr] = true
 				addresses = append(addresses, addr)
 			}

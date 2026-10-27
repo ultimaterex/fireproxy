@@ -28,7 +28,7 @@ func (f *fakeAuthorityResolver) LookupIP(_ context.Context, network, n string) (
 	if network != "ip" || n != "ns.example.test." {
 		panic("arbitrary NS endpoint")
 	}
-	return []net.IP{net.ParseIP("192.0.2.53")}, nil
+	return []net.IP{net.ParseIP("8.8.8.8")}, nil
 }
 func (f *fakeAuthorityResolver) Exchange(_ context.Context, _ netip.Addr, n string, typ dnsmessage.Type) (dnsmessage.Message, error) {
 	if f.onQuery != nil {

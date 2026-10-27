@@ -91,11 +91,11 @@ func (f *fakeResolver) LookupIP(_ context.Context, network, n string) ([]net.IP,
 	if f.private {
 		return []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("192.168.1.1")}, nil
 	}
-	return []net.IP{net.ParseIP("192.0.2.53")}, nil
+	return []net.IP{net.ParseIP("8.8.8.8")}, nil
 }
 func (f *fakeResolver) Exchange(_ context.Context, ip netip.Addr, n string, typ dnsmessage.Type) (dnsmessage.Message, error) {
 	f.queries++
-	if ip.String() != "192.0.2.53" || n != "router.example.test." {
+	if ip.String() != "8.8.8.8" || n != "router.example.test." {
 		panic("arbitrary endpoint/query")
 	}
 	if f.fail {

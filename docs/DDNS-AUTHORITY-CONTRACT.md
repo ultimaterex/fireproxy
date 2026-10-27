@@ -7,8 +7,13 @@ generation changed. The HTTP endpoint accepts no query parameters.
 
 Nameserver discovery uses the server's system resolver, walking at most eight
 label suffixes. At most four distinct discovered nameservers are queried, using
-one disclosed endpoint each. Private, loopback and link-local endpoints are
-excluded. Each address-family query uses TCP port 53 with recursion disabled,
+one disclosed endpoint each. A conservative outbound policy excludes private,
+loopback, link-local, shared-address, benchmark, documentation, reserved and
+protocol/transition special-purpose endpoints. IPv4-mapped addresses are checked
+as IPv4; IPv6 is restricted to ordinary global-unicast allocation outside the
+withheld special-purpose prefixes. Some globally reachable special-purpose
+allocations are deliberately withheld, so this need not query every usable
+nameserver. An eligible endpoint is not a guarantee of Internet reachability. Each address-family query uses TCP port 53 with recursion disabled,
 a two-second deadline and a fifteen-second overall observation budget.
 
 The wire transport verifies the random transaction ID. The parser requires a
@@ -35,7 +40,7 @@ DNSSEC assertions fail validation.
 ## Verification
 
 Engine tests use fake resolvers and a net.Pipe DNS peer, including wrong IDs,
-exact-owner filtering, aliases, TTL deduplication, private endpoint refusal and
+exact-owner filtering, aliases, TTL deduplication, special-purpose endpoint refusal (including mapped addresses and mixed safe/unsafe candidates) and
 negative responses. Service and API tests cover fresh identity, pairing changes,
 strict query handling, method restrictions and sanitized errors. No real DNS
 lookup is needed by these tests.
@@ -56,3 +61,8 @@ Harness and evidence are in the external epic review directory.
 
 The x/net dependency is direct because this package imports dnsmessage. Its
 v0.43.0 module requires Go 1.23, compatible with this repository's Go 1.24.
+
+- [IANA IPv4 special-purpose registry](https://www.iana.org/assignments/iana-ipv4-special-registry/)
+  and [IANA IPv6 special-purpose registry](https://www.iana.org/assignments/iana-ipv6-special-registry/):
+  conservative dial exclusions, inspected 2026-10-27. Go's global-unicast test
+  alone includes shared, benchmark and documentation networks.
