@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { SourceIdentityComparison } from '@/components/SourceIdentityComparison'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import type { Device } from '@/lib/types'
@@ -54,6 +55,7 @@ function PrivateStoredScanTaskInventory({ devices, timeZone }: { devices: Device
   const zone = alarmZone(timeZone)
   return <Card className="min-w-0 gap-0 py-0"><CardContent className="space-y-3 px-4 py-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-medium">Stored scan task inventory</h2><Button size="sm" variant="secondary" disabled={busy} onClick={() => void capture()}>{busy ? 'Capturing stored tasks…' : view ? 'Capture stored tasks again' : 'Capture stored task metadata'}</Button></div>
+    <SourceIdentityComparison />
     <p className="text-xs text-muted-foreground">Separate agent source for all retained weak-password task metadata within acquisition limits. Explicit observation only; reading it does not start or stop a scan, alter stored status or clean up records.</p>
     {message ? <p role="status" className="text-sm text-destructive">{message}</p> : null}
     {busy ? <p role="status" className="text-xs text-muted-foreground">Reading stored task metadata{view ? '; showing the previous capture.' : '…'}</p> : null}

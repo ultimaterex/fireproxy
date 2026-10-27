@@ -23,16 +23,17 @@ const catalogWait = 90 * time.Second
 
 // AgentInfo is last-known agent presence.
 type AgentInfo struct {
-	EventSnapshotV1 bool   `json:"event_snapshot_v1,omitempty"`
-	ScanTasksV1     bool   `json:"scan_tasks_v1,omitempty"`
-	FlowSnapshotV1  bool   `json:"flow_snapshot_v1,omitempty"`
-	Online          bool   `json:"online"`
-	Host            string `json:"host,omitempty"`
-	Version         string `json:"version,omitempty"`
-	SelfUpdate      bool   `json:"self_update,omitempty"`
-	Arch            string `json:"arch,omitempty"`
-	SHA256          string `json:"sha256,omitempty"`
-	LastSeen        int64  `json:"last_seen,omitempty"`
+	SourceIdentityV1 bool   `json:"source_identity_v1,omitempty"`
+	EventSnapshotV1  bool   `json:"event_snapshot_v1,omitempty"`
+	ScanTasksV1      bool   `json:"scan_tasks_v1,omitempty"`
+	FlowSnapshotV1   bool   `json:"flow_snapshot_v1,omitempty"`
+	Online           bool   `json:"online"`
+	Host             string `json:"host,omitempty"`
+	Version          string `json:"version,omitempty"`
+	SelfUpdate       bool   `json:"self_update,omitempty"`
+	Arch             string `json:"arch,omitempty"`
+	SHA256           string `json:"sha256,omitempty"`
+	LastSeen         int64  `json:"last_seen,omitempty"`
 }
 
 // Hub manages one agent WebSocket and log ingest.
@@ -57,15 +58,17 @@ type Hub struct {
 	fetchMu   sync.Mutex
 	fetchWait chan fetchResult
 
-	catalogMu            sync.Mutex
-	catalogWait          chan string
-	flowMu               sync.Mutex
-	flowPending          *flowPending
-	eventMu              sync.Mutex
-	eventPending         *eventPending
-	scanTasksMu          sync.Mutex
-	scanTasksPending     *scanTasksPending
-	connectionGeneration uint64
+	catalogMu             sync.Mutex
+	catalogWait           chan string
+	flowMu                sync.Mutex
+	flowPending           *flowPending
+	eventMu               sync.Mutex
+	eventPending          *eventPending
+	scanTasksMu           sync.Mutex
+	scanTasksPending      *scanTasksPending
+	sourceIdentityMu      sync.Mutex
+	sourceIdentityPending *sourceIdentityPending
+	connectionGeneration  uint64
 }
 
 type fetchResult struct {
@@ -117,6 +120,7 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	h.conn = c
 	h.connectionGeneration++
 	h.info.FlowSnapshotV1 = false
+	h.info.SourceIdentityV1 = false
 	h.info.EventSnapshotV1 = false
 	h.info.ScanTasksV1 = false
 	c.SetReadLimit(flowread.MaxTransportBytes)
@@ -142,6 +146,7 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		h.failFlow(c)
 		h.failEvent(c)
 		h.failScanTasks(c)
+		h.failSourceIdentity(c)
 		h.failFetch("agent_offline")
 		h.failCatalog("agent_offline")
 	}()
@@ -156,6 +161,10 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		switch env.Type {
+		case agentws.TypeSourceIdentityResult:
+			if env.SourceIdentityResult != nil {
+				h.acceptSourceIdentity(c, env.SourceIdentityResult)
+			}
 		case agentws.TypeEventResult:
 			if env.EventResult != nil {
 				h.acceptEvent(c, env.EventResult)
@@ -235,6 +244,7 @@ func (h *Hub) onHello(c *websocket.Conn, hello *agentws.Hello) {
 		return
 	}
 	h.info.FlowSnapshotV1 = hello != nil && hello.FlowSnapshotV1
+	h.info.SourceIdentityV1 = hello != nil && hello.SourceIdentityV1
 	h.info.EventSnapshotV1 = hello != nil && hello.EventSnapshotV1
 	h.info.ScanTasksV1 = hello != nil && hello.ScanTasksV1
 	h.info.LastSeen = time.Now().Unix()

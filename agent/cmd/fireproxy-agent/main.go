@@ -20,6 +20,7 @@ import (
 	agentflow "fireproxy/agent/internal/flowread"
 	"fireproxy/agent/internal/publish"
 	agentscan "fireproxy/agent/internal/scantasks"
+	agentidentity "fireproxy/agent/internal/sourceidentity"
 	"fireproxy/agent/internal/svclogs"
 	"fireproxy/agent/internal/update"
 	"fireproxy/agent/internal/wsclient"
@@ -27,6 +28,7 @@ import (
 	"fireproxy/pkg/eventread"
 	"fireproxy/pkg/flowread"
 	"fireproxy/pkg/scantasks"
+	"fireproxy/pkg/sourceidentity"
 )
 
 // Version is set via -ldflags -X main.Version=...
@@ -128,6 +130,9 @@ func main() {
 	eventStore := &agentevents.Store{Path: filepath.Join(filepath.Dir(cfg.LogCursorPath), "agent-events.jsonl")}
 
 	ws := &wsclient.Client{
+		ReadSourceIdentity: func(ctx context.Context) (sourceidentity.Snapshot, error) {
+			return sourceidentity.Capture(ctx, &agentidentity.Redis{Client: gr.Client}, time.Now())
+		},
 		ReadEvents: func(ctx context.Context, q eventread.Query) (eventread.Snapshot, error) {
 			return eventread.Capture(ctx, &agentevent.Redis{Client: gr.Client}, q, time.Now())
 		},

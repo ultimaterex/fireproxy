@@ -19,31 +19,35 @@ import (
 	"fireproxy/pkg/eventread"
 	"fireproxy/pkg/flowread"
 	"fireproxy/pkg/scantasks"
+	"fireproxy/pkg/sourceidentity"
 
 	"github.com/gorilla/websocket"
 )
 
 // Client maintains the agent WebSocket session.
 type Client struct {
-	ReadEvents    func(context.Context, eventread.Query) (eventread.Snapshot, error)
-	eventMu       sync.Mutex
-	eventBusy     bool
-	ReadScanTasks func(context.Context) (scantasks.Snapshot, error)
-	scanTasksMu   sync.Mutex
-	scanTasksBusy bool
-	ReadFlows     func(context.Context, flowread.Query) (flowread.Snapshot, error)
-	flowMu        sync.Mutex
-	flowBusy      bool
-	URL           string
-	AgentToken    string
-	Host          string
-	Version       string
-	SelfUpdate    bool
-	Collector     *svclogs.Collector
-	Follow        *svclogs.Follow
-	OnUpdate      func(*agentws.AgentUpdate)
-	OnCatalog     func() error
-	Events        *agentevents.Store
+	ReadSourceIdentity func(context.Context) (sourceidentity.Snapshot, error)
+	sourceIdentityMu   sync.Mutex
+	sourceIdentityBusy bool
+	ReadEvents         func(context.Context, eventread.Query) (eventread.Snapshot, error)
+	eventMu            sync.Mutex
+	eventBusy          bool
+	ReadScanTasks      func(context.Context) (scantasks.Snapshot, error)
+	scanTasksMu        sync.Mutex
+	scanTasksBusy      bool
+	ReadFlows          func(context.Context, flowread.Query) (flowread.Snapshot, error)
+	flowMu             sync.Mutex
+	flowBusy           bool
+	URL                string
+	AgentToken         string
+	Host               string
+	Version            string
+	SelfUpdate         bool
+	Collector          *svclogs.Collector
+	Follow             *svclogs.Follow
+	OnUpdate           func(*agentws.AgentUpdate)
+	OnCatalog          func() error
+	Events             *agentevents.Store
 
 	mu       sync.Mutex
 	inflight bool
@@ -192,14 +196,15 @@ func (c *Client) session(ctx context.Context) error {
 	_ = c.writeEnv(conn, agentws.Envelope{
 		Type: agentws.TypeHello,
 		Hello: &agentws.Hello{
-			FlowSnapshotV1:  c.ReadFlows != nil,
-			EventSnapshotV1: c.ReadEvents != nil,
-			ScanTasksV1:     c.ReadScanTasks != nil,
-			Host:            c.Host,
-			Version:         ver,
-			SelfUpdate:      c.SelfUpdate,
-			Arch:            runtime.GOARCH,
-			SHA256:          update.SelfSHA256(),
+			SourceIdentityV1: c.ReadSourceIdentity != nil,
+			FlowSnapshotV1:   c.ReadFlows != nil,
+			EventSnapshotV1:  c.ReadEvents != nil,
+			ScanTasksV1:      c.ReadScanTasks != nil,
+			Host:             c.Host,
+			Version:          ver,
+			SelfUpdate:       c.SelfUpdate,
+			Arch:             runtime.GOARCH,
+			SHA256:           update.SelfSHA256(),
 		},
 	})
 	go c.flushAgentEvents(conn)
@@ -220,6 +225,10 @@ func (c *Client) session(ctx context.Context) error {
 				continue
 			}
 			switch env.Type {
+			case agentws.TypeSourceIdentityRead:
+				if env.SourceIdentityRead != nil {
+					go c.readSourceIdentity(ctx, conn, *env.SourceIdentityRead)
+				}
 			case agentws.TypeEventRead:
 				if env.EventRead != nil {
 					go c.readEvents(ctx, conn, *env.EventRead)
@@ -389,6 +398,8 @@ func (c *Client) writeEnv(conn *websocket.Conn, env agentws.Envelope) error {
 	defer c.writeMu.Unlock()
 	frameLimit := 0
 	switch env.Type {
+	case agentws.TypeSourceIdentityResult:
+		frameLimit = sourceidentity.MaxTransportBytes
 	case agentws.TypeFlowResult:
 		frameLimit = flowread.MaxTransportBytes
 	case agentws.TypeEventResult:

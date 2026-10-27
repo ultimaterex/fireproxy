@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { SourceIdentityComparison } from '@/components/SourceIdentityComparison'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { api } from '@/lib/api'
 import { alarmZone } from '@/lib/alarm-summary'
@@ -99,6 +100,7 @@ function PrivateRetainedEventCapture({ timeZone, onHistory, onAgent }: { timeZon
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={selected ? -1 : undefined} className="text-lg font-semibold outline-none">{selected ? 'Captured event' : 'Retained router events'}</h1><div className="flex flex-wrap gap-2"><Button size="sm" variant="ghost" onClick={onHistory}>FireProxy History</Button><Button size="sm" variant="ghost" onClick={onAgent}>Agent log</Button></div></div>
     <p className="text-xs text-muted-foreground">A read-only agent capture freezes the complete bounded retained selection. Opening this reader checks capability only; acquiring source events requires an explicit capture.</p>
+    <SourceIdentityComparison />
     <fieldset disabled={capturing} className="flex flex-wrap items-end gap-3">
       <label className="space-y-1 text-sm"><span>Next capture source</span><select aria-label="Retained event source" className="block min-h-9 max-w-full rounded-md border bg-background px-2" value={source} onChange={event => setSource(event.target.value)}><option value="system">Router system events</option><option value="activity">Router user activities</option></select></label>
       <label className="space-y-1 text-sm"><span>Acquisition scope</span><select aria-label="Retained event scope" className="block min-h-9 rounded-md border bg-background px-2" value={scope} onChange={event => setScope(event.target.value)}><option value="retained">All currently retained members</option><option value="window">Indexed-time window</option></select></label>

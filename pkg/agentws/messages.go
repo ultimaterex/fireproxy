@@ -4,60 +4,75 @@ import (
 	"fireproxy/pkg/eventread"
 	"fireproxy/pkg/flowread"
 	"fireproxy/pkg/scantasks"
+	"fireproxy/pkg/sourceidentity"
 )
 
 const (
-	TypeEventRead       = "events.read"
-	TypeEventResult     = "events.result"
-	TypeScanTasksRead   = "scan_tasks.read"
-	TypeScanTasksResult = "scan_tasks.result"
-	TypeFlowRead        = "flows.read"
-	TypeFlowResult      = "flows.result"
-	TypeHello           = "hello"
-	TypeHeartbeat       = "heartbeat"
-	TypeConfig          = "config" // reserved
-	TypeLogsFetch       = "logs.fetch"
-	TypeLogsBatch       = "logs.batch"
-	TypeLogsAck         = "logs.ack"
-	TypeLogsStatus      = "logs.status"
-	TypeLogsLiveStart   = "logs.live.start"
-	TypeLogsLiveStop    = "logs.live.stop"
-	TypeAgentUpdate     = "agent.update"
-	TypeCatalogPush     = "catalog.push"
-	TypeCatalogStatus   = "catalog.status"
-	TypeAgentEvents     = "agent.events"
-	TypeAgentEventsAck  = "agent.events.ack"
+	TypeSourceIdentityRead   = "source_identity.read"
+	TypeSourceIdentityResult = "source_identity.result"
+	TypeEventRead            = "events.read"
+	TypeEventResult          = "events.result"
+	TypeScanTasksRead        = "scan_tasks.read"
+	TypeScanTasksResult      = "scan_tasks.result"
+	TypeFlowRead             = "flows.read"
+	TypeFlowResult           = "flows.result"
+	TypeHello                = "hello"
+	TypeHeartbeat            = "heartbeat"
+	TypeConfig               = "config" // reserved
+	TypeLogsFetch            = "logs.fetch"
+	TypeLogsBatch            = "logs.batch"
+	TypeLogsAck              = "logs.ack"
+	TypeLogsStatus           = "logs.status"
+	TypeLogsLiveStart        = "logs.live.start"
+	TypeLogsLiveStop         = "logs.live.stop"
+	TypeAgentUpdate          = "agent.update"
+	TypeCatalogPush          = "catalog.push"
+	TypeCatalogStatus        = "catalog.status"
+	TypeAgentEvents          = "agent.events"
+	TypeAgentEventsAck       = "agent.events.ack"
 )
 
 type Envelope struct {
-	EventRead       *EventRead        `json:"event_read,omitempty"`
-	EventResult     *EventResult      `json:"event_result,omitempty"`
-	ScanTasksRead   *ScanTasksRead    `json:"scan_tasks_read,omitempty"`
-	ScanTasksResult *ScanTasksResult  `json:"scan_tasks_result,omitempty"`
-	FlowRead        *FlowRead         `json:"flow_read,omitempty"`
-	FlowResult      *FlowResult       `json:"flow_result,omitempty"`
-	Type            string            `json:"type"`
-	Hello           *Hello            `json:"hello,omitempty"`
-	LogsFetch       *LogsFetch        `json:"logs_fetch,omitempty"`
-	LogsBatch       *LogsBatch        `json:"logs_batch,omitempty"`
-	LogsAck         *LogsAck          `json:"logs_ack,omitempty"`
-	LogsStatus      *LogsStatus       `json:"logs_status,omitempty"`
-	LogsLiveStart   *LogsLiveStart    `json:"logs_live_start,omitempty"`
-	AgentUpdate     *AgentUpdate      `json:"agent_update,omitempty"`
-	CatalogStatus   *CatalogStatus    `json:"catalog_status,omitempty"`
-	AgentEvents     *AgentEventsBatch `json:"agent_events,omitempty"`
-	AgentEventsAck  *AgentEventsAck   `json:"agent_events_ack,omitempty"`
+	SourceIdentityRead   *SourceIdentityRead   `json:"source_identity_read,omitempty"`
+	SourceIdentityResult *SourceIdentityResult `json:"source_identity_result,omitempty"`
+	EventRead            *EventRead            `json:"event_read,omitempty"`
+	EventResult          *EventResult          `json:"event_result,omitempty"`
+	ScanTasksRead        *ScanTasksRead        `json:"scan_tasks_read,omitempty"`
+	ScanTasksResult      *ScanTasksResult      `json:"scan_tasks_result,omitempty"`
+	FlowRead             *FlowRead             `json:"flow_read,omitempty"`
+	FlowResult           *FlowResult           `json:"flow_result,omitempty"`
+	Type                 string                `json:"type"`
+	Hello                *Hello                `json:"hello,omitempty"`
+	LogsFetch            *LogsFetch            `json:"logs_fetch,omitempty"`
+	LogsBatch            *LogsBatch            `json:"logs_batch,omitempty"`
+	LogsAck              *LogsAck              `json:"logs_ack,omitempty"`
+	LogsStatus           *LogsStatus           `json:"logs_status,omitempty"`
+	LogsLiveStart        *LogsLiveStart        `json:"logs_live_start,omitempty"`
+	AgentUpdate          *AgentUpdate          `json:"agent_update,omitempty"`
+	CatalogStatus        *CatalogStatus        `json:"catalog_status,omitempty"`
+	AgentEvents          *AgentEventsBatch     `json:"agent_events,omitempty"`
+	AgentEventsAck       *AgentEventsAck       `json:"agent_events_ack,omitempty"`
 }
 
 type Hello struct {
-	EventSnapshotV1 bool   `json:"event_snapshot_v1,omitempty"`
-	ScanTasksV1     bool   `json:"scan_tasks_v1,omitempty"`
-	FlowSnapshotV1  bool   `json:"flow_snapshot_v1,omitempty"`
-	Host            string `json:"host,omitempty"`
-	Version         string `json:"version,omitempty"`
-	SelfUpdate      bool   `json:"self_update,omitempty"`
-	Arch            string `json:"arch,omitempty"`   // GOARCH: arm64 | amd64 (self-update binary selection)
-	SHA256          string `json:"sha256,omitempty"` // running binary digest (dev builds / equal versions)
+	SourceIdentityV1 bool   `json:"source_identity_v1,omitempty"`
+	EventSnapshotV1  bool   `json:"event_snapshot_v1,omitempty"`
+	ScanTasksV1      bool   `json:"scan_tasks_v1,omitempty"`
+	FlowSnapshotV1   bool   `json:"flow_snapshot_v1,omitempty"`
+	Host             string `json:"host,omitempty"`
+	Version          string `json:"version,omitempty"`
+	SelfUpdate       bool   `json:"self_update,omitempty"`
+	Arch             string `json:"arch,omitempty"`   // GOARCH: arm64 | amd64 (self-update binary selection)
+	SHA256           string `json:"sha256,omitempty"` // running binary digest (dev builds / equal versions)
+}
+
+type SourceIdentityRead struct {
+	ID string `json:"id"`
+}
+type SourceIdentityResult struct {
+	ID       string                   `json:"id"`
+	Snapshot *sourceidentity.Snapshot `json:"snapshot,omitempty"`
+	Error    string                   `json:"error,omitempty"`
 }
 
 type EventRead struct {

@@ -28,31 +28,32 @@ import (
 
 // Server wires HTTP routes.
 type Server struct {
-	EventSource       EventSnapshotSource
-	EventSnapshots    *eventcache.Store
-	eventSnapshotMu   sync.Mutex
-	ScanTasksSource   ScanTasksSource
-	FlowSource        FlowSnapshotSource
-	FlowSnapshots     *flowcache.Store
-	flowSnapshotMu    sync.Mutex
-	Store             *store.MemoryStore
-	CatalogStore      *store.CatalogStore
-	Modules           *modules.Registry
-	Geo               geo.Lookup
-	NameSync          *unifi.PrefsStore
-	TPLinkPrefs       *tplink.PrefsStore
-	AgentHub          *agenthub.Hub
-	LogHub            *loghub.Hub
-	Persist           *store.Persist
-	ControlHist       controlhist.Recorder
-	AuthDisabled      bool // when true, History actors resolve as user/admin
-	speedtestActors   *sync.Map
-	speedtestHookMu   sync.Mutex
-	TPLink            *tplink.Store
-	FWApp             *fwapp.Service
-	Enroll            *enroll.CodeStore
-	AgentPackage      *agentpkg.Package
-	InstallScriptPath string
+	SourceIdentitySource SourceIdentitySource
+	EventSource          EventSnapshotSource
+	EventSnapshots       *eventcache.Store
+	eventSnapshotMu      sync.Mutex
+	ScanTasksSource      ScanTasksSource
+	FlowSource           FlowSnapshotSource
+	FlowSnapshots        *flowcache.Store
+	flowSnapshotMu       sync.Mutex
+	Store                *store.MemoryStore
+	CatalogStore         *store.CatalogStore
+	Modules              *modules.Registry
+	Geo                  geo.Lookup
+	NameSync             *unifi.PrefsStore
+	TPLinkPrefs          *tplink.PrefsStore
+	AgentHub             *agenthub.Hub
+	LogHub               *loghub.Hub
+	Persist              *store.Persist
+	ControlHist          controlhist.Recorder
+	AuthDisabled         bool // when true, History actors resolve as user/admin
+	speedtestActors      *sync.Map
+	speedtestHookMu      sync.Mutex
+	TPLink               *tplink.Store
+	FWApp                *fwapp.Service
+	Enroll               *enroll.CodeStore
+	AgentPackage         *agentpkg.Package
+	InstallScriptPath    string
 }
 
 func (s *Server) nameSyncPrefs() *unifi.PrefsStore {
@@ -70,6 +71,7 @@ func (s *Server) tplinkPrefs() *tplink.PrefsStore {
 }
 
 func (s *Server) Routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/agent/source-identity", s.getAgentSourceIdentity)
 	mux.HandleFunc("GET /v1/event-snapshots/capabilities", s.getEventSnapshotCapabilities)
 	mux.HandleFunc("GET /v1/event-snapshots/capture", s.captureEventSnapshot)
 	mux.HandleFunc("GET /v1/event-snapshots/{snapshot}/page", s.getEventSnapshotPage)
