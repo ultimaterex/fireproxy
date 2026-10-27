@@ -2,6 +2,7 @@ package svclogs
 
 import (
 	"fmt"
+	"os"
 	"sort"
 
 	"fireproxy/pkg/agentws"
@@ -16,11 +17,12 @@ const (
 
 // Collector gathers quiet journal + ACL lines into capped batches.
 type Collector struct {
-	Journal   *JournalReader
-	ACL       *ACLFileReader
-	Store     *CursorStore
-	Units     map[string]string
-	SinceDays int // seed window; default DefaultSeedDays
+	Journal    *JournalReader
+	ACL        *ACLFileReader
+	Store      *CursorStore
+	Units      map[string]string
+	SinceDays  int // seed window; default DefaultSeedDays
+	nextSource int // rotate bounded reads so a busy unit cannot starve other sources
 }
 
 // Collect reads new lines, returns batches (Done on last). Does not advance Store;
@@ -50,7 +52,21 @@ func (c *Collector) Collect(maxBatches int) (batches []agentws.LogsBatch, pendin
 	}
 
 	var all []agentws.LogLine
+	// A source cursor can only advance when every notable row read from that
+	// source fits. Retry smaller source reads rather than dropping rows after
+	// their cursor has already been selected.
+	fits := func(rows []agentws.LogLine) bool {
+		candidate := append(append([]agentws.LogLine(nil), all...), rows...)
+		sort.SliceStable(candidate, func(i, j int) bool { return candidate[i].TS < candidate[j].TS })
+		_, dropped := splitBatches(candidate, maxBatches)
+		return dropped == 0
+	}
 
+	type source struct {
+		unit string
+		acl  bool
+	}
+	var sources []source
 	if c.Journal != nil {
 		names := make([]string, 0, len(units))
 		for u := range units {
@@ -58,12 +74,49 @@ func (c *Collector) Collect(maxBatches int) (batches []agentws.LogsBatch, pendin
 		}
 		sort.Strings(names)
 		for _, unit := range names {
+			sources = append(sources, source{unit: unit})
+		}
+	}
+	if c.ACL != nil {
+		sources = append(sources, source{acl: true})
+	}
+	start := 0
+	if len(sources) > 0 {
+		start = c.nextSource % len(sources)
+	}
+	for i := range sources {
+		current := sources[(start+i)%len(sources)]
+		if !current.acl {
+			unit := current.unit
 			after := ""
 			if c.Store != nil {
 				after = c.Store.Journal[unit]
 			}
-			lines, cur, rerr := c.Journal.ReadUnit(unit, after, sinceDays)
-			if rerr != nil {
+			limit := c.Journal.Limit
+			if limit <= 0 {
+				limit = 200
+			}
+			var lines []agentws.LogLine
+			var cur string
+			accepted := false
+			for {
+				reader := *c.Journal
+				reader.Limit = limit
+				var rerr error
+				lines, cur, rerr = reader.ReadUnit(unit, after, sinceDays)
+				if rerr != nil {
+					return nil, nil, fmt.Errorf("journal source unavailable: %w", rerr)
+				}
+				if fits(lines) {
+					accepted = true
+					break
+				}
+				if limit <= 1 {
+					break
+				}
+				limit = (limit + 1) / 2
+			}
+			if !accepted {
 				continue
 			}
 			all = append(all, lines...)
@@ -72,20 +125,36 @@ func (c *Collector) Collect(maxBatches int) (batches []agentws.LogsBatch, pendin
 			} else if after != "" && after != CursorNow {
 				pending.Journal[unit] = after
 			}
+			continue
 		}
-	}
-
-	if c.ACL != nil {
 		off := int64(0)
 		if c.Store != nil {
 			off = c.Store.ACLOffset
 		}
 		c.ACL.Offset = off
-		lines, newOff, rerr := c.ACL.ReadNotable(MaxLinesPerBatch)
-		if rerr == nil {
-			all = append(all, lines...)
-			pending.ACLOffset = newOff
+		limit := MaxLinesPerBatch
+		for {
+			c.ACL.Offset = off
+			lines, newOff, rerr := c.ACL.ReadNotable(limit)
+			if rerr != nil {
+				if os.IsNotExist(rerr) {
+					break
+				}
+				return nil, nil, fmt.Errorf("ACL source unavailable: %w", rerr)
+			}
+			if fits(lines) {
+				all = append(all, lines...)
+				pending.ACLOffset = newOff
+				break
+			}
+			if limit <= 1 {
+				break
+			}
+			limit = (limit + 1) / 2
 		}
+	}
+	if len(sources) > 0 {
+		c.nextSource = (start + 1) % len(sources)
 	}
 
 	if c.Store != nil {
@@ -153,7 +222,7 @@ func splitBatches(lines []agentws.LogLine, maxBatches int) ([]agentws.LogsBatch,
 			dropped++
 			continue
 		}
-		if len(cur) >= MaxLinesPerBatch || bytes+cost > MaxBytesPerBatch {
+		if len(cur) > 0 && (len(cur) >= MaxLinesPerBatch || bytes+cost > MaxBytesPerBatch) {
 			if len(batches)+1 >= maxBatches {
 				dropped++
 				continue

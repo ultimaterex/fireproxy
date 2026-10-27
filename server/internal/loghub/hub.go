@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"sync"
+	"time"
 
 	"fireproxy/pkg/agentws"
 	"fireproxy/server/internal/auth"
@@ -18,8 +19,9 @@ type Hub struct {
 	OnFirst      func() // first UI socket connected
 	OnEmpty      func() // last UI socket closed
 
-	mu    sync.Mutex
-	conns map[*websocket.Conn]struct{}
+	mu         sync.Mutex
+	conns      map[*websocket.Conn]struct{}
+	lastStatus *agentws.LogsStatus
 }
 
 func (h *Hub) viewers() int {
@@ -43,6 +45,19 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}
 	first := len(h.conns) == 0
 	h.conns[c] = struct{}{}
+	if !first && h.lastStatus != nil {
+		raw, marshalErr := json.Marshal(agentws.Envelope{Type: agentws.TypeLogsStatus, LogsStatus: h.lastStatus})
+		if marshalErr == nil {
+			_ = c.SetWriteDeadline(time.Now().Add(2 * time.Second))
+			if err := c.WriteMessage(websocket.TextMessage, raw); err != nil {
+				delete(h.conns, c)
+				h.mu.Unlock()
+				_ = c.Close()
+				return
+			}
+			_ = c.SetWriteDeadline(time.Time{})
+		}
+	}
 	onFirst := h.OnFirst
 	h.mu.Unlock()
 	if first && onFirst != nil {
@@ -51,8 +66,12 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 
 	defer func() {
 		h.mu.Lock()
+		_, present := h.conns[c]
 		delete(h.conns, c)
-		empty := len(h.conns) == 0
+		empty := present && len(h.conns) == 0
+		if empty {
+			h.lastStatus = nil
+		}
 		onEmpty := h.OnEmpty
 		h.mu.Unlock()
 		_ = c.Close()
@@ -69,36 +88,63 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// WithViewers serializes a subscriber-demand decision with membership changes.
+// fn must not call a Hub method; live control takes locks in loghub->agenthub order.
+func (h *Hub) WithViewers(want bool, fn func() error) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if (len(h.conns) > 0) != want {
+		return nil
+	}
+	return fn()
+}
+
+// BroadcastStatusIf checks current agent state while membership is stable. guard
+// must not call a loghub method. All browser writes have bounded deadlines.
+func (h *Hub) BroadcastStatusIf(st *agentws.LogsStatus, guard func() bool) {
+	if st == nil {
+		return
+	}
+	h.broadcast(agentws.Envelope{Type: agentws.TypeLogsStatus, LogsStatus: st}, guard)
+}
+
 // Broadcast sends a logs.batch envelope to all Live viewers.
 func (h *Hub) Broadcast(batch *agentws.LogsBatch) {
 	if batch == nil || len(batch.Lines) == 0 {
 		return
 	}
-	env := agentws.Envelope{Type: agentws.TypeLogsBatch, LogsBatch: batch}
-	b, err := json.Marshal(env)
-	if err != nil {
-		return
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for c := range h.conns {
-		_ = c.WriteMessage(websocket.TextMessage, b)
-	}
+	h.broadcast(agentws.Envelope{Type: agentws.TypeLogsBatch, LogsBatch: batch}, nil)
 }
-
-// BroadcastStatus sends logs.status to viewers.
-func (h *Hub) BroadcastStatus(st *agentws.LogsStatus) {
-	if st == nil {
-		return
-	}
-	env := agentws.Envelope{Type: agentws.TypeLogsStatus, LogsStatus: st}
-	b, err := json.Marshal(env)
+func (h *Hub) BroadcastStatus(st *agentws.LogsStatus) { h.BroadcastStatusIf(st, nil) }
+func (h *Hub) broadcast(env agentws.Envelope, guard func() bool) {
+	raw, err := json.Marshal(env)
 	if err != nil {
 		return
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	if guard != nil && !guard() {
+		h.mu.Unlock()
+		return
+	}
+	if len(h.conns) > 0 && env.Type == agentws.TypeLogsStatus && env.LogsStatus != nil {
+		copy := *env.LogsStatus
+		h.lastStatus = &copy
+	}
+	becameEmpty := false
 	for c := range h.conns {
-		_ = c.WriteMessage(websocket.TextMessage, b)
+		_ = c.SetWriteDeadline(time.Now().Add(2 * time.Second))
+		if c.WriteMessage(websocket.TextMessage, raw) != nil {
+			delete(h.conns, c)
+			_ = c.Close()
+			becameEmpty = len(h.conns) == 0
+		}
+	}
+	if becameEmpty {
+		h.lastStatus = nil
+	}
+	onEmpty := h.OnEmpty
+	h.mu.Unlock()
+	if becameEmpty && onEmpty != nil {
+		onEmpty()
 	}
 }

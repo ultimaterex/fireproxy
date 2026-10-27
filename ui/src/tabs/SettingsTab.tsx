@@ -735,8 +735,8 @@ function FirewallaSettings({ onBack, timeZone }: { onBack: () => void; timeZone?
         return
       }
       const body = (await r.json()) as { status?: string }
-      const st = body.status ?? 'ok'
-      setStatus(st === 'ok' ? 'catalog fetched' : st)
+      const st = body.status ?? 'unknown'
+      setStatus(st === 'ok' ? 'catalog fetched' : st === 'uncertain' ? 'This agent cannot correlate the catalog response. Completion is uncertain; upgrade the agent to verify it.' : st === 'catalog_error' ? 'The agent could not fetch the catalog.' : st)
     } finally {
       setCatalogBusy(false)
     }

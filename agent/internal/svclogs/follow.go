@@ -27,36 +27,80 @@ type Follow struct {
 	ACL        *ACLFileReader
 	Store      *CursorStore
 	Sink       BatchSink
+	CommitACL  func(int64) error
 	RatePerSec int
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	active bool
+	done   chan struct{}
 }
 
-// Start begins follow if not already running.
+// Start begins follow using a snapshot of the configured callbacks.
 func (f *Follow) Start(parent context.Context) {
-	f.mu.Lock()
-	if f.active {
-		f.mu.Unlock()
+	sink := f.Sink
+	f.StartDelivery(parent, func(_ context.Context, b agentws.LogsBatch) error {
+		if sink != nil {
+			return sink(b)
+		}
+		return fmt.Errorf("log sink unavailable")
+	}, f.CommitACL, nil)
+}
+
+// StartDelivery binds callbacks to this run; reconnect cannot overwrite an old
+// worker's sink or cursor guard while it is finishing an outstanding delivery.
+func (f *Follow) StartDelivery(parent context.Context, sink func(context.Context, agentws.LogsBatch) error, commit func(int64) error, onFailure func(error)) {
+	ctx, worker, finish, ok := f.begin(parent, sink, commit)
+	if !ok {
 		return
 	}
+	go func() {
+		defer finish()
+		if err := worker.run(ctx); err != nil && ctx.Err() == nil && onFailure != nil {
+			onFailure(err)
+		}
+	}()
+}
+func (f *Follow) begin(parent context.Context, sink func(context.Context, agentws.LogsBatch) error, commit func(int64) error) (context.Context, *Follow, func(), bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.active {
+		return nil, nil, nil, false
+	}
 	ctx, cancel := context.WithCancel(parent)
+	done := make(chan struct{})
 	f.cancel = cancel
+	f.done = done
 	f.active = true
-	f.mu.Unlock()
-	go f.run(ctx)
+	worker := &Follow{Units: f.Units, ACL: f.ACL, Store: f.Store, Sink: func(b agentws.LogsBatch) error {
+		if sink != nil {
+			return sink(ctx, b)
+		}
+		return fmt.Errorf("log sink unavailable")
+	}, CommitACL: commit, RatePerSec: f.RatePerSec}
+	finish := func() {
+		f.mu.Lock()
+		if f.done == done {
+			f.active = false
+			f.cancel = nil
+		}
+		close(done)
+		f.mu.Unlock()
+	}
+	return ctx, worker, finish, true
 }
 
-// Stop ends follow.
+// Stop waits for the old worker, including any delivery/cursor commit, before
+// permitting a new run to share its readers and cursor store.
 func (f *Follow) Stop() {
 	f.mu.Lock()
-	cancel := f.cancel
-	f.cancel = nil
-	f.active = false
+	cancel, done := f.cancel, f.done
 	f.mu.Unlock()
 	if cancel != nil {
 		cancel()
+	}
+	if done != nil {
+		<-done
 	}
 }
 
@@ -67,13 +111,7 @@ func (f *Follow) Active() bool {
 	return f.active
 }
 
-func (f *Follow) run(ctx context.Context) {
-	defer func() {
-		f.mu.Lock()
-		f.active = false
-		f.mu.Unlock()
-	}()
-
+func (f *Follow) run(ctx context.Context) error {
 	units := f.Units
 	if units == nil {
 		units = DefaultUnits
@@ -90,10 +128,10 @@ func (f *Follow) run(ctx context.Context) {
 	cmd := exec.CommandContext(ctx, "journalctl", args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return
+		return err
 	}
 	if err := cmd.Start(); err != nil {
-		return
+		return err
 	}
 	defer func() {
 		_ = cmd.Process.Kill()
@@ -132,18 +170,24 @@ func (f *Follow) run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			f.emit(st)
-			return
+			_ = f.emit(st)
+			return ctx.Err()
 		case <-readDone:
-			f.emit(st)
-			return
+			if err := f.emit(st); err != nil {
+				return err
+			}
+			return fmt.Errorf("journal follow ended")
 		case ln := <-lineCh:
 			st.accept(ln)
 			if len(st.buf) >= 50 {
-				f.emit(st)
+				if err := f.emit(st); err != nil {
+					return err
+				}
 			}
 		case <-ticker.C:
-			f.emit(st)
+			if err := f.emit(st); err != nil {
+				return err
+			}
 		case <-aclTick.C:
 			f.pollACL(st)
 		}
@@ -175,9 +219,9 @@ func (s *liveState) accept(ln agentws.LogLine) {
 	s.buf = append(s.buf, ln)
 }
 
-func (f *Follow) emit(st *liveState) {
+func (f *Follow) emit(st *liveState) error {
 	if len(st.buf) == 0 {
-		return
+		return nil
 	}
 	st.seq++
 	b := agentws.LogsBatch{
@@ -190,25 +234,47 @@ func (f *Follow) emit(st *liveState) {
 	st.dropped = 0
 	aclOff := st.aclOff
 	hasACL := st.hasACL
+	st.hasACL = false
+	if f.Sink == nil {
+		return fmt.Errorf("log sink unavailable")
+	}
 	if f.Sink != nil {
 		if err := f.Sink(b); err != nil {
-			return
+			return err
 		}
+	}
+	if hasACL && f.CommitACL != nil {
+		return f.CommitACL(aclOff)
 	}
 	if hasACL && f.Store != nil {
 		f.Store.ACLOffset = aclOff
-		_ = f.Store.Save()
+		return f.Store.Save()
 	}
+	return nil
 }
 
 func (f *Follow) pollACL(st *liveState) {
-	if f.ACL == nil {
+	if f.ACL == nil || st.hasACL {
 		return
+	}
+	now := time.Now()
+	if st.window.IsZero() || now.Sub(st.window) >= time.Second {
+		st.window = now
+		st.count = 0
+	}
+	remaining := st.rate - st.count
+	if remaining <= 0 {
+		return
+	}
+	if remaining > 50 {
+		remaining = 50
 	}
 	if f.Store != nil {
 		f.ACL.Offset = f.Store.ACLOffset
 	}
-	lines, off, err := f.ACL.ReadNotable(50)
+	// Read only records that can enter this rate window. The rest stay behind
+	// the persisted offset for a later poll rather than being dropped.
+	lines, off, err := f.ACL.ReadNotable(remaining)
 	if err != nil || len(lines) == 0 {
 		return
 	}

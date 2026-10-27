@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"time"
 
-	"fireproxy/pkg/agentws"
 	"fireproxy/pkg/inventory"
 	"fireproxy/server/internal/agenthub"
 	"fireproxy/server/internal/agentpkg"
@@ -291,11 +290,7 @@ func main() {
 		go func() {
 			// Let the browser attach onmessage before status fan-out.
 			time.Sleep(50 * time.Millisecond)
-			if err := hub.StartLive(); err != nil {
-				uiLogs.BroadcastStatus(&agentws.LogsStatus{Error: "agent_offline", Live: false})
-				return
-			}
-			uiLogs.BroadcastStatus(&agentws.LogsStatus{Live: true})
+			_ = hub.StartLive()
 		}()
 	}
 	uiLogs.OnEmpty = func() {

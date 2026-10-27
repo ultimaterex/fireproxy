@@ -2,6 +2,8 @@ package agenthub
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -23,6 +25,8 @@ const catalogWait = 90 * time.Second
 
 // AgentInfo is last-known agent presence.
 type AgentInfo struct {
+	CatalogCorrelationV1  bool   `json:"catalog_correlation_v1,omitempty"`
+	LogFetchCorrelationV1 bool   `json:"log_fetch_correlation_v1,omitempty"`
 	EventSourceIdentityV1 bool   `json:"event_source_identity_v1,omitempty"`
 	ScanSourceIdentityV1  bool   `json:"scan_source_identity_v1,omitempty"`
 	SourceIdentityV1      bool   `json:"source_identity_v1,omitempty"`
@@ -52,16 +56,19 @@ type Hub struct {
 	// LogRetentionDays resolves seed window for fetch/live (default 7).
 	LogRetentionDays func() int
 
-	mu     sync.Mutex
-	conn   *websocket.Conn
-	online bool
-	info   AgentInfo
+	mu       sync.Mutex
+	conn     *websocket.Conn
+	liveConn *websocket.Conn // live start requested on this exact agent connection
+	online   bool
+	info     AgentInfo
 
 	fetchMu   sync.Mutex
-	fetchWait chan fetchResult
+	fetchWait *fetchPending
 
 	catalogMu             sync.Mutex
 	catalogWait           chan string
+	catalogConn           *websocket.Conn
+	catalogRequestID      string
 	flowMu                sync.Mutex
 	flowPending           *flowPending
 	eventMu               sync.Mutex
@@ -76,6 +83,12 @@ type Hub struct {
 type fetchResult struct {
 	status  string
 	dropped int
+}
+type fetchPending struct {
+	conn       *websocket.Conn
+	id         string
+	correlated bool
+	reply      chan fetchResult
 }
 
 func (h *Hub) Online() bool {
@@ -120,8 +133,11 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		_ = h.conn.Close()
 	}
 	h.conn = c
+	h.liveConn = nil
 	h.connectionGeneration++
 	h.info.FlowSnapshotV1 = false
+	h.info.CatalogCorrelationV1 = false
+	h.info.LogFetchCorrelationV1 = false
 	h.info.EventSourceIdentityV1 = false
 	h.info.ScanSourceIdentityV1 = false
 	h.info.SourceIdentityV1 = false
@@ -132,17 +148,22 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	h.info.Online = true
 	h.info.LastSeen = time.Now().Unix()
 	h.mu.Unlock()
+	h.liveStatus(c, false, "agent_reconnecting")
 
 	defer func() {
 		h.mu.Lock()
 		cleared := false
 		if h.conn == c {
 			h.conn = nil
+			h.liveConn = nil
 			h.online = false
 			h.info.Online = false
 			cleared = true
 		}
 		h.mu.Unlock()
+		if cleared {
+			h.liveStatus(nil, false, "agent_offline")
+		}
 		if cleared && h.Persist != nil {
 			_ = h.Persist.SetAgentLastOfflineTS(time.Now().Unix())
 		}
@@ -151,8 +172,8 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		h.failEvent(c)
 		h.failScanTasks(c)
 		h.failSourceIdentity(c)
-		h.failFetch("agent_offline")
-		h.failCatalog("agent_offline")
+		h.failFetch(c, "agent_offline")
+		h.failCatalog(c, "agent_offline")
 	}()
 
 	for {
@@ -188,38 +209,49 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 			h.info.LastSeen = time.Now().Unix()
 			h.mu.Unlock()
 		case agentws.TypeLogsBatch:
+			h.mu.Lock()
+			current := h.conn == c
+			h.mu.Unlock()
+			if !current {
+				return
+			}
 			if env.LogsBatch == nil {
 				continue
 			}
 			dropped := env.LogsBatch.Dropped
 			if len(env.LogsBatch.Lines) > 0 {
 				if h.Persist == nil {
-					h.failFetch("persistence_error")
+					h.failFetch(c, "persistence_error")
 					return
 				}
 				if err := h.Persist.InsertLogLines(env.LogsBatch.Lines); err != nil {
 					// No ACK or live fan-out until the batch is durable. Closing
 					// the session leaves agent cursors uncommitted for replay.
-					h.failFetch("persistence_error")
+					h.failFetch(c, "persistence_error")
 					return
 				}
 			}
-			_ = h.write(agentws.Envelope{
-				Type:    agentws.TypeLogsAck,
-				LogsAck: &agentws.LogsAck{ID: env.LogsBatch.ID},
-			})
+			if err := h.ackLogs(c, env.LogsBatch.ID); err != nil {
+				return
+			}
 			if h.UI != nil {
 				h.UI.Broadcast(env.LogsBatch)
 			}
 			if env.LogsBatch.Done {
-				h.completeFetch("ok", dropped)
+				h.completeFetch(c, env.LogsBatch.RequestID, "ok", dropped)
+			}
+		case agentws.TypeLogsStatus:
+			if env.LogsStatus != nil && env.LogsStatus.Error == "fetch_failed" && len(env.LogsStatus.RequestID) == 32 {
+				h.completeFetch(c, env.LogsStatus.RequestID, "fetch_failed", 0)
 			}
 		case agentws.TypeCatalogStatus:
 			status := "ok"
 			if env.CatalogStatus != nil && env.CatalogStatus.Error != "" {
-				status = env.CatalogStatus.Error
+				status = "catalog_error"
 			}
-			h.completeCatalog(status)
+			if env.CatalogStatus != nil {
+				h.completeCatalog(c, env.CatalogStatus.RequestID, status)
+			}
 		case agentws.TypeAgentEvents:
 			if env.AgentEvents == nil {
 				continue
@@ -248,6 +280,8 @@ func (h *Hub) onHello(c *websocket.Conn, hello *agentws.Hello) {
 		return
 	}
 	h.info.FlowSnapshotV1 = hello != nil && hello.FlowSnapshotV1
+	h.info.CatalogCorrelationV1 = hello != nil && hello.CatalogCorrelationV1
+	h.info.LogFetchCorrelationV1 = hello != nil && hello.LogFetchCorrelationV1
 	h.info.EventSourceIdentityV1 = hello != nil && hello.EventSnapshotV1 && hello.EventSourceIdentityV1
 	h.info.ScanSourceIdentityV1 = hello != nil && hello.ScanTasksV1 && hello.ScanSourceIdentityV1
 	h.info.SourceIdentityV1 = hello != nil && hello.SourceIdentityV1
@@ -267,6 +301,7 @@ func (h *Hub) onHello(c *websocket.Conn, hello *agentws.Hello) {
 	arch := h.info.Arch
 	h.mu.Unlock()
 
+	h.resumeLive(c)
 	h.recordHelloEvents(agentVer)
 
 	if selfUpdate {
@@ -350,6 +385,9 @@ func (h *Hub) SendUpdate() error {
 
 // RequestCatalogPush asks the agent to collect and POST catalog, then waits for catalog.status.
 func (h *Hub) RequestCatalogPush(ctx context.Context) string {
+	if ctx.Err() != nil {
+		return "timeout"
+	}
 	if !h.Online() {
 		return "agent_offline"
 	}
@@ -358,8 +396,28 @@ func (h *Hub) RequestCatalogPush(ctx context.Context) string {
 		h.catalogMu.Unlock()
 		return "busy"
 	}
+	h.mu.Lock()
+	conn, correlated := h.conn, h.info.CatalogCorrelationV1
+	h.mu.Unlock()
+	if conn == nil {
+		h.catalogMu.Unlock()
+		return "agent_offline"
+	}
 	ch := make(chan string, 1)
 	h.catalogWait = ch
+	h.catalogConn = conn
+	request := agentws.CatalogPush{}
+	if correlated {
+		nonce := make([]byte, 16)
+		if _, err := rand.Read(nonce); err != nil {
+			h.catalogWait = nil
+			h.catalogConn = nil
+			h.catalogMu.Unlock()
+			return "agent_offline"
+		}
+		request.RequestID = hex.EncodeToString(nonce)
+	}
+	h.catalogRequestID = request.RequestID
 	h.catalogMu.Unlock()
 	// Clear our waiter on any exit. Without this, a timeout would leave
 	// catalogWait non-nil and permanently reject later requests as "busy".
@@ -367,11 +425,29 @@ func (h *Hub) RequestCatalogPush(ctx context.Context) string {
 		h.catalogMu.Lock()
 		if h.catalogWait == ch {
 			h.catalogWait = nil
+			h.catalogConn = nil
+			h.catalogRequestID = ""
 		}
 		h.catalogMu.Unlock()
 	}()
 
-	if err := h.write(agentws.Envelope{Type: agentws.TypeCatalogPush}); err != nil {
+	if ctx.Err() != nil {
+		return "timeout"
+	}
+	frame, _ := json.Marshal(agentws.Envelope{Type: agentws.TypeCatalogPush, CatalogPush: &request})
+	h.mu.Lock()
+	current := h.conn == conn && h.online
+	var writeErr error
+	if current {
+		_ = conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
+		writeErr = conn.WriteMessage(websocket.TextMessage, frame)
+		_ = conn.SetWriteDeadline(time.Time{})
+	}
+	h.mu.Unlock()
+	if !current || writeErr != nil {
+		if writeErr != nil {
+			_ = conn.Close()
+		}
 		return "agent_offline"
 	}
 
@@ -394,30 +470,48 @@ func (h *Hub) RequestCatalogPush(ctx context.Context) string {
 }
 
 func (h *Hub) RequestFetch(ctx context.Context) (status string, dropped int) {
-	if !h.Online() {
+	h.mu.Lock()
+	conn, online, correlated := h.conn, h.online, h.info.LogFetchCorrelationV1
+	h.mu.Unlock()
+	if conn == nil || !online {
 		return "agent_offline", 0
+	}
+	var id string
+	if correlated {
+		var nonce [16]byte
+		if _, err := rand.Read(nonce[:]); err != nil {
+			return "unavailable", 0
+		}
+		id = hex.EncodeToString(nonce[:])
 	}
 	h.fetchMu.Lock()
 	if h.fetchWait != nil {
 		h.fetchMu.Unlock()
 		return "busy", 0
 	}
-	ch := make(chan fetchResult, 1)
-	h.fetchWait = ch
+	pending := &fetchPending{conn: conn, id: id, correlated: correlated, reply: make(chan fetchResult, 1)}
+	h.fetchWait = pending
 	h.fetchMu.Unlock()
 	// Clear our waiter on any exit so a timeout can't wedge later requests.
 	defer func() {
 		h.fetchMu.Lock()
-		if h.fetchWait == ch {
+		if h.fetchWait == pending {
 			h.fetchWait = nil
 		}
 		h.fetchMu.Unlock()
 	}()
 
-	if err := h.write(agentws.Envelope{
+	h.mu.Lock()
+	if h.conn != conn {
+		h.mu.Unlock()
+		return "agent_offline", 0
+	}
+	err := h.writeLiveLocked(conn, agentws.Envelope{
 		Type:      agentws.TypeLogsFetch,
-		LogsFetch: &agentws.LogsFetch{SinceDays: h.sinceDays()},
-	}); err != nil {
+		LogsFetch: &agentws.LogsFetch{SinceDays: h.sinceDays(), RequestID: id},
+	})
+	h.mu.Unlock()
+	if err != nil {
 		return "agent_offline", 0
 	}
 
@@ -434,28 +528,9 @@ func (h *Hub) RequestFetch(ctx context.Context) (status string, dropped int) {
 		return "timeout", 0
 	case <-timer.C:
 		return "timeout", 0
-	case res := <-ch:
+	case res := <-pending.reply:
 		return res.status, res.dropped
 	}
-}
-
-// StartLive asks the agent to begin journal follow.
-func (h *Hub) StartLive() error {
-	if !h.Online() {
-		return errOffline
-	}
-	return h.write(agentws.Envelope{
-		Type:          agentws.TypeLogsLiveStart,
-		LogsLiveStart: &agentws.LogsLiveStart{SinceDays: h.sinceDays()},
-	})
-}
-
-// StopLive asks the agent to stop journal follow.
-func (h *Hub) StopLive() error {
-	if !h.Online() {
-		return nil
-	}
-	return h.write(agentws.Envelope{Type: agentws.TypeLogsLiveStop})
 }
 
 func (h *Hub) sinceDays() int {
@@ -491,28 +566,58 @@ func (h *Hub) write(env agentws.Envelope) error {
 	return c.WriteMessage(websocket.TextMessage, b)
 }
 
-func (h *Hub) completeFetch(status string, dropped int) {
+func (h *Hub) completeFetch(conn *websocket.Conn, id, status string, dropped int) {
 	h.fetchMu.Lock()
-	ch := h.fetchWait
-	h.fetchWait = nil
-	h.fetchMu.Unlock()
-	if ch == nil {
+	pending := h.fetchWait
+	if pending == nil || pending.conn != conn || pending.correlated && pending.id != id || !pending.correlated && status != "ok" {
+		h.fetchMu.Unlock()
 		return
 	}
+	h.fetchWait = nil
+	h.fetchMu.Unlock()
+	if status == "ok" && !pending.correlated {
+		status = "uncertain"
+	}
 	select {
-	case ch <- fetchResult{status: status, dropped: dropped}:
+	case pending.reply <- fetchResult{status: status, dropped: dropped}:
 	default:
 	}
 }
 
-func (h *Hub) failFetch(status string) {
-	h.completeFetch(status, 0)
+func (h *Hub) failFetch(conn *websocket.Conn, status string) {
+	h.fetchMu.Lock()
+	pending := h.fetchWait
+	if pending == nil || pending.conn != conn {
+		h.fetchMu.Unlock()
+		return
+	}
+	h.fetchWait = nil
+	h.fetchMu.Unlock()
+	select {
+	case pending.reply <- fetchResult{status: status}:
+	default:
+	}
 }
 
-func (h *Hub) completeCatalog(status string) {
+func (h *Hub) completeCatalog(conn *websocket.Conn, id string, status string) {
+	h.mu.Lock()
+	current := h.conn == conn && h.online
+	h.mu.Unlock()
+	if !current {
+		return
+	}
 	h.catalogMu.Lock()
 	ch := h.catalogWait
+	if conn == nil || h.catalogConn != conn || h.catalogRequestID != "" && h.catalogRequestID != id {
+		h.catalogMu.Unlock()
+		return
+	}
+	if h.catalogRequestID == "" {
+		status = "uncertain"
+	}
 	h.catalogWait = nil
+	h.catalogConn = nil
+	h.catalogRequestID = ""
 	h.catalogMu.Unlock()
 	if ch == nil {
 		return
@@ -523,8 +628,23 @@ func (h *Hub) completeCatalog(status string) {
 	}
 }
 
-func (h *Hub) failCatalog(status string) {
-	h.completeCatalog(status)
+func (h *Hub) failCatalog(conn *websocket.Conn, status string) {
+	h.catalogMu.Lock()
+	if conn == nil || h.catalogConn != conn {
+		h.catalogMu.Unlock()
+		return
+	}
+	ch := h.catalogWait
+	h.catalogWait = nil
+	h.catalogConn = nil
+	h.catalogRequestID = ""
+	h.catalogMu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- status:
+		default:
+		}
+	}
 }
 
 var errOffline = errString("agent offline")

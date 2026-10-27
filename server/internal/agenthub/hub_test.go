@@ -136,7 +136,7 @@ func TestFetchRoundTrip(t *testing.T) {
 	}
 
 	status, dropped := h.RequestFetch(context.Background())
-	if status != "ok" {
+	if status != "uncertain" {
 		t.Fatalf("status %s dropped %d", status, dropped)
 	}
 	lines, err := p.QueryLogs(time.Now().Unix()-60, time.Now().Unix()+60, "", "", 10)
@@ -475,8 +475,15 @@ func TestLogPersistenceFailureRetryAndDedup(t *testing.T) {
 	}}}
 	conn := dial()
 	waiter := make(chan fetchResult, 1)
+	deadline := time.Now().Add(time.Second)
+	for !h.Online() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	h.mu.Lock()
+	serverConn := h.conn
+	h.mu.Unlock()
 	h.fetchMu.Lock()
-	h.fetchWait = waiter
+	h.fetchWait = &fetchPending{conn: serverConn, reply: waiter}
 	h.fetchMu.Unlock()
 	if err := conn.WriteJSON(batch); err != nil {
 		t.Fatal(err)

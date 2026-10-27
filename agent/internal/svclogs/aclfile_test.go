@@ -132,3 +132,43 @@ func TestACLCollectorDoesNotAdvanceBeforeAcknowledgement(t *testing.T) {
 		t.Fatalf("remaining %+v %+v %v", last, pending, err)
 	}
 }
+
+func TestACLPartialTailWaitsForCompleteLineAndPreservesRetryIdentity(t *testing.T) {
+	for _, ending := range []string{"\n", "\r\n"} {
+		t.Run(fmt.Sprintf("ending-%q", ending), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "acl.log")
+			complete := "[ACL][Blocked] first" + ending
+			partial := "[ACL][Blocked] sec"
+			if err := os.WriteFile(path, []byte(complete+partial), 0600); err != nil {
+				t.Fatal(err)
+			}
+			r := &ACLFileReader{Path: path}
+			rows, off, err := r.ReadNotable(50)
+			if err != nil || len(rows) != 1 || off != int64(len(complete)) {
+				t.Fatalf("partial emitted or skipped %+v %d %v", rows, off, err)
+			}
+			r.Offset = off
+			rows, pending, err := r.ReadNotable(50)
+			if err != nil || len(rows) != 0 || pending != off {
+				t.Fatal("partial tail advanced")
+			}
+			f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = f.WriteString("ond" + ending)
+			f.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, end, err := r.ReadNotable(50)
+			if err != nil || len(rows) != 1 || rows[0].Line != "[ACL][Blocked] second" || end != int64(len(complete+partial+"ond"+ending)) {
+				t.Fatalf("continued event lost %+v %d %v", rows, end, err)
+			}
+			retry, retryEnd, err := r.ReadNotable(50)
+			if err != nil || len(retry) != 1 || retryEnd != end || retry[0].EventID != rows[0].EventID {
+				t.Fatal("completed tail retry identity changed")
+			}
+		})
+	}
+}

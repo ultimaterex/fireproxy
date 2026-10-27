@@ -2,6 +2,7 @@ package svclogs
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -50,6 +51,11 @@ func (r *ACLFileReader) ReadNotable(max int) (lines []agentws.LogLine, newOffset
 	// Scanner reads ahead. Track split advances, including CRLF, rather than the
 	// file descriptor position or stat size, so a capped batch leaves unread rows.
 	sc.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		// A writer may append a newline or continuation later. Do not emit or
+		// commit an unterminated tail as a complete event.
+		if atEOF && bytes.IndexByte(data, '\n') < 0 {
+			return 0, nil, nil
+		}
 		advance, token, err := bufio.ScanLines(data, atEOF)
 		consumed += int64(advance)
 		return advance, token, err

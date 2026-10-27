@@ -229,7 +229,7 @@ export function LogsTab() {
         {source !== 'all' || q.trim() ? <Button size="sm" variant="ghost" onClick={() => { setSource('all'); setQ('') }}>Clear filters</Button> : null}
       </div>
 
-      {status ? <p className="text-sm text-destructive">{status}</p> : null}
+      {status ? <p className="text-sm text-destructive">{status === 'uncertain' ? 'This agent cannot correlate the refresh response. Completion is uncertain; upgrade the agent to verify it.' : status === 'fetch_failed' ? 'The agent could not complete the log refresh. Try again after the current operation finishes.' : status}</p> : null}
 
       <div
         ref={listRef}

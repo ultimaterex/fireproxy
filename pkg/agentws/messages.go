@@ -49,12 +49,15 @@ type Envelope struct {
 	LogsStatus           *LogsStatus           `json:"logs_status,omitempty"`
 	LogsLiveStart        *LogsLiveStart        `json:"logs_live_start,omitempty"`
 	AgentUpdate          *AgentUpdate          `json:"agent_update,omitempty"`
+	CatalogPush          *CatalogPush          `json:"catalog_push,omitempty"`
 	CatalogStatus        *CatalogStatus        `json:"catalog_status,omitempty"`
 	AgentEvents          *AgentEventsBatch     `json:"agent_events,omitempty"`
 	AgentEventsAck       *AgentEventsAck       `json:"agent_events_ack,omitempty"`
 }
 
 type Hello struct {
+	CatalogCorrelationV1  bool   `json:"catalog_correlation_v1,omitempty"`
+	LogFetchCorrelationV1 bool   `json:"log_fetch_correlation_v1,omitempty"`
 	EventSourceIdentityV1 bool   `json:"event_source_identity_v1,omitempty"`
 	ScanSourceIdentityV1  bool   `json:"scan_source_identity_v1,omitempty"`
 	SourceIdentityV1      bool   `json:"source_identity_v1,omitempty"`
@@ -101,12 +104,18 @@ type AgentUpdate struct {
 	SHA256  string `json:"sha256"`
 }
 
+type CatalogPush struct {
+	RequestID string `json:"request_id,omitempty"`
+}
+
 type CatalogStatus struct {
-	Error string `json:"error,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 type LogsFetch struct {
-	SinceDays int `json:"since_days,omitempty"`
+	SinceDays int    `json:"since_days,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
 }
 
 type LogsLiveStart struct {
@@ -122,10 +131,11 @@ type LogLine struct {
 }
 
 type LogsBatch struct {
-	ID      string    `json:"id"`
-	Lines   []LogLine `json:"lines"`
-	Dropped int       `json:"dropped,omitempty"`
-	Done    bool      `json:"done"` // last batch of this invocation; false for live stream chunks
+	ID        string    `json:"id"`
+	RequestID string    `json:"request_id,omitempty"`
+	Lines     []LogLine `json:"lines"`
+	Dropped   int       `json:"dropped,omitempty"`
+	Done      bool      `json:"done"` // last batch of this invocation; false for live stream chunks
 }
 
 type LogsAck struct {
@@ -133,9 +143,10 @@ type LogsAck struct {
 }
 
 type LogsStatus struct {
-	Dropped int    `json:"dropped,omitempty"`
-	Error   string `json:"error,omitempty"`
-	Live    bool   `json:"live,omitempty"`
+	Dropped   int    `json:"dropped,omitempty"`
+	Error     string `json:"error,omitempty"`
+	Live      bool   `json:"live,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
 }
 
 type AgentEventLine struct {
