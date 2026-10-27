@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { isStoredScanReply, type StoredScanReply } from './stored-scan-tasks'
 const reply: StoredScanReply = { generation: 1, snapshot: { source: 'agent_redis_stored_tasks', coverage: 'all_stored_task_metadata', captured_at: 1700000000000, exists: true, tasks_present: true, source_bytes: 200, overflow: false, task_rows: 2, tasks: [{ id: 'a'.repeat(64), scope: 'device', device: '02:00:00:00:00:01', state: 'queued', started: 1700000000, pending_hosts: 1, result_rows: 0 }, { id: 'b'.repeat(64), scope: 'scheduled', state: 'complete', started: 1699999990, ended: 1699999995 }], invalid_tasks: 0, omitted: 0, tasks_complete: true, status_present: true, status: 'complete', invalid_metadata: 0 } }
 describe('stored task source coverage', () => {
+  it('binds a reported comparison to this response generation and refuses raw identity metadata', () => {
+    const binding = { state: 'match', reason: 'captured-identifiers-equal', agent_generation: 1, controller_generation: 1, read_at: '2026-10-27T10:00:00Z' }
+    expect(isStoredScanReply({ ...reply, capture_binding: binding })).toBe(true)
+    expect(isStoredScanReply({ ...reply, capture_binding: { ...binding, agent_generation: 2 } })).toBe(false)
+    expect(isStoredScanReply({ ...reply, snapshot: { ...reply.snapshot, source_identity: { digest: 'private' } } })).toBe(false)
+  })
   it('accepts all stored metadata without conflating global status with task states', () => {
     expect(isStoredScanReply(reply)).toBe(true)
     expect(reply.snapshot.status).toBe('complete')

@@ -1,3 +1,4 @@
+import { CapturedSourceBinding } from '@/components/CapturedSourceBinding'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -60,6 +61,7 @@ function PrivateStoredScanTaskInventory({ devices, timeZone }: { devices: Device
     {message ? <p role="status" className="text-sm text-destructive">{message}</p> : null}
     {busy ? <p role="status" className="text-xs text-muted-foreground">Reading stored task metadata{view ? '; showing the previous capture.' : '…'}</p> : null}
     {view ? <>
+      <CapturedSourceBinding binding={view.capture_binding} />
       <StoredScanTaskCoverage snapshot={view.snapshot} timeZone={timeZone} />
       <div className="flex flex-wrap gap-2"><Input aria-label="Search stored scan tasks" className="min-w-0 flex-1 basis-48" value={query} onChange={event => { setQuery(event.target.value); setPage(0) }} placeholder="Search targets or task state" /><select aria-label="Stored scan task state" className="min-h-9 max-w-full rounded-md border bg-background px-2 text-sm" value={state} onChange={event => { setState(event.target.value); setPage(0) }}><option value="">All stored states</option>{(['queued', 'scanning', 'complete', 'stopped'] as const).map(value => <option key={value} value={value}>{storedTaskState(value)}</option>)}</select></div>
       <p className="text-xs text-muted-foreground">{rows.length} matching captured records. Device labels use the current catalog; scopes do not establish the full target population.</p>

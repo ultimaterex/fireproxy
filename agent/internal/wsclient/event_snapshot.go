@@ -45,13 +45,16 @@ func (c *Client) readEvents(parent context.Context, conn *websocket.Conn, reques
 		} else {
 			ctx, cancel := context.WithTimeout(parent, 8*time.Second)
 			snapshot, err := c.ReadEvents(ctx, request.Query)
+			ctxErr := ctx.Err()
 			cancel()
+			if ctxErr != nil {
+				err = eventread.ErrUnavailable
+			}
 			if err != nil {
 				result.Error = eventread.ErrorCode(err)
 			} else if snapshot.Validate(request.Query) != nil {
 				result.Error = "incomplete"
 			} else {
-				snapshot.CapturedAt = time.Now().UnixMilli()
 				result.Snapshot = &snapshot
 			}
 		}

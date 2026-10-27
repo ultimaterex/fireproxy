@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fireproxy/pkg/eventread"
+	"fireproxy/server/internal/fwapp"
 	"fmt"
 	"sort"
 	"strconv"
@@ -30,18 +31,19 @@ var ErrCursor = errors.New("invalid event snapshot cursor or filter")
 var ErrUnavailable = errors.New("event snapshot store unavailable")
 
 type Metadata struct {
-	ID             string          `json:"id"`
-	Query          eventread.Query `json:"query"`
-	CapturedAt     int64           `json:"captured_at"`
-	ExpiresAt      int64           `json:"expires_at"`
-	Coverage       string          `json:"coverage"`
-	RetainedCount  int64           `json:"retained_count"`
-	WindowCount    int64           `json:"window_count"`
-	Oldest         float64         `json:"oldest"`
-	Newest         float64         `json:"newest"`
-	RawCount       int             `json:"raw_count"`
-	ExcludedHidden int             `json:"excluded_hidden"`
-	TotalRecords   int             `json:"total_records"`
+	CaptureBinding fwapp.SourceIdentityComparison `json:"capture_binding"`
+	ID             string                         `json:"id"`
+	Query          eventread.Query                `json:"query"`
+	CapturedAt     int64                          `json:"captured_at"`
+	ExpiresAt      int64                          `json:"expires_at"`
+	Coverage       string                         `json:"coverage"`
+	RetainedCount  int64                          `json:"retained_count"`
+	WindowCount    int64                          `json:"window_count"`
+	Oldest         float64                        `json:"oldest"`
+	Newest         float64                        `json:"newest"`
+	RawCount       int                            `json:"raw_count"`
+	ExcludedHidden int                            `json:"excluded_hidden"`
+	TotalRecords   int                            `json:"total_records"`
 }
 type KindCount struct {
 	Category string `json:"category"`
@@ -71,12 +73,14 @@ type Detail struct {
 	Record   eventread.Record `json:"record"`
 }
 type session struct {
-	id         string
-	data       eventread.Snapshot
-	generation uint64
-	expires    time.Time
-	order      uint64
-	bytes      int
+	binding           fwapp.SourceIdentityComparison
+	controllerCurrent func() bool
+	id                string
+	data              eventread.Snapshot
+	generation        uint64
+	expires           time.Time
+	order             uint64
+	bytes             int
 }
 type Store struct {
 	mu       sync.Mutex
@@ -95,9 +99,18 @@ func New() (*Store, error) {
 	return store, nil
 }
 func (s *Store) Put(snapshot eventread.Snapshot, generation uint64) (string, error) {
+	return s.PutBound(snapshot, generation, fwapp.UnknownSourceIdentity("capture-identity-unavailable"), nil)
+}
+func (s *Store) PutBound(snapshot eventread.Snapshot, generation uint64, binding fwapp.SourceIdentityComparison, controllerCurrent func() bool) (string, error) {
+	if !fwapp.ValidCaptureIdentityComparison(binding) || binding.AgentGeneration != 0 && binding.AgentGeneration != generation || binding.State != "unknown" && controllerCurrent == nil {
+		return "", ErrUnavailable
+	}
+
 	if snapshot.Validate(snapshot.Query) != nil || generation == 0 {
 		return "", eventread.ErrMalformed
 	}
+	// Raw agent identity is never frozen in the server cache or returned.
+	snapshot.SourceIdentity = nil
 	raw, err := json.Marshal(snapshot)
 	if err != nil || len(raw) > eventread.MaxTransportBytes {
 		return "", eventread.ErrLimit
@@ -127,7 +140,7 @@ func (s *Store) Put(snapshot eventread.Snapshot, generation uint64) (string, err
 		s.remove(oldest.id)
 	}
 	s.order++
-	s.sessions[id] = &session{id: id, data: frozen, generation: generation, expires: s.now().Add(IdleTTL), order: s.order, bytes: len(raw)}
+	s.sessions[id] = &session{binding: binding, controllerCurrent: controllerCurrent, id: id, data: frozen, generation: generation, expires: s.now().Add(IdleTTL), order: s.order, bytes: len(raw)}
 	s.bytes += len(raw)
 	return id, nil
 }
@@ -200,7 +213,7 @@ func (s *Store) lookup(id string, generation uint64) (*session, error) {
 	if entry == nil {
 		return nil, ErrExpired
 	}
-	if entry.generation != generation {
+	if entry.generation != generation || entry.controllerCurrent != nil && !entry.controllerCurrent() {
 		s.remove(id)
 		return nil, ErrSourceChanged
 	}
@@ -224,7 +237,7 @@ func (s *Store) remove(id string) {
 }
 func (s *Store) metadata(entry *session) Metadata {
 	v := entry.data
-	return Metadata{ID: entry.id, Query: v.Query, CapturedAt: v.CapturedAt, ExpiresAt: entry.expires.UnixMilli(), Coverage: v.Coverage, RetainedCount: v.RetainedCount, WindowCount: v.WindowCount, Oldest: v.Oldest, Newest: v.Newest, RawCount: v.RawCount, ExcludedHidden: v.ExcludedHidden, TotalRecords: len(v.Records)}
+	return Metadata{CaptureBinding: entry.binding, ID: entry.id, Query: v.Query, CapturedAt: v.CapturedAt, ExpiresAt: entry.expires.UnixMilli(), Coverage: v.Coverage, RetainedCount: v.RetainedCount, WindowCount: v.WindowCount, Oldest: v.Oldest, Newest: v.Newest, RawCount: v.RawCount, ExcludedHidden: v.ExcludedHidden, TotalRecords: len(v.Records)}
 }
 func (s *Store) cursor(id, filter string, limit, offset int) string {
 	payload := fmt.Sprintf("%s\x00%s\x00%d\x00%d", id, filter, limit, offset)

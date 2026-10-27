@@ -130,6 +130,8 @@ func main() {
 	eventStore := &agentevents.Store{Path: filepath.Join(filepath.Dir(cfg.LogCursorPath), "agent-events.jsonl")}
 
 	ws := &wsclient.Client{
+		EventSourceIdentityV1: true,
+		ScanSourceIdentityV1:  true,
 		ReadSourceIdentity: func(ctx context.Context) (sourceidentity.Snapshot, error) {
 			return sourceidentity.Capture(ctx, &agentidentity.Redis{Client: gr.Client}, time.Now())
 		},

@@ -3,6 +3,7 @@ package eventread
 import (
 	"context"
 	model "fireproxy/pkg/eventread"
+	"fireproxy/pkg/sourceidentity"
 	"strconv"
 	"time"
 
@@ -13,6 +14,15 @@ import (
 // inside one atomic invocation; no cursor continues against live data. Source
 // bytes are checked in Redis before any member payload crosses the connection.
 const readScript = `
+local identity = {0, 0, ''}
+local identity_type = redis.call('TYPE', KEYS[2]).ok
+if identity_type == 'hash' then
+ local identity_present = redis.call('HEXISTS', KEYS[2], 'gid')
+ local identity_size = redis.call('HSTRLEN', KEYS[2], 'gid')
+ local identity_value = ''
+ if identity_present == 1 and identity_size <= 256 then identity_value = redis.call('HGET', KEYS[2], 'gid') end
+ identity = {identity_present, identity_size, identity_value}
+elseif identity_type ~= 'none' then identity = {1, 0, ''} end
 local key = KEYS[1]
 local min = ARGV[1]
 local max = ARGV[2]
@@ -43,7 +53,7 @@ while offset < count do
  offset = offset + #chunk / 2
 end
 if offset ~= count then return {'incomplete'} end
-return {'ok', retained, count, oldest[2], newest[2], rows}
+return {'ok', retained, count, oldest[2], newest[2], rows, identity}
 `
 
 type Redis struct{ Client *redis.Client }
@@ -56,7 +66,7 @@ func (r *Redis) Read(ctx context.Context, q model.Query) (model.RawFeed, error) 
 		return model.RawFeed{}, model.ErrInvalid
 	}
 	min, max := q.ScoreBounds()
-	value, err := r.Client.Eval(ctx, readScript, []string{q.Key()}, min, max, model.MaxRecords, model.MaxMemberBytes, model.MaxBytes).Result()
+	value, err := r.Client.Eval(ctx, readScript, []string{q.Key(), "sys:ept"}, min, max, model.MaxRecords, model.MaxMemberBytes, model.MaxBytes).Result()
 	if err != nil {
 		return model.RawFeed{}, model.ErrUnavailable
 	}
@@ -77,8 +87,12 @@ func (r *Redis) Read(ctx context.Context, q model.Query) (model.RawFeed, error) 
 	default:
 		return model.RawFeed{}, model.ErrMalformed
 	}
-	if len(values) != 6 {
+	if len(values) != 7 {
 		return model.RawFeed{}, model.ErrMalformed
+	}
+	identity, err := parseIdentity(values[6])
+	if err != nil {
+		return model.RawFeed{}, err
 	}
 	retained, ok1 := values[1].(int64)
 	count, ok2 := values[2].(int64)
@@ -93,7 +107,7 @@ func (r *Redis) Read(ctx context.Context, q model.Query) (model.RawFeed, error) 
 	if e1 != nil || e2 != nil {
 		return model.RawFeed{}, model.ErrMalformed
 	}
-	out := model.RawFeed{Key: q.Key(), Exists: true, Retained: retained, WindowCount: count, Oldest: &oldest, Newest: &newest, Rows: []model.Member{}}
+	out := model.RawFeed{SourceIdentity: identity, Key: q.Key(), Exists: true, Retained: retained, WindowCount: count, Oldest: &oldest, Newest: &newest, Rows: []model.Member{}}
 	bytes := 0
 	for i := 0; i < len(rows); i += 2 {
 		member, ok := rows[i].(string)
@@ -113,4 +127,22 @@ func (r *Redis) Read(ctx context.Context, q model.Query) (model.RawFeed, error) 
 		out.Rows = append(out.Rows, model.Member{Value: member, Score: score})
 	}
 	return out, nil
+}
+
+func parseIdentity(value any) (*sourceidentity.Raw, error) {
+	fields, ok := value.([]interface{})
+	if !ok || len(fields) != 3 {
+		return nil, model.ErrMalformed
+	}
+	present, p := fields[0].(int64)
+	size, z := fields[1].(int64)
+	text, t := fields[2].(string)
+	if !p || !z || !t || (present != 0 && present != 1) {
+		return nil, model.ErrMalformed
+	}
+	raw := sourceidentity.Raw{Present: present == 1, Size: size, Value: text}
+	if _, err := sourceidentity.Normalize(raw, time.Now()); err != nil {
+		return nil, model.ErrMalformed
+	}
+	return &raw, nil
 }

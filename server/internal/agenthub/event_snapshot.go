@@ -36,7 +36,7 @@ func (h *Hub) QueryEvents(ctx context.Context, q eventread.Query) (eventread.Sna
 		return eventread.Snapshot{}, 0, err
 	}
 	h.mu.Lock()
-	c, generation, capable, online := h.conn, h.connectionGeneration, h.info.EventSnapshotV1, h.online
+	c, generation, capable, identityCapable, online := h.conn, h.connectionGeneration, h.info.EventSnapshotV1, h.info.EventSourceIdentityV1, h.online
 	h.mu.Unlock()
 	if c == nil || !online {
 		return eventread.Snapshot{}, 0, ErrEventOffline
@@ -117,6 +117,12 @@ func (h *Hub) QueryEvents(ctx context.Context, q eventread.Query) (eventread.Sna
 		}
 		if result.Snapshot == nil || result.Snapshot.Validate(q) != nil {
 			return eventread.Snapshot{}, 0, eventread.ErrMalformed
+		}
+		if identityCapable && result.Snapshot.SourceIdentity == nil {
+			return eventread.Snapshot{}, 0, eventread.ErrMalformed
+		}
+		if !identityCapable {
+			result.Snapshot.SourceIdentity = nil
 		}
 		return *result.Snapshot, generation, nil
 	}

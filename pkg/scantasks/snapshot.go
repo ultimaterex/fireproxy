@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fireproxy/pkg/sourceidentity"
 	"io"
 	"math"
 	"net"
@@ -33,6 +34,7 @@ var (
 )
 
 type Raw struct {
+	SourceIdentity       *sourceidentity.Raw
 	Exists               bool
 	TasksPresent         bool
 	SourceBytes          int64
@@ -62,22 +64,23 @@ type Task struct {
 	ResultRows   *int     `json:"result_rows,omitempty"`
 }
 type Snapshot struct {
-	Source          string   `json:"source"`
-	Coverage        string   `json:"coverage"`
-	CapturedAt      int64    `json:"captured_at"`
-	Exists          bool     `json:"exists"`
-	TasksPresent    bool     `json:"tasks_present"`
-	SourceBytes     int64    `json:"source_bytes"`
-	Overflow        bool     `json:"overflow"`
-	TaskRows        *int     `json:"task_rows,omitempty"`
-	Tasks           []Task   `json:"tasks"`
-	InvalidTasks    int      `json:"invalid_tasks"`
-	Omitted         int      `json:"omitted"`
-	TasksComplete   bool     `json:"tasks_complete"`
-	StatusPresent   bool     `json:"status_present"`
-	Status          string   `json:"status,omitempty"`
-	LastCompleted   *float64 `json:"last_completed,omitempty"`
-	InvalidMetadata int      `json:"invalid_metadata"`
+	SourceIdentity  *sourceidentity.Snapshot `json:"source_identity,omitempty"`
+	Source          string                   `json:"source"`
+	Coverage        string                   `json:"coverage"`
+	CapturedAt      int64                    `json:"captured_at"`
+	Exists          bool                     `json:"exists"`
+	TasksPresent    bool                     `json:"tasks_present"`
+	SourceBytes     int64                    `json:"source_bytes"`
+	Overflow        bool                     `json:"overflow"`
+	TaskRows        *int                     `json:"task_rows,omitempty"`
+	Tasks           []Task                   `json:"tasks"`
+	InvalidTasks    int                      `json:"invalid_tasks"`
+	Omitted         int                      `json:"omitted"`
+	TasksComplete   bool                     `json:"tasks_complete"`
+	StatusPresent   bool                     `json:"status_present"`
+	Status          string                   `json:"status,omitempty"`
+	LastCompleted   *float64                 `json:"last_completed,omitempty"`
+	InvalidMetadata int                      `json:"invalid_metadata"`
 }
 
 func Capture(ctx context.Context, reader AtomicReader, now time.Time) (Snapshot, error) {
@@ -98,6 +101,13 @@ func Capture(ctx context.Context, reader AtomicReader, now time.Time) (Snapshot,
 }
 func Normalize(raw Raw, now time.Time) (Snapshot, error) {
 	out := Snapshot{Source: Source, Coverage: Coverage, CapturedAt: now.UnixMilli(), Exists: raw.Exists, TasksPresent: raw.TasksPresent, SourceBytes: raw.SourceBytes, Overflow: raw.Overflow, Tasks: []Task{}, StatusPresent: raw.StatusPresent}
+	if raw.SourceIdentity != nil {
+		identity, err := sourceidentity.Normalize(*raw.SourceIdentity, now)
+		if err != nil {
+			return Snapshot{}, ErrMalformed
+		}
+		out.SourceIdentity = &identity
+	}
 	if raw.SourceBytes < 0 || raw.SourceBytes > 9007199254740991 || !utf8.ValidString(raw.TasksJSON) || !raw.Exists && (raw.TasksPresent || raw.LastCompletedPresent) || !raw.TasksPresent && (raw.SourceBytes != 0 || raw.TasksJSON != "" || raw.Overflow) {
 		return Snapshot{}, ErrMalformed
 	}
@@ -245,6 +255,9 @@ func validState(state string) bool {
 	return state == "queued" || state == "scanning" || state == "complete" || state == "stopped"
 }
 func (s Snapshot) Validate() error {
+	if s.SourceIdentity != nil && (s.SourceIdentity.Validate() != nil || s.SourceIdentity.CapturedAt != s.CapturedAt) {
+		return ErrMalformed
+	}
 	if s.Source != Source || s.Coverage != Coverage || s.CapturedAt <= 0 || s.CapturedAt >= 253402300800000 || s.SourceBytes < 0 || s.SourceBytes > 9007199254740991 || s.Tasks == nil || len(s.Tasks) > MaxTasks || s.InvalidTasks < 0 || s.Omitted < s.InvalidTasks || s.InvalidMetadata < 0 || s.InvalidMetadata > 2 || !s.Exists && (s.TasksPresent || s.LastCompleted != nil) {
 		return ErrMalformed
 	}

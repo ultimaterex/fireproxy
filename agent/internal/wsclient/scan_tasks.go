@@ -45,7 +45,6 @@ func (c *Client) readScanTasks(parent context.Context, conn *websocket.Conn, req
 			} else if snapshot.Validate() != nil {
 				result.Error = "malformed"
 			} else {
-				snapshot.CapturedAt = time.Now().UnixMilli()
 				result.Snapshot = &snapshot
 			}
 		}

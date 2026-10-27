@@ -33,7 +33,7 @@ type scanTasksPending struct {
 func (h *Hub) QueryScanTasks(ctx context.Context) (scantasks.Snapshot, uint64, error) {
 	var err error
 	h.mu.Lock()
-	c, generation, capable, online := h.conn, h.connectionGeneration, h.info.ScanTasksV1, h.online
+	c, generation, capable, identityCapable, online := h.conn, h.connectionGeneration, h.info.ScanTasksV1, h.info.ScanSourceIdentityV1, h.online
 	h.mu.Unlock()
 	if c == nil || !online {
 		return scantasks.Snapshot{}, 0, ErrScanTasksOffline
@@ -114,6 +114,12 @@ func (h *Hub) QueryScanTasks(ctx context.Context) (scantasks.Snapshot, uint64, e
 		}
 		if result.Snapshot == nil || result.Snapshot.Validate() != nil {
 			return scantasks.Snapshot{}, 0, scantasks.ErrMalformed
+		}
+		if identityCapable && result.Snapshot.SourceIdentity == nil {
+			return scantasks.Snapshot{}, 0, scantasks.ErrMalformed
+		}
+		if !identityCapable {
+			result.Snapshot.SourceIdentity = nil
 		}
 		return *result.Snapshot, generation, nil
 	}

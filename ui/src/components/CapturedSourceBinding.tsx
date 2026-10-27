@@ -1,0 +1,4 @@
+import type { CaptureBinding } from '@/lib/capture-binding'
+export function CapturedSourceBinding({ binding }: { binding?: CaptureBinding }) {
+  return <div className="space-y-1 rounded border p-2 text-xs text-muted-foreground"><p role="status">{binding?.state === 'match' ? 'Captured source identifier matched the paired controller.' : binding?.state === 'mismatch' ? 'Captured source identifier differed from the paired controller. These records may describe another router.' : 'Captured source identity is unknown.'}</p>{binding ? <p>Comparison at capture: {binding.read_at}. {binding.state === 'unknown' ? binding.reason : ''}</p> : <p>This server or agent did not provide an atomic capture comparison.</p>}<p>The source identifier was read together with the captured data when supported. Reported equality is not physical attestation, process liveness or ownership of an operation. A separate identity observation cannot bind this capture.</p></div>
+}

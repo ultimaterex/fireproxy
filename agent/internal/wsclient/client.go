@@ -26,28 +26,30 @@ import (
 
 // Client maintains the agent WebSocket session.
 type Client struct {
-	ReadSourceIdentity func(context.Context) (sourceidentity.Snapshot, error)
-	sourceIdentityMu   sync.Mutex
-	sourceIdentityBusy bool
-	ReadEvents         func(context.Context, eventread.Query) (eventread.Snapshot, error)
-	eventMu            sync.Mutex
-	eventBusy          bool
-	ReadScanTasks      func(context.Context) (scantasks.Snapshot, error)
-	scanTasksMu        sync.Mutex
-	scanTasksBusy      bool
-	ReadFlows          func(context.Context, flowread.Query) (flowread.Snapshot, error)
-	flowMu             sync.Mutex
-	flowBusy           bool
-	URL                string
-	AgentToken         string
-	Host               string
-	Version            string
-	SelfUpdate         bool
-	Collector          *svclogs.Collector
-	Follow             *svclogs.Follow
-	OnUpdate           func(*agentws.AgentUpdate)
-	OnCatalog          func() error
-	Events             *agentevents.Store
+	EventSourceIdentityV1 bool
+	ScanSourceIdentityV1  bool
+	ReadSourceIdentity    func(context.Context) (sourceidentity.Snapshot, error)
+	sourceIdentityMu      sync.Mutex
+	sourceIdentityBusy    bool
+	ReadEvents            func(context.Context, eventread.Query) (eventread.Snapshot, error)
+	eventMu               sync.Mutex
+	eventBusy             bool
+	ReadScanTasks         func(context.Context) (scantasks.Snapshot, error)
+	scanTasksMu           sync.Mutex
+	scanTasksBusy         bool
+	ReadFlows             func(context.Context, flowread.Query) (flowread.Snapshot, error)
+	flowMu                sync.Mutex
+	flowBusy              bool
+	URL                   string
+	AgentToken            string
+	Host                  string
+	Version               string
+	SelfUpdate            bool
+	Collector             *svclogs.Collector
+	Follow                *svclogs.Follow
+	OnUpdate              func(*agentws.AgentUpdate)
+	OnCatalog             func() error
+	Events                *agentevents.Store
 
 	mu       sync.Mutex
 	inflight bool
@@ -196,15 +198,17 @@ func (c *Client) session(ctx context.Context) error {
 	_ = c.writeEnv(conn, agentws.Envelope{
 		Type: agentws.TypeHello,
 		Hello: &agentws.Hello{
-			SourceIdentityV1: c.ReadSourceIdentity != nil,
-			FlowSnapshotV1:   c.ReadFlows != nil,
-			EventSnapshotV1:  c.ReadEvents != nil,
-			ScanTasksV1:      c.ReadScanTasks != nil,
-			Host:             c.Host,
-			Version:          ver,
-			SelfUpdate:       c.SelfUpdate,
-			Arch:             runtime.GOARCH,
-			SHA256:           update.SelfSHA256(),
+			EventSourceIdentityV1: c.ReadEvents != nil && c.EventSourceIdentityV1,
+			ScanSourceIdentityV1:  c.ReadScanTasks != nil && c.ScanSourceIdentityV1,
+			SourceIdentityV1:      c.ReadSourceIdentity != nil,
+			FlowSnapshotV1:        c.ReadFlows != nil,
+			EventSnapshotV1:       c.ReadEvents != nil,
+			ScanTasksV1:           c.ReadScanTasks != nil,
+			Host:                  c.Host,
+			Version:               ver,
+			SelfUpdate:            c.SelfUpdate,
+			Arch:                  runtime.GOARCH,
+			SHA256:                update.SelfSHA256(),
 		},
 	})
 	go c.flushAgentEvents(conn)

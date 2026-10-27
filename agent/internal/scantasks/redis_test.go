@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	model "fireproxy/pkg/scantasks"
+	"fireproxy/pkg/sourceidentity"
 	"fmt"
 	"github.com/redis/go-redis/v9"
 	"io"
@@ -25,10 +26,10 @@ func TestRedisUsesOneFixedAtomicReadOnlyBoundedScript(t *testing.T) {
 		t.Fatalf("read %v %+v", err, snapshot)
 	}
 	command := <-commands
-	if len(command) != 6 || strings.ToLower(command[0]) != "eval" || command[1] != readScript || command[2] != "2" || command[3] != TasksKey || command[4] != StatusKey || command[5] != strconv.Itoa(model.MaxSourceBytes) {
+	if len(command) != 7 || strings.ToLower(command[0]) != "eval" || command[1] != readScript || command[2] != "3" || command[3] != TasksKey || command[4] != StatusKey || command[5] != "sys:ept" || command[6] != strconv.Itoa(model.MaxSourceBytes) {
 		t.Fatal("read accepted arbitrary keys or unbounded commands")
 	}
-	allowed := map[string]bool{"EXISTS": true, "HEXISTS": true, "HSTRLEN": true, "HGET": true, "STRLEN": true, "GET": true}
+	allowed := map[string]bool{"TYPE": true, "EXISTS": true, "HEXISTS": true, "HSTRLEN": true, "HGET": true, "STRLEN": true, "GET": true}
 	for _, match := range regexp.MustCompile(`redis.call\('([^']+)'`).FindAllStringSubmatch(readScript, -1) {
 		if !allowed[match[1]] {
 			t.Fatal("mutating Redis command in read script")
@@ -112,6 +113,9 @@ func redisFixture(t *testing.T, reply any, sourceErr string) (*redis.Client, <-c
 				if sourceErr != "" {
 					fmt.Fprintf(writer, "-%s\r\n", sourceErr)
 				} else {
+					if fields, ok := reply.([]any); ok && len(fields) == 11 {
+						reply = append(fields, []any{int64(0), int64(0), ""})
+					}
 					writeValue(writer, reply)
 				}
 			default:
@@ -180,5 +184,44 @@ func writeValue(writer *bufio.Writer, value any) {
 		}
 	default:
 		fmt.Fprint(writer, "$-1\r\n")
+	}
+}
+
+func TestAtomicIdentityMetadataValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value any
+		state string
+		bad   bool
+	}{
+		{"reported", []any{int64(1), int64(4), " Gid"}, "reported", false},
+		{"missing", []any{int64(0), int64(0), ""}, "missing", false},
+		{"wrongtype-or-empty", []any{int64(1), int64(0), ""}, "invalid", false},
+		{"overflow", []any{int64(1), int64(257), ""}, "overflow", false},
+		{"missing-size", []any{int64(0), int64(4), " Gid"}, "", true},
+		{"bad-shape", []any{int64(0)}, "", true},
+		{"bad-flag", []any{int64(2), int64(0), ""}, "", true},
+		{"bad-length", []any{int64(1), int64(5), " Gid"}, "", true},
+		{"overflow-value", []any{int64(1), int64(257), "secret"}, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := parseIdentity(tc.value)
+			if tc.bad {
+				if err != model.ErrMalformed {
+					t.Fatal("malformed identity accepted")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := sourceidentity.Normalize(*raw, time.Now())
+			if err != nil || s.State != tc.state {
+				t.Fatalf("identity %v %+v", err, s)
+			}
+			if tc.state != "reported" && s.Digest != "" {
+				t.Fatal("unknown identity got digest")
+			}
+		})
 	}
 }

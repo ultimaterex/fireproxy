@@ -1,6 +1,7 @@
+import { isCaptureBinding, type CaptureBinding } from './capture-binding'
 export type EventCaptureQuery = { source: 'system' | 'activity'; scope: 'retained' | 'window'; begin?: number; end?: number }
 export type FrozenEvent = { id: string; timestamp: number; reported_timestamp?: number; category: string; kind: string; target?: string; actor?: string; value?: number; previous?: number; success?: boolean }
-export type EventCaptureMetadata = { id: string; query: EventCaptureQuery; captured_at: number; expires_at: number; coverage: 'retained-members'; retained_count: number; window_count: number; oldest: number; newest: number; raw_count: number; excluded_hidden: number; total_records: number }
+export type EventCaptureMetadata = { capture_binding?: CaptureBinding; id: string; query: EventCaptureQuery; captured_at: number; expires_at: number; coverage: 'retained-members'; retained_count: number; window_count: number; oldest: number; newest: number; raw_count: number; excluded_hidden: number; total_records: number }
 export type EventCapturePage = { snapshot: EventCaptureMetadata; filter: string; cursor: string; offset: number; limit: number; next_cursor?: string; records: FrozenEvent[]; summary: { rows: number; kinds: { category: string; kind: string; count: number }[] } }
 export type EventCaptureDetail = { snapshot: EventCaptureMetadata; record: FrozenEvent }
 export type EventCaptureCapabilities = { available: boolean; reason: 'ready' | 'agent-offline' | 'agent-upgrade-required'; max_records: number; max_window_ms: number; idle_ttl_seconds: number }
@@ -24,7 +25,7 @@ export function isEventCaptureCapabilities(value: unknown): value is EventCaptur
 function metadata(value: unknown, query: EventCaptureQuery, id?: string): value is EventCaptureMetadata {
   if (!value || typeof value !== 'object') return false
   const v = value as EventCaptureMetadata
-  return hex(v.id, 32) && (!id || v.id === id) && isEventCaptureQuery(v.query) && sameEventCaptureQuery(v.query, query)
+  return !('source_identity' in v) && (v.capture_binding === undefined || isCaptureBinding(v.capture_binding)) && hex(v.id, 32) && (!id || v.id === id) && isEventCaptureQuery(v.query) && sameEventCaptureQuery(v.query, query)
     && v.coverage === 'retained-members' && count(v.captured_at) && v.captured_at > 0 && count(v.expires_at) && v.expires_at > v.captured_at
     && count(v.retained_count) && v.retained_count > 0 && count(v.window_count) && v.window_count <= 10000 && v.window_count <= v.retained_count
     && count(v.raw_count) && v.raw_count === v.window_count && count(v.excluded_hidden) && count(v.total_records) && v.total_records + v.excluded_hidden === v.raw_count
@@ -73,7 +74,7 @@ export function eventCaptureError(reason: unknown): string {
     case 'snapshot-limit': return 'Retained events exceed the capture bound. Select a shorter time window; no partial capture was accepted.'
     case 'agent-upgrade-required': return 'This agent does not advertise retained event snapshots. Use returned records or upgrade the agent separately.'
     case 'agent-offline': return 'The agent is offline. Existing captures remain historical observations.'
-    case 'snapshot-expired': case 'source-changed': return 'The capture expired or its agent connection changed. Capture again explicitly.'
+    case 'snapshot-expired': case 'source-changed': return 'The capture expired or its agent connection or paired controller changed. Capture again explicitly.'
     case 'feeds-unavailable': return 'The retained event source is absent or could not be read. This does not establish an empty history.'
     case 'snapshot-timeout': return 'Retained event capture timed out. No complete capture was accepted.'
     case 'snapshot-busy': return 'Another retained event capture is in progress.'

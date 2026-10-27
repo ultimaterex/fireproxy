@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fireproxy/pkg/sourceidentity"
 	"math"
 	"sort"
 	"strconv"
@@ -86,13 +87,14 @@ type Member struct {
 	Score float64
 }
 type RawFeed struct {
-	Key         string
-	Exists      bool
-	Retained    int64
-	WindowCount int64
-	Oldest      *float64
-	Newest      *float64
-	Rows        []Member
+	SourceIdentity *sourceidentity.Raw
+	Key            string
+	Exists         bool
+	Retained       int64
+	WindowCount    int64
+	Oldest         *float64
+	Newest         *float64
+	Rows           []Member
 }
 
 // AtomicReader captures all metadata and members in one atomic read. It must not
@@ -116,16 +118,17 @@ type Record struct {
 	Success           *bool    `json:"success,omitempty"`
 }
 type Snapshot struct {
-	Query          Query    `json:"query"`
-	CapturedAt     int64    `json:"captured_at"`
-	Coverage       string   `json:"coverage"`
-	RetainedCount  int64    `json:"retained_count"`
-	WindowCount    int64    `json:"window_count"`
-	Oldest         float64  `json:"oldest"`
-	Newest         float64  `json:"newest"`
-	RawCount       int      `json:"raw_count"`
-	ExcludedHidden int      `json:"excluded_hidden"`
-	Records        []Record `json:"records"`
+	SourceIdentity *sourceidentity.Snapshot `json:"source_identity,omitempty"`
+	Query          Query                    `json:"query"`
+	CapturedAt     int64                    `json:"captured_at"`
+	Coverage       string                   `json:"coverage"`
+	RetainedCount  int64                    `json:"retained_count"`
+	WindowCount    int64                    `json:"window_count"`
+	Oldest         float64                  `json:"oldest"`
+	Newest         float64                  `json:"newest"`
+	RawCount       int                      `json:"raw_count"`
+	ExcludedHidden int                      `json:"excluded_hidden"`
+	Records        []Record                 `json:"records"`
 }
 
 func Capture(ctx context.Context, reader AtomicReader, q Query, now time.Time) (Snapshot, error) {
@@ -153,6 +156,13 @@ func Capture(ctx context.Context, reader AtomicReader, q Query, now time.Time) (
 		return Snapshot{}, ErrMalformed
 	}
 	out := Snapshot{Query: q, CapturedAt: now.UnixMilli(), Coverage: "retained-members", RetainedCount: raw.Retained, WindowCount: raw.WindowCount, Oldest: q.Seconds(*raw.Oldest), Newest: q.Seconds(*raw.Newest), RawCount: len(raw.Rows), Records: []Record{}}
+	if raw.SourceIdentity != nil {
+		identity, err := sourceidentity.Normalize(*raw.SourceIdentity, now)
+		if err != nil {
+			return Snapshot{}, ErrMalformed
+		}
+		out.SourceIdentity = &identity
+	}
 	bytes := 0
 	seen := map[string]bool{}
 	for _, member := range raw.Rows {
@@ -316,6 +326,9 @@ func validText(value string) bool {
 	return utf8.ValidString(value) && len([]rune(value)) <= 256 && clean(value) == value
 }
 func (s Snapshot) Validate(q Query) error {
+	if s.SourceIdentity != nil && (s.SourceIdentity.Validate() != nil || s.SourceIdentity.CapturedAt != s.CapturedAt) {
+		return ErrMalformed
+	}
 	normalized, err := q.Normalize(time.UnixMilli(s.CapturedAt))
 	if err != nil || normalized != q || s.Query != q || s.CapturedAt <= 0 || s.Coverage != "retained-members" || s.RetainedCount <= 0 || s.WindowCount < 0 || s.WindowCount > s.RetainedCount || s.WindowCount > MaxRecords || s.RawCount != int(s.WindowCount) || s.ExcludedHidden < 0 || len(s.Records)+s.ExcludedHidden != s.RawCount || s.Records == nil || !stamp(s.Oldest) || !stamp(s.Newest) || s.Oldest > s.Newest {
 		return ErrMalformed

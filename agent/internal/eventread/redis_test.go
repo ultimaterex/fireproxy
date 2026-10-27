@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	model "fireproxy/pkg/eventread"
+	"fireproxy/pkg/sourceidentity"
 	"fmt"
 	"io"
 	"net"
@@ -100,7 +101,7 @@ func TestRedisAtomicFrozenReadIncludesEveryEqualTimeMember(t *testing.T) {
 				t.Fatalf("lost timestamp ties: records%d %v", len(snapshot.Records), err)
 			}
 			call := <-transcript
-			if len(call) != 9 || call[1] != readScript || call[2] != "1" || call[3] != query.Key() || call[4] != "-inf" || call[5] != "+inf" || call[6] != "10000" || call[7] != "65536" || call[8] != "8388608" {
+			if len(call) != 10 || call[1] != readScript || call[2] != "2" || call[3] != query.Key() || call[4] != "sys:ept" || call[5] != "-inf" || call[6] != "+inf" || call[7] != "10000" || call[8] != "65536" || call[9] != "8388608" {
 				t.Fatalf("unverified script/keys/limits %+v", call)
 			}
 		})
@@ -149,7 +150,7 @@ func TestRedisWindowUnitsAndSourceErrors(t *testing.T) {
 			if source == "system" {
 				min, max = "1000123", "2000456"
 			}
-			if call[4] != min || call[5] != max {
+			if call[5] != min || call[6] != max {
 				t.Fatalf("wrong source units %+v", call)
 			}
 		})
@@ -177,7 +178,7 @@ func TestRedisRejectsUnallowlistedOrInvalidQueriesWithoutConnection(t *testing.T
 	}
 }
 func eventScriptResult(command []string, key string, all []model.Member, mode string) any {
-	if len(command) != 9 || command[1] != readScript || command[2] != "1" || command[3] != key {
+	if len(command) != 10 || command[1] != readScript || command[2] != "2" || command[3] != key || command[4] != "sys:ept" {
 		return errors.New("unallowlisted script/key")
 	}
 	if mode == "error" {
@@ -193,7 +194,7 @@ func eventScriptResult(command []string, key string, all []model.Member, mode st
 		}
 		return rows[i].Score > rows[j].Score
 	})
-	min, max := command[4], command[5]
+	min, max := command[5], command[6]
 	matched := []model.Member{}
 	for _, row := range rows {
 		low, high := true, true
@@ -221,7 +222,7 @@ func eventScriptResult(command []string, key string, all []model.Member, mode st
 		}
 		values = append(values, row.Value, strconv.FormatFloat(row.Score, 'f', -1, 64))
 	}
-	return []any{"ok", int64(len(rows)), int64(len(matched)), strconv.FormatFloat(rows[len(rows)-1].Score, 'f', -1, 64), strconv.FormatFloat(rows[0].Score, 'f', -1, 64), values}
+	return []any{"ok", int64(len(rows)), int64(len(matched)), strconv.FormatFloat(rows[len(rows)-1].Score, 'f', -1, 64), strconv.FormatFloat(rows[0].Score, 'f', -1, 64), values, []any{int64(0), int64(0), ""}}
 }
 func readRESPCommand(reader *bufio.Reader) ([]string, error) {
 	line, err := reader.ReadString('\n')
@@ -271,5 +272,44 @@ func writeRESP(writer *bufio.Writer, value any) {
 		fmt.Fprintf(writer, "-ERR %s\r\n", v.Error())
 	default:
 		fmt.Fprint(writer, "$-1\r\n")
+	}
+}
+
+func TestAtomicIdentityMetadataValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value any
+		state string
+		bad   bool
+	}{
+		{"reported", []any{int64(1), int64(4), " Gid"}, "reported", false},
+		{"missing", []any{int64(0), int64(0), ""}, "missing", false},
+		{"wrongtype-or-empty", []any{int64(1), int64(0), ""}, "invalid", false},
+		{"overflow", []any{int64(1), int64(257), ""}, "overflow", false},
+		{"missing-size", []any{int64(0), int64(4), " Gid"}, "", true},
+		{"bad-shape", []any{int64(0)}, "", true},
+		{"bad-flag", []any{int64(2), int64(0), ""}, "", true},
+		{"bad-length", []any{int64(1), int64(5), " Gid"}, "", true},
+		{"overflow-value", []any{int64(1), int64(257), "secret"}, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := parseIdentity(tc.value)
+			if tc.bad {
+				if err != model.ErrMalformed {
+					t.Fatal("malformed identity accepted")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := sourceidentity.Normalize(*raw, time.Now())
+			if err != nil || s.State != tc.state {
+				t.Fatalf("identity %v %+v", err, s)
+			}
+			if tc.state != "reported" && s.Digest != "" {
+				t.Fatal("unknown identity got digest")
+			}
+		})
 	}
 }

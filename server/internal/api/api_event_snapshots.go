@@ -97,9 +97,18 @@ func (s *Server) captureEventSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+	identityToken := s.FWApp.BeginCaptureIdentity()
 	snapshot, generation, err := source.QueryEvents(ctx, q)
 	if err != nil {
 		eventSnapshotError(w, err)
+		return
+	}
+	identity := snapshot.SourceIdentity
+	if !source.Info().EventSourceIdentityV1 {
+		identity = nil
+		snapshot.SourceIdentity = nil
+	} else if identity == nil {
+		eventSnapshotError(w, eventread.ErrMalformed)
 		return
 	}
 	if snapshot.Validate(q) != nil {
@@ -111,7 +120,13 @@ func (s *Server) captureEventSnapshot(w http.ResponseWriter, r *http.Request) {
 		eventSnapshotError(w, err)
 		return
 	}
-	id, err := cache.Put(snapshot, generation)
+	if source.ConnectionGeneration() != generation {
+		eventSnapshotError(w, agenthub.ErrEventOffline)
+		return
+	}
+	binding := s.FWApp.CompareCaptureIdentity(identityToken, identity, generation)
+	snapshot.SourceIdentity = nil
+	id, err := cache.PutBound(snapshot, generation, binding, func() bool { return s.FWApp.CaptureIdentityCurrent(identityToken) })
 	if err != nil {
 		eventSnapshotError(w, err)
 		return

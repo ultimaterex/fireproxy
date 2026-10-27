@@ -53,6 +53,21 @@ func TestClientRetainedEventReplyIsBoundedAndCorrelated(t *testing.T) {
 		t.Fatal("typed result leaves no envelope headroom")
 	}
 }
+
+func TestClientRetainedEventCancelledReadCannotPublishSuccess(t *testing.T) {
+	client, conn, peer := clientFlowPair(t)
+	request := clientEventRequest()
+	client.ReadEvents = func(_ context.Context, q eventread.Query) (eventread.Snapshot, error) {
+		return eventread.Capture(context.Background(), clientEventFixtureReader{}, q, time.Now())
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	client.readEvents(ctx, conn, request)
+	reply := readClientEventReply(t, peer)
+	if reply.Error != "unavailable" || reply.Snapshot != nil {
+		t.Fatalf("cancelled read published a successful snapshot: %+v", reply)
+	}
+}
 func TestClientRetainedEventErrorsStayExplicit(t *testing.T) {
 	for _, kind := range []string{"unsupported", "busy", "unavailable", "limit", "invalid", "incomplete"} {
 		t.Run(kind, func(t *testing.T) {

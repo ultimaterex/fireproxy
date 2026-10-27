@@ -34,8 +34,18 @@ The private UI requests capture only on explicit action, retains prior observati
 
 ## Limits retained
 
-This is persisted metadata, not scanner-process health, a complete retained history, a complete target plan, operation ownership or paired-controller identity binding. A complete empty task map does not prove global idle or successful cancellation; a stored complete state or zero result rows is not a clean-security assertion. This path does not upgrade the manual global-stop outcome to confirmed success. Stronger operational decisions require independent identity, freshness and process/result correlation contracts.
+This is persisted metadata, not scanner-process health, a complete retained history, a complete target plan, operation ownership or physical controller attestation. A complete empty task map does not prove global idle or successful cancellation; a stored complete state or zero result rows is not a clean-security assertion. This path does not upgrade the manual global-stop outcome to confirmed success. Stronger operational decisions require independent identity, freshness and process/result correlation contracts.
 
 ## Verification
 
 Model regressions cover full multi-task inventories, credentials/raw-key exclusion, missing/empty/JSON/duplicate/invalid/overflow bounds, independent metadata, stable/reused task references, cancellation/error sanitization and forged completeness. Fake RESP checks one exact fixed script/key set, the byte guard and read-only command allowlist. WS tests cover deadline/capability/busy/correlation/cancel/late/replacement and malformed readback. HTTP tests cover no-store, strict queries, no write route, auth and explicit error/generation failures. UI parser/presentation tests and fully intercepted browser coverage validate explicit acquisition, paging/filter/detail, errors/upgrade/stale data, missing/empty/overflow/invalid rows, five widths and anonymous unmount. Browser APIs are intercepted, all writes denied and external requests blocked. Exact run results are retained in the external review evidence directory.
+
+## Captured identity boundary
+
+Upgraded agents now include an optional reported identifier observation in the
+same atomic source acquisition. The server strips raw identity/digest metadata
+and returns only `capture_binding`: match, mismatch or unknown against its pairing
+identity read before and rechecked after acquisition. Old agents remain unknown.
+This is reported equality at capture, not physical attestation, process liveness
+or operation ownership. Event-cache page/all/detail reads invalidate when the
+controller pairing token changes. See [the identity contract](REPORTED-SOURCE-IDENTITY-CONTRACT.md#atomic-captured-source-comparison).

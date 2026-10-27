@@ -1,5 +1,5 @@
-// Package sourceidentity models a separate reported router-group identity read.
-// It is not physical attestation, capture binding or operation correlation.
+// Package sourceidentity models a reported router-group identity observation.
+// It is not physical attestation or operation correlation.
 package sourceidentity
 
 import (
@@ -53,6 +53,11 @@ func Capture(ctx context.Context, reader AtomicReader, now time.Time) (Snapshot,
 	if err != nil {
 		return Snapshot{}, err
 	}
+	return Normalize(raw, now)
+}
+
+// Normalize validates metadata read atomically alongside another dataset.
+func Normalize(raw Raw, now time.Time) (Snapshot, error) {
 	if raw.Size < 0 || raw.Size > 9007199254740991 || (!raw.Present && (raw.Size != 0 || raw.Value != "")) {
 		return Snapshot{}, ErrMalformed
 	}

@@ -1,3 +1,4 @@
+import { isCaptureBinding, type CaptureBinding } from './capture-binding'
 export type StoredScanTask = {
   id: string; scope: 'device' | 'system' | 'scheduled' | 'network' | 'tag' | 'unknown'; device?: string
   state: 'queued' | 'scanning' | 'complete' | 'stopped'; started: number; ended?: number; pending_hosts?: number; result_rows?: number
@@ -8,7 +9,7 @@ export type StoredScanSnapshot = {
   tasks: StoredScanTask[]; invalid_tasks: number; omitted: number; tasks_complete: boolean
   status_present: boolean; status?: 'scanning' | 'complete'; last_completed?: number; invalid_metadata: number
 }
-export type StoredScanReply = { snapshot: StoredScanSnapshot; generation: number }
+export type StoredScanReply = { snapshot: StoredScanSnapshot; generation: number; capture_binding?: CaptureBinding }
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 const time = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0 && value < 253402300800
@@ -21,9 +22,10 @@ function task(value: unknown): value is StoredScanTask {
     && (value.scope === 'device' ? mac(value.device) : ['system', 'scheduled', 'network', 'tag', 'unknown'].includes(String(value.scope)) && value.device === undefined)
 }
 export function isStoredScanReply(value: unknown): value is StoredScanReply {
-  if (!object(value) || !count(value.generation) || value.generation < 1 || !object(value.snapshot)) return false
+  if (!object(value) || value.capture_binding !== undefined && !isCaptureBinding(value.capture_binding) || !count(value.generation) || value.generation < 1 || !object(value.snapshot)) return false
+  if (value.capture_binding !== undefined && (value.capture_binding as CaptureBinding).state !== 'unknown' && (value.capture_binding as CaptureBinding).agent_generation !== value.generation) return false
   const s = value.snapshot
-  if (s.source !== 'agent_redis_stored_tasks' || s.coverage !== 'all_stored_task_metadata'
+  if ('source_identity' in s || s.source !== 'agent_redis_stored_tasks' || s.coverage !== 'all_stored_task_metadata'
     || !count(s.captured_at) || s.captured_at <= 0 || s.captured_at >= 253402300800000
     || !['exists', 'tasks_present', 'overflow', 'tasks_complete', 'status_present'].every(key => typeof s[key] === 'boolean')
     || !['source_bytes', 'invalid_tasks', 'omitted', 'invalid_metadata'].every(key => count(s[key]))

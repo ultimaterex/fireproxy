@@ -48,3 +48,13 @@ Events offers an explicit Frozen agent capture reader alongside returned router 
 Tests cover6001 timestamp ties, source/error/overflow refusal, hidden visibility, unit conversion, typed connection correlation, generation/lease invalidation, immutable cache values, filter/cursor binding, API authentication and strict query schemas. Browser validation intercepts all APIs, denies writes and external requests, and covers5widths, long tokens, paging/detail/focus, malformed/failed captures and anonymity. A separate hermetic Lua5.1-compatible harness executes the exact source scripts against mocked Redis calls; no live Redis or operational getter is used.
 
 Run `go test fireproxy/pkg/... fireproxy/agent/... fireproxy/server/...`, targeted event package race tests, and the UI tests/build/lint. Local validation proves these contracts against synthetic sources; no deployment or production firmware operation is implied.
+
+## Captured identity boundary
+
+Upgraded agents now include an optional reported identifier observation in the
+same atomic source acquisition. The server strips raw identity/digest metadata
+and returns only `capture_binding`: match, mismatch or unknown against its pairing
+identity read before and rechecked after acquisition. Old agents remain unknown.
+This is reported equality at capture, not physical attestation, process liveness
+or operation ownership. Event-cache page/all/detail reads invalidate when the
+controller pairing token changes. See [the identity contract](REPORTED-SOURCE-IDENTITY-CONTRACT.md#atomic-captured-source-comparison).

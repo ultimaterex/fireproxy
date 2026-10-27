@@ -56,20 +56,38 @@ func (s *Server) getAgentScanTasks(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+	identityToken := s.FWApp.BeginCaptureIdentity()
 	snapshot, generation, err := source.QueryScanTasks(ctx)
 	if err != nil {
 		scanTasksError(w, err)
+		return
+	}
+	identity := snapshot.SourceIdentity
+	if !source.Info().ScanSourceIdentityV1 {
+		identity = nil
+		snapshot.SourceIdentity = nil
+	} else if identity == nil {
+		scanTasksError(w, scantasks.ErrMalformed)
 		return
 	}
 	if snapshot.Validate() != nil {
 		scanTasksError(w, scantasks.ErrMalformed)
 		return
 	}
-	if source.ConnectionGeneration() != generation {
+	if generation == 0 || source.ConnectionGeneration() != generation {
 		scanTasksError(w, agenthub.ErrScanTasksOffline)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"snapshot": snapshot, "generation": generation})
+	binding := s.FWApp.CompareCaptureIdentity(identityToken, identity, generation)
+	snapshot.SourceIdentity = nil
+	if generation == 0 || source.ConnectionGeneration() != generation {
+		scanTasksError(w, agenthub.ErrScanTasksOffline)
+		return
+	}
+	if !s.FWApp.CaptureIdentityCurrent(identityToken) {
+		binding = s.FWApp.CompareCaptureIdentity(identityToken, nil, generation)
+	}
+	writeJSON(w, 200, map[string]any{"snapshot": snapshot, "generation": generation, "capture_binding": binding})
 }
 func scanTasksError(w http.ResponseWriter, err error) {
 	status, code := 502, "stored-scan-metadata-unavailable"

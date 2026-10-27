@@ -55,15 +55,17 @@ type Envelope struct {
 }
 
 type Hello struct {
-	SourceIdentityV1 bool   `json:"source_identity_v1,omitempty"`
-	EventSnapshotV1  bool   `json:"event_snapshot_v1,omitempty"`
-	ScanTasksV1      bool   `json:"scan_tasks_v1,omitempty"`
-	FlowSnapshotV1   bool   `json:"flow_snapshot_v1,omitempty"`
-	Host             string `json:"host,omitempty"`
-	Version          string `json:"version,omitempty"`
-	SelfUpdate       bool   `json:"self_update,omitempty"`
-	Arch             string `json:"arch,omitempty"`   // GOARCH: arm64 | amd64 (self-update binary selection)
-	SHA256           string `json:"sha256,omitempty"` // running binary digest (dev builds / equal versions)
+	EventSourceIdentityV1 bool   `json:"event_source_identity_v1,omitempty"`
+	ScanSourceIdentityV1  bool   `json:"scan_source_identity_v1,omitempty"`
+	SourceIdentityV1      bool   `json:"source_identity_v1,omitempty"`
+	EventSnapshotV1       bool   `json:"event_snapshot_v1,omitempty"`
+	ScanTasksV1           bool   `json:"scan_tasks_v1,omitempty"`
+	FlowSnapshotV1        bool   `json:"flow_snapshot_v1,omitempty"`
+	Host                  string `json:"host,omitempty"`
+	Version               string `json:"version,omitempty"`
+	SelfUpdate            bool   `json:"self_update,omitempty"`
+	Arch                  string `json:"arch,omitempty"`   // GOARCH: arm64 | amd64 (self-update binary selection)
+	SHA256                string `json:"sha256,omitempty"` // running binary digest (dev builds / equal versions)
 }
 
 type SourceIdentityRead struct {
