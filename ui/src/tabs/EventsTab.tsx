@@ -1,3 +1,4 @@
+import { RetainedEventCapture } from '@/components/RetainedEventCapture'
 import { alarmZone } from '@/lib/alarm-summary'
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -10,7 +11,15 @@ import type { Anon } from '@/lib/anonymity'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { isUpstreamEventsView, adjacentEventWindowEnd, EVENT_WINDOW_RANGES, eventWindowRange, displayedEvents, eventDate, eventOutcome, type UpstreamEvent, type UpstreamEventsView } from '@/lib/upstream-events'
 
-export function EventsTab({ anon, timeZone, selected, onOpen, onHistory, onAgent }: {
+export function EventsTab(props: Parameters<typeof ReturnedEventsTab>[0]) {
+  const [reader, setReader] = useNavigationViewState('events.reader', 'returned')
+  if (props.selected) return <ReturnedEventsTab {...props} />
+  return <div className="space-y-3">
+    <label className="flex flex-wrap items-center gap-2 text-sm">Event reader<select aria-label="Event reader" className="max-w-full rounded-md border bg-background px-2 py-1.5" value={reader} onChange={event => setReader(event.target.value)}><option value="returned">Returned router response</option><option value="retained">Frozen agent capture</option></select></label>
+    {reader === 'retained' ? <RetainedEventCapture anon={props.anon} timeZone={props.timeZone} onHistory={props.onHistory} onAgent={props.onAgent} /> : <ReturnedEventsTab {...props} />}
+  </div>
+}
+function ReturnedEventsTab({ anon, timeZone, selected, onOpen, onHistory, onAgent }: {
   anon: Anon | null; timeZone?: string; selected?: { id: string; source: 'system' | 'activity'; begin: number; end: number }; onOpen: (id: string, source: 'system' | 'activity', begin: number, end: number) => void; onHistory: () => void; onAgent: () => void
 }) {
   const zone = alarmZone(timeZone)

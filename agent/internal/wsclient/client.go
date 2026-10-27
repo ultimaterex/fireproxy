@@ -16,26 +16,34 @@ import (
 	"fireproxy/agent/internal/svclogs"
 	"fireproxy/agent/internal/update"
 	"fireproxy/pkg/agentws"
+	"fireproxy/pkg/eventread"
 	"fireproxy/pkg/flowread"
+	"fireproxy/pkg/scantasks"
 
 	"github.com/gorilla/websocket"
 )
 
 // Client maintains the agent WebSocket session.
 type Client struct {
-	ReadFlows  func(context.Context, flowread.Query) (flowread.Snapshot, error)
-	flowMu     sync.Mutex
-	flowBusy   bool
-	URL        string
-	AgentToken string
-	Host       string
-	Version    string
-	SelfUpdate bool
-	Collector  *svclogs.Collector
-	Follow     *svclogs.Follow
-	OnUpdate   func(*agentws.AgentUpdate)
-	OnCatalog  func() error
-	Events     *agentevents.Store
+	ReadEvents    func(context.Context, eventread.Query) (eventread.Snapshot, error)
+	eventMu       sync.Mutex
+	eventBusy     bool
+	ReadScanTasks func(context.Context) (scantasks.Snapshot, error)
+	scanTasksMu   sync.Mutex
+	scanTasksBusy bool
+	ReadFlows     func(context.Context, flowread.Query) (flowread.Snapshot, error)
+	flowMu        sync.Mutex
+	flowBusy      bool
+	URL           string
+	AgentToken    string
+	Host          string
+	Version       string
+	SelfUpdate    bool
+	Collector     *svclogs.Collector
+	Follow        *svclogs.Follow
+	OnUpdate      func(*agentws.AgentUpdate)
+	OnCatalog     func() error
+	Events        *agentevents.Store
 
 	mu       sync.Mutex
 	inflight bool
@@ -184,12 +192,14 @@ func (c *Client) session(ctx context.Context) error {
 	_ = c.writeEnv(conn, agentws.Envelope{
 		Type: agentws.TypeHello,
 		Hello: &agentws.Hello{
-			FlowSnapshotV1: c.ReadFlows != nil,
-			Host:           c.Host,
-			Version:        ver,
-			SelfUpdate:     c.SelfUpdate,
-			Arch:           runtime.GOARCH,
-			SHA256:         update.SelfSHA256(),
+			FlowSnapshotV1:  c.ReadFlows != nil,
+			EventSnapshotV1: c.ReadEvents != nil,
+			ScanTasksV1:     c.ReadScanTasks != nil,
+			Host:            c.Host,
+			Version:         ver,
+			SelfUpdate:      c.SelfUpdate,
+			Arch:            runtime.GOARCH,
+			SHA256:          update.SelfSHA256(),
 		},
 	})
 	go c.flushAgentEvents(conn)
@@ -210,6 +220,14 @@ func (c *Client) session(ctx context.Context) error {
 				continue
 			}
 			switch env.Type {
+			case agentws.TypeEventRead:
+				if env.EventRead != nil {
+					go c.readEvents(ctx, conn, *env.EventRead)
+				}
+			case agentws.TypeScanTasksRead:
+				if env.ScanTasksRead != nil {
+					go c.readScanTasks(ctx, conn, *env.ScanTasksRead)
+				}
 			case agentws.TypeFlowRead:
 				if env.FlowRead != nil {
 					go c.readFlows(ctx, conn, *env.FlowRead)
@@ -369,8 +387,17 @@ func (c *Client) writeEnv(conn *websocket.Conn, env agentws.Envelope) error {
 	// slow batch never blocks heartbeats.
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	if env.Type == agentws.TypeFlowResult {
-		if len(b) > flowread.MaxTransportBytes {
+	frameLimit := 0
+	switch env.Type {
+	case agentws.TypeFlowResult:
+		frameLimit = flowread.MaxTransportBytes
+	case agentws.TypeEventResult:
+		frameLimit = eventread.MaxTransportBytes + 4096
+	case agentws.TypeScanTasksResult:
+		frameLimit = scantasks.MaxTransportBytes
+	}
+	if frameLimit > 0 {
+		if len(b) > frameLimit {
 			return fmt.Errorf("snapshot reply too large")
 		}
 		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))

@@ -14,6 +14,7 @@ import (
 	"fireproxy/server/internal/agentpkg"
 	"fireproxy/server/internal/controlhist"
 	"fireproxy/server/internal/enroll"
+	"fireproxy/server/internal/eventcache"
 	"fireproxy/server/internal/flowcache"
 	"fireproxy/server/internal/fwapp"
 	"fireproxy/server/internal/geo"
@@ -27,6 +28,10 @@ import (
 
 // Server wires HTTP routes.
 type Server struct {
+	EventSource       EventSnapshotSource
+	EventSnapshots    *eventcache.Store
+	eventSnapshotMu   sync.Mutex
+	ScanTasksSource   ScanTasksSource
 	FlowSource        FlowSnapshotSource
 	FlowSnapshots     *flowcache.Store
 	flowSnapshotMu    sync.Mutex
@@ -65,6 +70,11 @@ func (s *Server) tplinkPrefs() *tplink.PrefsStore {
 }
 
 func (s *Server) Routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/event-snapshots/capabilities", s.getEventSnapshotCapabilities)
+	mux.HandleFunc("GET /v1/event-snapshots/capture", s.captureEventSnapshot)
+	mux.HandleFunc("GET /v1/event-snapshots/{snapshot}/page", s.getEventSnapshotPage)
+	mux.HandleFunc("GET /v1/event-snapshots/{snapshot}/all", s.getEventSnapshotAll)
+	mux.HandleFunc("GET /v1/event-snapshots/{snapshot}/records/{record}", s.getEventSnapshotRecord)
 	mux.HandleFunc("GET /v1/agent/flows/capabilities", s.getFlowSnapshotCapabilities)
 	mux.HandleFunc("GET /v1/agent/flows/snapshot", s.captureFlowSnapshot)
 	mux.HandleFunc("GET /v1/flows/snapshots/{snapshot}", s.getFlowSnapshotPage)
@@ -132,6 +142,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/fw-app/protection/scopes", s.getFWAppProtectionScopes)
 	mux.HandleFunc("GET /v1/fw-app/protection/acl-match", s.getFWAppACLMatch)
 	mux.HandleFunc("GET /v1/fw-app/protection/scan-management", s.getFWAppScanManagement)
+	mux.HandleFunc("GET /v1/agent/scan-tasks/capabilities", s.getScanTasksCapabilities)
+	mux.HandleFunc("GET /v1/agent/scan-tasks", s.getAgentScanTasks)
 	mux.HandleFunc("POST /v1/fw-app/protection/scan-management", s.postFWAppScanManagement)
 	mux.HandleFunc("GET /v1/fw-app/protection/scan-schedule", s.getFWAppScanSchedule)
 	mux.HandleFunc("PATCH /v1/fw-app/protection/scan-schedule", s.patchFWAppScanSchedule)
