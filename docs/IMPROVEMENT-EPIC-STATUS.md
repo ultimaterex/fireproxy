@@ -1,6 +1,6 @@
 # Improvement epic implementation matrix
 
-Updated 2026-10-26 on `feat/ui-improvements`. Local implementation and synthetic
+Updated 2026-10-27 on `feat/ui-improvements`. Local implementation and synthetic
 verification only; no push, deployment, live scan, router mutation or operational
 command was performed. This supplements the original fifteen-reference design
 and review matrices; a permitted fallback is not full MSP feature parity.
@@ -9,14 +9,18 @@ and review matrices; a permitted fallback is not full MSP feature parity.
 | --- | --- | --- |
 | Capped ACL log delivery | Reader returns the exact consumed byte offset, including CRLF and multibyte text; unread events remain for the next acknowledged collection. Stable native file identity/offset/record hashes deduplicate retries. | Reader and collector regressions cover caps, replay, identical distinct records, append stability and acknowledgement gating. Same-inode copy-truncate with identical bytes at identical offsets cannot distinguish file generations. |
 | Durable log acknowledgement | Nonempty batches require successful transactional persistence before ACK or live fan-out. Persistence failure fails the pending fetch and disconnects for replay. | Websocket regression injects failure on the second SQLite row, verifies transaction rollback/no ACK, then reconnects and verifies retry/lost-ACK replay deduplication. |
-| UI bundle | Routes load on demand behind the existing skeleton; route load failure offers reload while navigation remains usable. | Entry 1,316.04 kB / 361.26 kB gzip before, 476.14 / 147.24 after the splitting commit. Initial static graph 528.09 / 165.65. Final feature-build sizes are recorded in validation below. No chunk-warning threshold or lint check was suppressed. |
-| Substantive lint | Stable Rules and alarm memo inputs, App callbacks/dependencies, render-time clocks, Logs ref synchronization, Login OIDC prop handling, Settings dependencies and redundant DNS assertions corrected. | Remaining warnings concern Fast Refresh mixed exports and effect-based synchronization; they are not presented as a clean zero-warning lint run. |
+| Delivery retries, refresh correlation and live reconnect | Fresh per-attempt ACK IDs bind connection/kind while stable source event IDs deduplicate replay. Follow stops on failed delivery/commit; retained browser demand resumes on agent reconnect. | Committed 99ce1ab. Regression coverage includes incomplete final ACL tails, fair capped/oldest-first collection, lost/delayed/wrong-connection ACKs, cursor commit guards, correlated fetch outcomes and catalog waiters, subscriber races, quiet joining viewers and current-only offline status. Same-generation source-file reconstruction and upstream journal retention remain bounded. |
+| UI bundle | Routes load on demand behind the existing skeleton; route load failure offers reload while navigation remains usable. | Entry 1,316.04 kB / 361.26 kB gzip before; 476.58 / 147.37 after initial route splitting; 363.34 / 114.79 after lazy device/Wireless workspaces in a3755d5. Initial static graph measured after a3755d5: 412.20 / 131.72. Mocked lazy-detail navigation: 13 checks pass. No chunk-warning threshold or lint check was suppressed. |
+| Substantive lint | Stable Rules and alarm memo inputs, App callbacks/dependencies, render-time clocks, Logs ref synchronization, Login OIDC prop handling, Settings dependencies and redundant DNS assertions corrected. | Nine further mixed-export warnings removed by helper extraction in a3755d5. Current lint exits zero with 33 warnings concerning remaining mixed exports and effect-based synchronization; this is not a zero-warning result. |
 | 01: alarm coverage | Explicit retained active/archive capture reconciles up to 2,000 records against source ID inventory before and after acquisition; legacy loaded readers remain separate. Malformed live counts and previous-pairing responses fail instead of becoming known zero. | 650 equal-time records, missing/duplicate/invalid/unexpected rows, changed membership, over-limit/empty/error and pairing boundaries covered. Complete means all captured membership IDs resolved; not atomic historical-period population, pending alarms, retention guarantee, archive time, review/AI taxonomy or MSP denominator. Read-only detail retains capture/source/filter context; raw captures stay in memory and clear when authentication expires. |
-| 07: complete event history | Existing source-specific fixed windows, explicit bounded coverage and local History/Agent separation remain. | System source can swallow read failures as an empty list; activity filters after its source limit. Neither contract supplies an immutable, error-explicit complete history cursor. No completeness claim or reconstructed outage history added. |
+| 01/14: optional MSP alarms | Explicit read-only paginated capture for the paired box and selected 24h/7d/30d event interval/status. Captured type/day summaries, filters, paging and inline details share that result. HTTPS origin and private token file are administrator configuration; no automatic request or browser-supplied box/query/origin. | Committed de97ced; fake provider/pairing/API tests, UI validation and 29 intercepted browser checks pass. Limits: 20 pages, 10,000 records, 30 seconds and byte bounds. Typed partial failures remain partial; source authentication failure never logs the browser out. Cursor exhaustion is not a stable snapshot, retention-complete period or review/AI denominator. See MSP-ALARMS-CONTRACT.md. |
+| 07: retained event history | Explicit agent acquisition atomically freezes all currently retained system/activity members or a selected indexed-time window, within count and byte bounds. Server paging, search, summaries and detail share that capture. | Fixed read-only Lua guards source bytes before returning payloads; equal timestamps are preserved. Missing source, overflow, malformed members and failures remain explicit. This is complete only for the captured retained selection, not expired/deleted events or failed/collapsed source writes. Browser 32 checks and exact-script semantic harness 7 scenarios pass. |
 | 03/04/12/14: effective decisions | Private device policy inputs now offer an explicit hypothetical query with a full TCP/UDP connection tuple to the router's own ACL matcher. Only reported rule ID/type/action and read time cross the boundary. | No query on opening; strict tuple, malformed/missing response, no-match, privacy, pairing and single-flight checks. A null match never means allowed. Cached rules/ipsets, swallowed source read errors and unsupported target types prevent guaranteed enforcement or general effective Ad Block/Safe Search/DAP/MSP state. |
-| 11: DDNS publication | Explicit, bounded A/AAAA observations use the FireProxy server's system resolver for the fresh reported hostname only, with independent family failures and hostname/pairing rechecks. Reported policy/WAN configuration and verified narrow edits remain separate. | OS host mappings, cached DNS and split DNS can affect answers. These observations cannot prove authoritative publication, propagation, the intended WAN address or correlated update success. Installed cloud completion is emitted even after a caught check-in failure; no request correlation or authoritative publication receipt exists. |
+| 11: DDNS publication | Explicit system-resolver answers plus direct TCP authoritative A/AAAA observations for the fresh reported hostname. At most four discovered nameservers, one disclosed endpoint each; exact-owner AA records and TTL, aliases and SOA-backed negatives remain distinct. Identity/pairing changes discard results. | Implemented in f82541d with fake wire/service/API tests and 36 intercepted browser checks. DNSSEC, global propagation, intended WAN address and correlated update ownership remain unproven. See DDNS-AUTHORITY-CONTRACT.md. |
 | 15: active scan management | Reviewed single-host start and explicitly global stop use fresh preflight and expiring one-use review tokens. First scans with no stored history remain possible without treating missing history as global idle. | No automatic submission/retry, per-task cancel alias, arbitrary target or clean-security assertion. Source returns only latest bounded tasks and can skip a start while busy; new matching task observation does not prove operation ownership, and global stop cannot be confirmed from a stopped latest task. |
-| 15: recurring schedule | Implemented existing-policy weekly recurrence editor, including deliberate replacement of custom existing cadences. It preserves runtime gate, default target inclusion, VPN inclusion and every other raw policy field. Fresh revision checks bind reported scope inputs, and a local revision epoch prevents replay after ambiguous submissions. | Source min interval is 24 hours; the weekly subset avoids short DST-day intervals. No missing-policy creation, activation, scope editor or arbitrary cron control. Required fields distinguish missing/null from Sunday midnight. Signed/non-ASCII cron fields do not become a recognized weekly schedule. Exact stored readback cannot prove asynchronous CronJob application, future execution or dynamically resolved recipients. |
+| 15: all stored task metadata | Explicit agent capture reads the entire persisted task map, independent stored status and last-completed metadata atomically. Missing/empty/overflow/invalid/omitted states remain distinct; credentials and raw non-MAC task identities are excluded. | Byte guards run before HGET; 2 MiB source and 2,048-task bounds. Stored-map completeness is not scanner-process liveness, historical retention or request/cancellation ownership. Optional atomic reported-source comparison is committed in 698f513; a separate later observation does not retroactively bind earlier captures. Browser 26 checks and exact-script semantic harness 5 scenarios pass. See STORED-SCAN-TASKS-CONTRACT.md. |
+| 15: existing global target defaults | Separate reviewed editor for existing system default inclusion and VPN identity inclusion; stored recurrence, runtime gate, scoped inputs and all other raw policy fields are preserved. | Committed c861c1e: source-backed getter/setter and strict full-policy readback, shared schedule/scope lock+revision epoch, no-op and ambiguity lock, explicit private UI. Default exclusion does not disable scoped selections. Recognized weekly recurrence/valid timezone/explicit booleans required; no missing-policy creation, per-target override editor or complete recipient guarantee. See SCAN-SCOPE-CONTRACT.md. |
+| 15: recurring schedule | Implemented existing-policy weekly recurrence editor, including deliberate replacement of custom existing cadences. It preserves runtime gate, default target inclusion, VPN inclusion and every other raw policy field. Fresh revision checks bind reported scope inputs, and a local revision epoch prevents replay after ambiguous submissions. | Source min interval is 24 hours; the weekly subset avoids short DST-day intervals. No missing-policy creation, runtime activation or arbitrary cron control. Global default/VPN selection has its own reviewed editor; per-target override editing remains separate. Required fields distinguish missing/null from Sunday midnight. Signed/non-ASCII cron fields do not become a recognized weekly schedule. Exact stored readback cannot prove asynchronous CronJob application, future execution or dynamically resolved recipients. |
 
 The already implemented Access, device/switch workspaces, flow snapshots, Smart
 Queue, Services, Usage, Controls, Ad Block and Protect input/catalog features retain
@@ -52,15 +56,16 @@ checkpoint are maintained outside the repository in the user's review directory.
 | UI route splitting and substantive lint fixes | Implemented and measured | Remaining effect-synchronization and Fast Refresh warnings are disclosed, not suppressed. |
 | Retained active/archive alarm capture | Implemented within a 2,000-record bound | Complete historical-period retention, archive times and MSP review/AI denominators are not supplied. |
 | Source-owned reported ACL matching | Implemented bounded observation | Effective enforcement needs reliable source health/freshness and complete DNS/DAP/MSP decision coverage. |
-| DDNS system-resolver answers | Implemented observation fallback | Authoritative publication and correlated update success need an authoritative, request-correlated result contract. |
+| DDNS resolver and authority answers | Implemented bounded observations | DNSSEC, global propagation and request-correlated update success remain open; authority answers alone do not establish them. |
 | Single-host scan start and global stop request | Implemented reviewed operations, validated with fakes | Full job management needs an all-task lifecycle feed and request correlation; isolated cancellation needs a target-specific command. |
 | Existing-policy weekly recurrence editor | Implemented and verified with synthetic setters | Stored readback cannot prove asynchronous CronJob activation, future execution or a fixed target population. |
-| Complete system/activity history | Genuinely blocked by the inspected read contract | An error-explicit, immutable, tie-safe complete cursor or equivalent acquisition contract is required. |
-| MSP/AI/optimizer management and target-level DAP outcomes | Genuinely blocked by missing authoritative contracts | Supported entitlement, state, management and outcome schemas must be established; local flags cannot substitute. |
+| Complete captured retained system/activity selection | Implemented via atomic agent acquisition and frozen server navigation | Full historical occurrence coverage remains unavailable: producers can collapse/skip writes and retention deletes prior members. No UI can reconstruct absent source records. |
+| Optional MSP alarm capture | Implemented; administrator configuration required for real source access | Configuration is not fetched automatically. Complete retention/review/AI denominators remain unsupported. |
+| MSP/AI/optimizer management and target-level DAP outcomes | Unavailable in the inspected authoritative contracts | Supported entitlement, state, management and outcome schemas must be established; local flags cannot substitute. Product availability does not provide an integration schema. |
 
 ## Validation
 
-Final integrated verification, including recurring schedules:
+Prior integrated baseline through recurring schedules (expanded continuation checks follow):
 
 - `go test fireproxy/pkg/... fireproxy/agent/... fireproxy/server/...`: pass.
 - `go vet fireproxy/pkg/... fireproxy/agent/... fireproxy/server/...`: pass.
@@ -79,8 +84,8 @@ Final integrated verification, including recurring schedules:
   operation UI tests allowed only exact synthetic known requests. No live scan,
   router mutation or real DNS lookup was used. Owned preview was stopped.
 
-Final source integration was reviewed by the primary agent. The source-supported
-implementation backlog from this continuation is committed; the capability
+Final source integration was reviewed by the primary agent. The baseline implementation
+through the recurring-schedule milestone is committed; the capability
 limitations above remain open and are not relabelled as completed features.
 
 ## Local implementation commits
@@ -93,5 +98,87 @@ limitations above remain open and are not relabelled as completed features.
 - `c1bdc6f`: reviewed single-host scan requests and explicitly global stop.
 - `f25a62a`: source-reported hostname observations through the server resolver.
 - `321db71`: reviewed existing-policy weekly recurrence replacement.
+- `f82541d`: bounded authoritative DDNS observations.
+- `a3755d5`: deferred device/Wireless workspaces and shared model extraction.
+- `5326e1d`: atomic retained events and complete stored task metadata.
+- `de97ced`: optional bounded MSP alarm capture.
+- `58d0d94`: conservative special-purpose DNS endpoint exclusions.
+- `ded6cec`: separate reported agent/controller identity comparison.
+- `698f513`: atomic captured-source identity comparison and pairing-bound cache leases.
+- `99ce1ab`: delivery/cursor hardening, request correlation and subscriber-aware reconnect.
+- `c861c1e`: reviewed existing global scan selection and stricter UI confirmation.
 
 All commits remain local. No push or deployment was performed.
+
+## Expanded implementation milestones
+
+The wider epic remains active. Committed expanded milestones are f82541d
+(authoritative DNS), a3755d5 (deferred device/Wireless workspaces), 5326e1d
+(atomic retained events and all stored scan metadata) and de97ced (optional MSP
+alarm capture). These features are implemented, not still under integration.
+The conservative DNS endpoint correction is committed in 58d0d94. Separate
+reported identity comparison is committed in ded6cec. Optional atomic event/task
+capture binding is committed in 698f513: metadata is acquired with the dataset, privately
+compared against pairing before/after, stripped before HTTP/cache, and exposed
+only as match/mismatch/unknown. Event cache leases invalidate on pairing changes.
+Equality is not physical attestation, process liveness or operation ownership.
+
+Expanded committed validation: full workspace Go tests/vet and relevant race
+checks passed; retained-event and stored-task exact-script semantic harnesses
+passed seven and five scenarios respectively. Latest completed full UI evidence
+is **83 files / 352 tests pass** (`msp-final-ui-tests.log`); production build passes
+with entry **363.34 kB / 114.77 kB gzip** and lint exits zero with **33 disclosed
+warnings**. Expanded intercepted browser counts are authoritative DNS 36, lazy
+details 13, retained events 32, stored tasks 26 and MSP 29; counts are scenarios,
+not additional unique unit tests. These checks use synthetic sources only.
+Atomic-binding milestone validation additionally passes focused API/cache/
+service race tests, full UI **84 files / 355 tests**, build **363.39 kB / 114.81 kB
+gzip**, lint with 33 existing warnings, and intercepted scan30/event34 scenarios.
+That milestone is committed; subsequent reliability/selection work is reported separately below.
+
+[Remaining capability contract audit](REMAINING-CAPABILITY-CONTRACTS.md) records
+source-specific gaps and the evidence needed to expand them. Historical complete
+occurrences, general effective enforcement, review/AI taxonomies, correlated
+DDNS update ownership and isolated scan cancellation remain unavailable; no
+upstream impossibility claim or fake alias is substituted for a missing contract.
+
+
+## Latest integrated milestones and acceptance
+
+Local commit `99ce1ab` hardens per-delivery connection/kind-bound ACKs,
+request-correlated refresh outcomes, bounded oldest-first/fair collection,
+unterminated ACL-tail preservation, guarded follow commits and subscriber-aware
+live resume after agent reconnect. Stale first/empty callbacks and replaced
+connections cannot start/stop or ACK another session. Browser fan-out and live
+control writes have bounded deadlines; current disconnects report offline and
+quiet joining viewers receive current status. Catalog waiters also bind their
+origin connection. These repairs are committed, not pending worktree changes.
+
+Local commit `c861c1e` adds reviewed existing-policy system default/VPN inclusion
+controls, preserving recurrence/runtime/scoped inputs and raw unknown policy
+fields. A shared local revision epoch serializes scope and schedule updates and
+invalidates old reviews after ambiguous attempts. UI confirmation rejects a
+changed draft returned as unchanged/no-attempt, unchanged revision after an
+attempted change and changed revision after a no-op. No manual scan command is
+issued by either editor; scheduled scans may run when due.
+
+Latest acceptance evidence at c861c1e:
+
+- Full Go workspace tests pass per primary integration; focused scope service/API
+  race checks and API/fwapp vet pass. Full hub/loghub race checks pass.
+- Full UI: **86 files / 359 tests pass**. Production build: **363.39 kB / 114.81
+  kB gzip** entry. Full lint exits zero with **33 disclosed warnings**.
+- Strict synthetic scan-selection browser: **30 checks pass**; recurring-schedule
+  regression browser: **32 checks pass** after confirmation-helper corrections.
+  Review focus, Edit/Cancel, stale/uncertain/contradictory readback, single-flight,
+  draft retention, read-only inputs, anonymity and widths320–1280 are covered.
+  Only exact synthetic known PATCH requests are accepted; unknown writes are
+  denied and external requests blocked. Earlier atomic browser event34/scan30,
+  MSP29 and other source-specific results remain separately recorded above.
+
+This closes the implemented global selection subset, not all scan-management
+parity: per-target override editing/runtime activation, isolated cancellation,
+lifecycle ownership, provider-attributed external scan completion and complete
+dynamic recipient populations are not supplied by this feature. See the
+capability audit for source-contract boundaries and still-unimplemented scope.
+All commits remain local; no push, deployment or live operation occurred.
