@@ -42,8 +42,9 @@ export function scanScheduleChanges(view: ScanScheduleView, draft: ScanScheduleD
   return { valid, changed, patch: { revision: view.revision, weekday: Number(draft.weekday), hour: Number(draft.hour), minute: Number(draft.minute) } }
 }
 export function scanScheduleConfirmed(before: ScanScheduleView, after: unknown, draft: ScanScheduleDraft): after is ScanScheduleResult {
-  if (!scanScheduleChanges(before, draft).valid || !object(after) || !isScanScheduleView(after.view) || !after.view.writable || typeof after.changed !== 'boolean' || typeof after.attempted !== 'boolean'
-    || !(after.outcome === 'stored_schedule_observed' && after.changed && after.attempted || after.outcome === 'unchanged' && !after.changed && !after.attempted)) return false
+  const changes = scanScheduleChanges(before, draft)
+  if (!changes.valid || !object(after) || !isScanScheduleView(after.view) || !after.view.writable || typeof after.changed !== 'boolean' || typeof after.attempted !== 'boolean'
+    || !(after.outcome === 'stored_schedule_observed' && changes.changed && after.changed && after.attempted && after.view.revision !== before.revision || after.outcome === 'unchanged' && !changes.changed && !after.changed && !after.attempted && after.view.revision === before.revision && after.view.cron === before.cron)) return false
   const schedule = after.view.schedule
   return !!schedule && schedule.weekday === Number(draft.weekday) && schedule.hour === Number(draft.hour) && schedule.minute === Number(draft.minute)
     && before.timezone === after.view.timezone && before.default_inclusion === after.view.default_inclusion

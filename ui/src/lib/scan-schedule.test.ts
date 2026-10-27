@@ -24,9 +24,12 @@ describe('weekly scan schedule contract', () => {
     const draft = { weekday: '0', hour: '0', minute: '0' }
     const result = { view: { ...view, cron: '0 0 * * 0', schedule: { weekday: 0, hour: 0, minute: 0 }, revision: 'b'.repeat(64) }, changed: true, attempted: true, outcome: 'stored_schedule_observed' }
     expect(scanScheduleConfirmed(view, result, draft)).toBe(true)
+    expect(scanScheduleConfirmed(view, { ...result, outcome: 'unchanged', changed: false, attempted: false }, draft)).toBe(false)
+    expect(scanScheduleConfirmed(view, { ...result, view: { ...result.view, revision: view.revision } }, draft)).toBe(false)
     expect(scanScheduleConfirmed(view, result, { weekday: '', hour: '', minute: '' })).toBe(false)
     for (const change of [{ timezone: 'UTC' }, { runtime_enabled: true }, { default_inclusion: true }, { include_vpn_networks: false }, { schedule: { weekday: 1, hour: 0, minute: 0 } }, { cron: '0 0 * * 1' }]) expect(scanScheduleConfirmed(view, { ...result, view: { ...result.view, ...change } }, draft)).toBe(false)
     for (const change of [{ outcome: 'uncertain' }, { attempted: false }, { changed: false }, { view: undefined }]) expect(scanScheduleConfirmed(view, { ...result, ...change }, draft)).toBe(false)
     expect(scanScheduleConfirmed(view, { view, outcome: 'unchanged', changed: false, attempted: false }, initialScanScheduleDraft(view))).toBe(true)
+    expect(scanScheduleConfirmed(view, { view: { ...view, revision: 'b'.repeat(64) }, outcome: 'unchanged', changed: false, attempted: false }, initialScanScheduleDraft(view))).toBe(false)
   })
 })
