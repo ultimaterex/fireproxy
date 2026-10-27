@@ -15,6 +15,7 @@ import type {
 } from '@/lib/types'
 import type { WirelessMode } from '@/lib/nav'
 import { cn } from '@/lib/utils'
+import { apLabel, netKey, clientLabel, clientOnNetwork } from '@/lib/wireless-labels'
 
 const SECTION_HEADER = 'px-6 pt-6 pb-4'
 const SECTION_TITLE = 'text-xl font-normal leading-8 text-muted-foreground'
@@ -35,29 +36,8 @@ function bandRank(band: string): number {
   return i === -1 ? 99 : i
 }
 
-export function apLabel(ap: WirelessAP): string {
-  return ap.name?.trim() || ap.mac
-}
-
-export function netKey(n: WirelessNetwork): string {
-  return n.id || n.name
-}
-
-export function clientLabel(c: WirelessClient): string {
-  return c.name?.trim() || c.hostname?.trim() || c.mac
-}
-
 function clientAp(c: WirelessClient): string {
   return c.ap_name?.trim() || c.ap_mac || '—'
-}
-
-export function clientOnNetwork(c: WirelessClient, n: WirelessNetwork): boolean {
-  const ssid = c.ssid?.trim().toLowerCase()
-  if (!ssid) return false
-  const keys = [n.name, n.ssid]
-    .map((s) => s?.trim().toLowerCase())
-    .filter((s): s is string => !!s)
-  return keys.includes(ssid)
 }
 
 function uniqueBands(radios: WirelessRadio[] | undefined): string[] {

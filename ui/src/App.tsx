@@ -17,11 +17,7 @@ import { AlarmInboxList } from '@/components/AlarmInboxList'
 import { ViewToggle } from '@/components/ViewToggle'
 import { Breadcrumb } from '@/components/Breadcrumb'
 import { UpdateBanner } from '@/components/UpdateBanner'
-import {
-  DeviceDetail,
-  deviceFromCatalog,
-  groupNameFor,
-} from '@/components/DeviceDetail'
+import { deviceFromCatalog, groupNameFor } from '@/lib/device-detail-model'
 import {
   anonymityEntities,
   anonymizeAlarms,
@@ -99,13 +95,17 @@ import { alarmTypeLabel } from '@/lib/alarm-presentation'
 import type { RetainedAlarms, RetainedAlarmState } from '@/lib/retained-alarms'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { RouteBoundary } from '@/components/RouteBoundary'
-import { WirelessTab, WirelessAPDetail, WirelessNetworkDetail, apLabel, netKey, clientLabel } from '@/tabs/WirelessTab'
+import { apLabel, netKey, clientLabel } from '@/lib/wireless-labels'
 import type { AuditFocus, AuditSectionId } from '@/tabs/AuditTab'
 import {
   countUnsnoozedOffline,
   isOfflineSnoozed,
 } from '@/lib/audit-snooze'
 
+const DeviceDetail = lazy(() => import('@/components/DeviceDetail').then(module => ({ default: module.DeviceDetail })))
+const WirelessTab = lazy(() => import('@/tabs/WirelessTab').then(module => ({ default: module.WirelessTab })))
+const WirelessAPDetail = lazy(() => import('@/tabs/WirelessTab').then(module => ({ default: module.WirelessAPDetail })))
+const WirelessNetworkDetail = lazy(() => import('@/tabs/WirelessTab').then(module => ({ default: module.WirelessNetworkDetail })))
 const DebugTab = lazy(() => import('@/tabs/DebugTab').then(module => ({ default: module.DebugTab })))
 const DevicesTab = lazy(() => import('@/tabs/DevicesTab').then(module => ({ default: module.DevicesTab })))
 const InventoryTab = lazy(() => import('@/tabs/InventoryTab').then(module => ({ default: module.InventoryTab })))
