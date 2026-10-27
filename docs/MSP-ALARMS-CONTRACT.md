@@ -1,5 +1,10 @@
 # Optional MSP alarm capture contract
 
+The bundled Compose files pass both optional settings to the server. Supply the
+token as a regular file through a read-only mount in a deployment-specific
+override; no token mount is configured by default. The server container runs as
+`nobody`, so its file permissions must permit that user to read the file.
+
 Sources: [MSP Alarm API](https://docs.firewalla.net/api-reference/alarm/), [search and pagination](https://docs.firewalla.net/api-reference/search/), [alarm data model](https://docs.firewalla.net/data-models/alarm/), inspected 2026-10-26. These document GET `/v2/alarms`, Token PAT authentication, cursor pagination with at most 500 results per page, box/status/time queries, numeric alarm types and statuses. The response `count` is a page count, not a period total. Last-page absent or null `next_cursor` terminates traversal. Numeric row status is optional in this adapter because the documented list example omits it; if reported it must agree with the query's active/archived filter. No review or AI/optimizer semantics are inferred.
 
 ## Configuration and boundaries
