@@ -109,11 +109,7 @@ func (c *Client) applyLiveACLCursor(conn *websocket.Conn, offset int64, identity
 		return fmt.Errorf("log connection changed before live cursor commit")
 	}
 	if c.Follow != nil && c.Follow.Store != nil {
-		c.Follow.Store.ACLOffset = offset
-		if identity != "" {
-			c.Follow.Store.ACLIdentity = identity
-		}
-		return c.Follow.Store.Save()
+		return c.Follow.Store.CommitACL(offset, identity)
 	}
 	return nil
 }

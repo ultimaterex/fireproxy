@@ -175,10 +175,6 @@ func (c *Collector) Collect(maxBatches int) (batches []agentws.LogsBatch, pendin
 		c.nextSource = (start + 1) % len(sources)
 	}
 
-	if c.Store != nil {
-		c.Store.inited = true
-	}
-
 	sort.SliceStable(all, func(i, j int) bool { return all[i].TS < all[j].TS })
 
 	batches, dropped := splitBatches(all, maxBatches)
@@ -206,15 +202,8 @@ func (c *Collector) ApplyCursors(p *PendingCursors) error {
 	if c == nil || c.Store == nil || p == nil {
 		return nil
 	}
-	if c.Store.Journal == nil {
-		c.Store.Journal = map[string]string{}
-	}
-	// replace with pending (drops obsolete keys)
-	c.Store.Journal = copyMap(p.Journal)
-	c.Store.ACLOffset = p.ACLOffset
-	c.Store.ACLIdentity = p.ACLIdentity
-	c.Store.inited = true
-	return c.Store.Save()
+	// Replace with pending (drops obsolete keys) only after persistence succeeds.
+	return c.Store.CommitCursors(p.Journal, p.ACLOffset, p.ACLIdentity)
 }
 
 func splitBatches(lines []agentws.LogLine, maxBatches int) ([]agentws.LogsBatch, int) {

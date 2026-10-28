@@ -251,11 +251,7 @@ func (f *Follow) emit(st *liveState) error {
 				return err
 			}
 		} else if f.Store != nil {
-			f.Store.ACLOffset = aclOff
-			if aclIdentity != "" {
-				f.Store.ACLIdentity = aclIdentity
-			}
-			if err := f.Store.Save(); err != nil {
+			if err := f.Store.CommitACL(aclOff, aclIdentity); err != nil {
 				return err
 			}
 		}

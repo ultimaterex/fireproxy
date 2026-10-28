@@ -160,6 +160,7 @@ func (c *Client) syncOnceWhile(conn *websocket.Conn, sinceDays int, requestID st
 	if sinceDays > 0 {
 		c.Collector.SinceDays = sinceDays
 	}
+	totalDropped := 0
 	for round := 0; round < maxLogCatchupRounds; round++ {
 		if keepGoing != nil && !keepGoing() {
 			return context.Canceled
@@ -170,9 +171,10 @@ func (c *Client) syncOnceWhile(conn *websocket.Conn, sinceDays int, requestID st
 		}
 		for _, b := range batches {
 			b.RequestID = requestID
-			if pending.More {
-				b.Done = false
-			}
+			totalDropped += b.Dropped
+			// Completion is a separate marker after the acknowledged cursors
+			// have been saved, so a save error cannot appear as success.
+			b.Done = false
 			if err := c.sendBatch(conn, b); err != nil {
 				return err
 			}
@@ -181,7 +183,10 @@ func (c *Client) syncOnceWhile(conn *websocket.Conn, sinceDays int, requestID st
 			return err
 		}
 		if !pending.More {
-			return nil
+			if keepGoing != nil && !keepGoing() {
+				return context.Canceled
+			}
+			return c.sendBatch(conn, agentws.LogsBatch{Done: true, RequestID: requestID, Dropped: totalDropped})
 		}
 	}
 	return fmt.Errorf("log catchup remains incomplete")

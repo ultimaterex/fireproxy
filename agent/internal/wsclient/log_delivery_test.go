@@ -204,6 +204,34 @@ func TestLogCatchupStopKeepsAcknowledgedCursorAndDoesNotReportDone(t *testing.T)
 	}
 }
 
+func TestLogCatchupDoesNotReportDoneBeforeCursorSave(t *testing.T) {
+	c, conn, peer := clientFlowPair(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "acl.log")
+	if err := os.WriteFile(path, []byte("[ACL][Blocked] synthetic\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	blocker := filepath.Join(dir, "not-a-directory")
+	if err := os.WriteFile(blocker, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	store := &svclogs.CursorStore{Path: filepath.Join(blocker, "cursor.json"), Journal: map[string]string{}}
+	c.Collector = &svclogs.Collector{Store: store, Units: map[string]string{}, ACL: &svclogs.ACLFileReader{Path: path}}
+	done := make(chan error, 1)
+	go func() { done <- c.syncOnce(conn, 0, "") }()
+	batch := delivery(t, peer)
+	if batch.Done {
+		t.Error("completion announced before cursor save")
+	}
+	c.acceptLogsAck(conn, batch.ID)
+	if err := <-done; err == nil {
+		t.Fatal("cursor-save failure reported success")
+	}
+	if store.ACLOffset != 0 || store.ACLIdentity != "" {
+		t.Fatal("failed save advanced in-memory cursor")
+	}
+}
+
 func TestACKKindsCannotReleaseOtherDeliveryAndCanceledSendDoesNotWrite(t *testing.T) {
 	c, conn, _ := clientFlowPair(t)
 	logID := "log:" + strings.Repeat("a", 32)
@@ -264,10 +292,15 @@ func TestRequestedLogFetchCarriesCorrelationThroughDurableAck(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- c.syncOnce(conn, 0, requestID) }()
 	batch := delivery(t, peer)
-	if batch.RequestID != requestID || !batch.Done || store.ACLOffset != 0 {
+	if batch.RequestID != requestID || batch.Done || store.ACLOffset != 0 {
 		t.Fatal("fetch lost its correlation or advanced before ACK")
 	}
 	c.acceptLogsAck(conn, batch.ID)
+	completion := delivery(t, peer)
+	if !completion.Done || completion.RequestID != requestID || store.ACLOffset == 0 {
+		t.Fatal("completion preceded cursor save or lost correlation")
+	}
+	c.acceptLogsAck(conn, completion.ID)
 	if err := <-done; err != nil || store.ACLOffset == 0 {
 		t.Fatalf("acknowledged fetch did not advance cursor: %v", err)
 	}
