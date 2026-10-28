@@ -65,6 +65,33 @@ func TestLiveACLCallbackAdvancesReaderOnlyAfterSuccessfulCommit(t *testing.T) {
 	}
 }
 
+func TestLiveACLTruncatedFileResetsOffsetThroughAcknowledgedPrefix(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acl.log")
+	prefix := strings.Repeat("ordinary line\n", maxACLReadBytes/len("ordinary line\n")+2)
+	if err := os.WriteFile(path, []byte(prefix+"[ACL][Blocked] after truncation\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	store := &CursorStore{Journal: map[string]string{}, ACLOffset: 3 * maxACLReadBytes}
+	follow := &Follow{ACL: &ACLFileReader{Path: path}, Store: store, Sink: func(agentws.LogsBatch) error { return errors.New("unacknowledged") }}
+	state := &liveState{rate: 50}
+	follow.pollACL(state)
+	if !state.hasACL || len(state.buf) != 0 || state.aclOff <= 0 || state.aclOff >= store.ACLOffset {
+		t.Fatalf("truncated prefix did not stage reset: %+v", state)
+	}
+	if err := follow.emit(state); err == nil || store.ACLOffset != 3*maxACLReadBytes {
+		t.Fatal("failed ACK committed truncated offset", err)
+	}
+	follow.pollACL(state)
+	follow.Sink = func(agentws.LogsBatch) error { return nil }
+	if err := follow.emit(state); err != nil {
+		t.Fatal(err)
+	}
+	follow.pollACL(state)
+	if len(state.buf) != 1 || state.buf[0].Line != "[ACL][Blocked] after truncation" {
+		t.Fatalf("event after truncated prefix unavailable: %+v", state)
+	}
+}
+
 func TestLiveACLRateLimitDefersUnreadRowsUntilAcknowledged(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "acl.log")
 	var lines []string

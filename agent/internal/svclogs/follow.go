@@ -283,7 +283,7 @@ func (f *Follow) pollACL(st *liveState) {
 	// Read only records that can enter this rate window. The rest stay behind
 	// the persisted offset for a later poll rather than being dropped.
 	lines, off, err := f.ACL.ReadNotable(remaining)
-	if err != nil || (len(lines) == 0 && off <= f.ACL.Offset) {
+	if err != nil || (len(lines) == 0 && off == f.ACL.Offset) {
 		return
 	}
 	for _, ln := range lines {
