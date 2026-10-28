@@ -51,6 +51,7 @@ type Client struct {
 	SelfUpdate            bool
 	Collector             *svclogs.Collector
 	Follow                *svclogs.Follow
+	ReadJournalAnchor     func(context.Context) (string, error)
 	OnUpdate              func(*agentws.AgentUpdate)
 	OnCatalog             func() error
 	Events                *agentevents.Store
@@ -363,7 +364,28 @@ func (c *Client) startLive(conn *websocket.Conn, sinceDays int, generation uint6
 	if !current {
 		return
 	}
-	// Seed catch-up once before follow.
+	// Capture a global source position before catchup. Follow replays from that
+	// position, covering the transition without relying on wall-clock order.
+	if c.ReadJournalAnchor == nil {
+		_ = conn.Close()
+		return
+	}
+	parent := c.liveCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	anchor, err := c.ReadJournalAnchor(parent)
+	if err != nil {
+		log.Printf("fireproxy-agent: live journal anchor unavailable")
+		c.mu.Lock()
+		current = c.conn == conn && c.liveGeneration == generation
+		c.mu.Unlock()
+		if current {
+			_ = conn.Close()
+		}
+		return
+	}
+	// Seed catch-up before follow.
 	if err := c.syncOnceWhile(conn, sinceDays, "", func() bool {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -407,15 +429,11 @@ func (c *Client) startLive(conn *websocket.Conn, sinceDays int, generation uint6
 		}
 		return err
 	}
-	parent := c.liveCtx
-	if parent == nil {
-		parent = context.Background()
-	}
 	c.mu.Lock()
 	current = c.conn == conn && c.liveGeneration == generation
 	busy := c.inflight
 	if current && !busy {
-		c.Follow.StartDelivery(parent, sink, commit, func(error) { _ = conn.Close() })
+		c.Follow.StartDeliveryAfter(parent, anchor, sink, commit, func(error) { _ = conn.Close() })
 	}
 	c.mu.Unlock()
 	if current && busy {

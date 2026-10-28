@@ -23,12 +23,13 @@ type BatchSink func(batch agentws.LogsBatch) error
 
 // Follow runs journalctl -f + ACL polling until Stop or ctx cancel.
 type Follow struct {
-	Units      map[string]string
-	ACL        *ACLFileReader
-	Store      *CursorStore
-	Sink       BatchSink
-	CommitACL  func(int64, string) error
-	RatePerSec int
+	Units       map[string]string
+	ACL         *ACLFileReader
+	Store       *CursorStore
+	Sink        BatchSink
+	CommitACL   func(int64, string) error
+	RatePerSec  int
+	AfterCursor string // global journal position observed before catchup; empty means retained beginning
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -50,7 +51,13 @@ func (f *Follow) Start(parent context.Context) {
 // StartDelivery binds callbacks to this run; reconnect cannot overwrite an old
 // worker's sink or cursor guard while it is finishing an outstanding delivery.
 func (f *Follow) StartDelivery(parent context.Context, sink func(context.Context, agentws.LogsBatch) error, commit func(int64, string) error, onFailure func(error)) {
-	ctx, worker, finish, ok := f.begin(parent, sink, commit)
+	f.StartDeliveryAfter(parent, f.AfterCursor, sink, commit, onFailure)
+}
+
+// StartDeliveryAfter follows from a journal position captured before catchup.
+// An empty cursor follows from the beginning of the retained journal.
+func (f *Follow) StartDeliveryAfter(parent context.Context, afterCursor string, sink func(context.Context, agentws.LogsBatch) error, commit func(int64, string) error, onFailure func(error)) {
+	ctx, worker, finish, ok := f.begin(parent, afterCursor, sink, commit)
 	if !ok {
 		return
 	}
@@ -61,7 +68,7 @@ func (f *Follow) StartDelivery(parent context.Context, sink func(context.Context
 		}
 	}()
 }
-func (f *Follow) begin(parent context.Context, sink func(context.Context, agentws.LogsBatch) error, commit func(int64, string) error) (context.Context, *Follow, func(), bool) {
+func (f *Follow) begin(parent context.Context, afterCursor string, sink func(context.Context, agentws.LogsBatch) error, commit func(int64, string) error) (context.Context, *Follow, func(), bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.active {
@@ -72,7 +79,7 @@ func (f *Follow) begin(parent context.Context, sink func(context.Context, agentw
 	f.cancel = cancel
 	f.done = done
 	f.active = true
-	worker := &Follow{Units: f.Units, ACL: f.ACL, Store: f.Store, Sink: func(b agentws.LogsBatch) error {
+	worker := &Follow{Units: f.Units, ACL: f.ACL, Store: f.Store, AfterCursor: afterCursor, Sink: func(b agentws.LogsBatch) error {
 		if sink != nil {
 			return sink(ctx, b)
 		}
@@ -121,10 +128,7 @@ func (f *Follow) run(ctx context.Context) error {
 		rate = LiveRatePerSec
 	}
 
-	args := []string{"-f", "--no-pager", "-o", "json", "-n", "0"}
-	for u := range units {
-		args = append(args, "-u", u)
-	}
+	args := journalFollowArgs(units, f.AfterCursor)
 	cmd := exec.CommandContext(ctx, "journalctl", args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -194,6 +198,20 @@ func (f *Follow) run(ctx context.Context) error {
 			f.pollACL(st)
 		}
 	}
+}
+
+func journalFollowArgs(units map[string]string, afterCursor string) []string {
+	args := []string{"-f", "--no-pager", "--no-tail", "-o", "json"}
+	// The global anchor may not match a unit filter. Inclusive --cursor avoids
+	// skipping the first matching entry after that anchor; event IDs deduplicate
+	// any overlap with the preceding catchup.
+	if afterCursor != "" {
+		args = append(args, "--cursor", afterCursor)
+	}
+	for u := range units {
+		args = append(args, "-u", u)
+	}
+	return args
 }
 
 type liveState struct {

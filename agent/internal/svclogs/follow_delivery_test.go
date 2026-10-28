@@ -247,6 +247,35 @@ func TestLiveJournalBackpressureHonorsCancellation(t *testing.T) {
 	}
 }
 
+func TestJournalFollowOverlapsCatchupAndKeepsStableIdentity(t *testing.T) {
+	anchor := "s=synthetic;i=123"
+	units := map[string]string{"synthetic.service": "unbound"}
+	args := journalFollowArgs(units, anchor)
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "--no-tail") || !strings.Contains(joined, "--cursor "+anchor) || strings.Contains(joined, "--after-cursor") || strings.Contains(joined, "-n 0") {
+		t.Fatal("follow can skip transition events", args)
+	}
+	follow := &Follow{Units: units}
+	_, worker, finish, ok := follow.begin(context.Background(), anchor, nil, nil)
+	if !ok || worker.AfterCursor != anchor {
+		t.Fatal("overlap was not bound to worker")
+	}
+	finish()
+	emptyArgs := strings.Join(journalFollowArgs(units, ""), " ")
+	if !strings.Contains(emptyArgs, "--no-tail") || strings.Contains(emptyArgs, "--cursor") || strings.Contains(emptyArgs, "-n 0") {
+		t.Fatal("empty journal fallback skips retained entries", emptyArgs)
+	}
+	seedRow := `{"__CURSOR":"seed-cursor","MESSAGE":"error seed","PRIORITY":"3","_SYSTEMD_UNIT":"synthetic.service"}`
+	gapRow := `{"__CURSOR":"gap-cursor","MESSAGE":"error transition","PRIORITY":"3","_SYSTEMD_UNIT":"synthetic.service"}`
+	reader := &JournalReader{Units: units, Run: func(string, string, int, int) (string, string, error) { return seedRow + "\n", "seed-cursor", nil }}
+	seed, _, err := reader.ReadUnit("synthetic.service", "", 7)
+	replayed := parseFollowJSON(seedRow, units)
+	gap := parseFollowJSON(gapRow, units)
+	if err != nil || len(seed) != 1 || replayed == nil || gap == nil || seed[0].EventID == "" || seed[0].EventID != replayed.EventID || gap.EventID == replayed.EventID {
+		t.Fatal("overlap identity cannot deduplicate seed or retain transition", seed, replayed, gap, err)
+	}
+}
+
 func TestLiveJournalBackpressurePropagatesDeliveryFailure(t *testing.T) {
 	follow := &Follow{Sink: func(agentws.LogsBatch) error { return errors.New("delivery failed") }}
 	state := &liveState{rate: 1, count: 1, window: time.Now(), buf: []agentws.LogLine{{Line: "first"}}}
@@ -298,7 +327,7 @@ func TestFollowStopCancelsPendingDeliveryAndSerializesRuns(t *testing.T) {
 	f := &Follow{}
 	entered := make(chan struct{})
 	done := make(chan struct{})
-	_, worker, finish, ok := f.begin(context.Background(), func(ctx context.Context, _ agentws.LogsBatch) error { close(entered); <-ctx.Done(); return ctx.Err() }, nil)
+	_, worker, finish, ok := f.begin(context.Background(), "", func(ctx context.Context, _ agentws.LogsBatch) error { close(entered); <-ctx.Done(); return ctx.Err() }, nil)
 	if !ok {
 		t.Fatal("initial run refused")
 	}
@@ -311,7 +340,7 @@ func TestFollowStopCancelsPendingDeliveryAndSerializesRuns(t *testing.T) {
 		}
 	}()
 	<-entered
-	if _, _, _, ok := f.begin(context.Background(), nil, nil); ok {
+	if _, _, _, ok := f.begin(context.Background(), "", nil, nil); ok {
 		t.Fatal("overlapping follow run")
 	}
 	stopped := make(chan struct{})
@@ -325,7 +354,7 @@ func TestFollowStopCancelsPendingDeliveryAndSerializesRuns(t *testing.T) {
 	if f.Active() {
 		t.Fatal("completed old run still active")
 	}
-	_, _, finishNext, ok := f.begin(context.Background(), nil, nil)
+	_, _, finishNext, ok := f.begin(context.Background(), "", nil, nil)
 	if !ok || !f.Active() {
 		t.Fatal("replacement run refused")
 	}

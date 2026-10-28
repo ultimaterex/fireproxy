@@ -130,6 +130,7 @@ func main() {
 	eventStore := &agentevents.Store{Path: filepath.Join(filepath.Dir(cfg.LogCursorPath), "agent-events.jsonl")}
 
 	ws := &wsclient.Client{
+		ReadJournalAnchor:     wsclient.ReadJournalAnchor,
 		EventSourceIdentityV1: true,
 		ScanSourceIdentityV1:  true,
 		ReadSourceIdentity: func(ctx context.Context) (sourceidentity.Snapshot, error) {

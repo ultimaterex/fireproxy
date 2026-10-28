@@ -308,6 +308,7 @@ func TestRequestedLogFetchCarriesCorrelationThroughDurableAck(t *testing.T) {
 
 func TestLiveStopDuringUnacknowledgedSeedCannotRestartFollow(t *testing.T) {
 	c, conn, peer := clientFlowPair(t)
+	c.ReadJournalAnchor = func(context.Context) (string, error) { return "synthetic-anchor", nil }
 	path := filepath.Join(t.TempDir(), "acl.log")
 	if err := os.WriteFile(path, []byte("[ACL][Blocked] seed\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -338,5 +339,71 @@ func TestLiveStopDuringUnacknowledgedSeedCannotRestartFollow(t *testing.T) {
 	// No worker was started, so the test never executes journalctl.
 	if store.ACLOffset == 0 {
 		t.Fatal("durable seed ACK was lost")
+	}
+}
+
+func TestLiveAnchorIsReadBeforeSeedAndFailureDoesNotStartSeed(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(fmt.Sprintf("failure-%v", fail), func(t *testing.T) {
+			c, conn, peer := clientFlowPair(t)
+			units := map[string]string{"a": "unbound"}
+			var order []string
+			c.ReadJournalAnchor = func(context.Context) (string, error) {
+				order = append(order, "anchor")
+				if fail {
+					return "", errors.New("secret")
+				}
+				return "synthetic-anchor", nil
+			}
+			c.Collector = &svclogs.Collector{Store: &svclogs.CursorStore{Journal: map[string]string{}}, Units: units, Journal: &svclogs.JournalReader{Units: units, Run: func(string, string, int, int) (string, string, error) {
+				order = append(order, "seed")
+				return "", "", nil
+			}}}
+			c.liveGeneration = 1
+			done := make(chan struct{})
+			go func() { c.startLive(conn, 0, 1); close(done) }()
+			if !fail {
+				for i := 0; i < 2; i++ {
+					batch := delivery(t, peer)
+					c.acceptLogsAck(conn, batch.ID)
+				}
+			}
+			select {
+			case <-done:
+			case <-time.After(time.Second):
+				t.Fatal("seed stuck")
+			}
+			want := "anchor,seed"
+			if fail {
+				want = "anchor"
+			}
+			if strings.Join(order, ",") != want {
+				t.Fatal("anchor ordering", order)
+			}
+		})
+	}
+}
+
+func TestLiveStopWhileReadingAnchorPreventsSeed(t *testing.T) {
+	c, conn, _ := clientFlowPair(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	c.ReadJournalAnchor = func(context.Context) (string, error) { close(started); <-release; return "synthetic-anchor", nil }
+	units := map[string]string{"a": "unbound"}
+	c.Collector = &svclogs.Collector{Store: &svclogs.CursorStore{Journal: map[string]string{}}, Units: units, Journal: &svclogs.JournalReader{Units: units, Run: func(string, string, int, int) (string, string, error) {
+		t.Error("stopped seed read source")
+		return "", "", nil
+	}}}
+	c.liveGeneration = 1
+	done := make(chan struct{})
+	go func() { c.startLive(conn, 0, 1); close(done) }()
+	<-started
+	c.mu.Lock()
+	c.liveGeneration++
+	c.mu.Unlock()
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("stale anchor did not stop")
 	}
 }
