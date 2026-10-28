@@ -208,6 +208,56 @@ func TestLiveACLRateLimitDefersUnreadRowsUntilAcknowledged(t *testing.T) {
 	}
 }
 
+func TestLiveJournalRateLimitBackpressuresWithoutDropping(t *testing.T) {
+	var delivered []string
+	follow := &Follow{Sink: func(batch agentws.LogsBatch) error {
+		for _, line := range batch.Lines {
+			delivered = append(delivered, line.EventID)
+		}
+		return nil
+	}}
+	state := &liveState{rate: 1}
+	first := agentws.LogLine{EventID: "journal:first", Line: "first"}
+	second := agentws.LogLine{EventID: "journal:second", Line: "second"}
+	if err := follow.acceptJournal(context.Background(), state, first); err != nil {
+		t.Fatal(err)
+	}
+	state.window = time.Now().Add(-time.Second + 20*time.Millisecond)
+	if err := follow.acceptJournal(context.Background(), state, second); err != nil {
+		t.Fatal(err)
+	}
+	if err := follow.emit(state); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(delivered, ",") != "journal:first,journal:second" || state.dropped != 0 {
+		t.Fatal("rate limit lost or reordered events", delivered, state.dropped)
+	}
+}
+
+func TestLiveJournalBackpressureHonorsCancellation(t *testing.T) {
+	follow := &Follow{Sink: func(agentws.LogsBatch) error { return nil }}
+	state := &liveState{rate: 1, count: 1, window: time.Now(), buf: []agentws.LogLine{{Line: "first"}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := follow.acceptJournal(ctx, state, agentws.LogLine{Line: "second"}); !errors.Is(err, context.Canceled) {
+		t.Fatal("backpressure did not stop", err)
+	}
+	if len(state.buf) != 0 {
+		t.Fatal("undelivered row entered buffer after cancellation")
+	}
+}
+
+func TestLiveJournalBackpressurePropagatesDeliveryFailure(t *testing.T) {
+	follow := &Follow{Sink: func(agentws.LogsBatch) error { return errors.New("delivery failed") }}
+	state := &liveState{rate: 1, count: 1, window: time.Now(), buf: []agentws.LogLine{{Line: "first"}}}
+	if err := follow.acceptJournal(context.Background(), state, agentws.LogLine{Line: "second"}); err == nil {
+		t.Fatal("failed flush was ignored")
+	}
+	if len(state.buf) != 0 || state.dropped != 0 {
+		t.Fatal("later row was incorrectly accepted or counted as delivered")
+	}
+}
+
 func TestFailedLiveACLDeliveryCannotAdvanceOnLaterJournalACK(t *testing.T) {
 	store := &CursorStore{}
 	fail := true

@@ -178,7 +178,9 @@ func (f *Follow) run(ctx context.Context) error {
 			}
 			return fmt.Errorf("journal follow ended")
 		case ln := <-lineCh:
-			st.accept(ln)
+			if err := f.acceptJournal(ctx, st, ln); err != nil {
+				return err
+			}
 			if len(st.buf) >= 50 {
 				if err := f.emit(st); err != nil {
 					return err
@@ -206,18 +208,41 @@ type liveState struct {
 	hasACL      bool
 }
 
-func (s *liveState) accept(ln agentws.LogLine) {
+func (s *liveState) accept(ln agentws.LogLine) bool {
 	now := time.Now()
 	if s.window.IsZero() || now.Sub(s.window) >= time.Second {
 		s.window = now
 		s.count = 0
 	}
 	if s.count >= s.rate {
-		s.dropped++
-		return
+		return false
 	}
 	s.count++
 	s.buf = append(s.buf, ln)
+	return true
+}
+
+// Keep the journal pipe backpressured when the live window is full instead of
+// discarding rows. Flush the prior window first and honor cancellation while
+// waiting; reconnect catchup remains the fallback if the worker exits.
+func (f *Follow) acceptJournal(ctx context.Context, st *liveState, ln agentws.LogLine) error {
+	for !st.accept(ln) {
+		if err := f.emit(st); err != nil {
+			return err
+		}
+		delay := time.Until(st.window.Add(time.Second))
+		if delay <= 0 {
+			continue
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return nil
 }
 
 func (f *Follow) emit(st *liveState) error {
@@ -293,7 +318,9 @@ func (f *Follow) pollACL(st *liveState) {
 		return
 	}
 	for _, ln := range lines {
-		st.accept(ln)
+		if !st.accept(ln) {
+			return
+		}
 	}
 	st.aclOff = off
 	st.aclIdentity = f.ACL.ReadIdentity
