@@ -172,3 +172,31 @@ func TestACLPartialTailWaitsForCompleteLineAndPreservesRetryIdentity(t *testing.
 		})
 	}
 }
+
+func TestACLZeroOffsetRetryDoesNotSkipEarlierEventsAfterGrowth(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acl.log")
+	first := "[ACL][Blocked] earliest\n"
+	if err := os.WriteFile(path, []byte(first), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reader := &ACLFileReader{Path: path}
+	rows, _, err := reader.ReadNotable(1)
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	id := rows[0].EventID
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString(strings.Repeat("ordinary line\n", 21000) + "[ACL][Blocked] later\n")
+	closeErr := f.Close()
+	if err != nil || closeErr != nil {
+		t.Fatal(err, closeErr)
+	}
+	// Simulate a lost acknowledgement: the persisted offset is still zero.
+	retry, offset, err := reader.ReadNotable(1)
+	if err != nil || len(retry) != 1 || retry[0].Line != "[ACL][Blocked] earliest" || retry[0].EventID != id || offset != int64(len(first)) {
+		t.Fatalf("unacknowledged event skipped after growth: %+v offset %d err %v", retry, offset, err)
+	}
+}

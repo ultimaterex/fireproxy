@@ -38,9 +38,6 @@ func (r *ACLFileReader) ReadNotable(max int) (lines []agentws.LogLine, newOffset
 	if size < off {
 		off = 0
 	}
-	if off == 0 && size > ACLTailBytes {
-		off = size - ACLTailBytes
-	}
 	if _, err := f.Seek(off, 0); err != nil {
 		return nil, off, err
 	}
