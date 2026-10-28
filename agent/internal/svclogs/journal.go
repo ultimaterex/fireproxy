@@ -30,9 +30,10 @@ type JournalRunner func(unit, afterCursor string, sinceDays, limit int) (stdout 
 
 // JournalReader pulls quiet lines from pinned units via an injectable runner.
 type JournalReader struct {
-	Units map[string]string // unit → source
-	Run   JournalRunner
-	Limit int // per-unit line fetch before filter; default 200
+	Units     map[string]string // unit → source
+	Run       JournalRunner
+	Limit     int  // per-unit line fetch before filter; default 200
+	readCount *int // optional per-call raw row count for bounded catchup
 }
 
 type journalJSON struct {
@@ -79,6 +80,9 @@ func (j *JournalReader) ReadUnit(unit, afterCursor string, sinceDays int) (lines
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
 			continue
+		}
+		if j.readCount != nil {
+			*j.readCount = *j.readCount + 1
 		}
 		var row journalJSON
 		if err := json.Unmarshal([]byte(line), &row); err != nil {

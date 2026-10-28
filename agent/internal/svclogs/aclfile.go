@@ -19,6 +19,7 @@ type ACLFileReader struct {
 	Offset        int64
 	SavedIdentity string // identity associated with the acknowledged offset
 	ReadIdentity  string // identity observed during the latest read, pending ACK
+	ReadMore      bool   // complete progress was made while bytes remain
 }
 
 // ReadNotable returns new notable lines and the offset after a successful read.
@@ -38,6 +39,7 @@ func (r *ACLFileReader) ReadNotable(max int) (lines []agentws.LogLine, newOffset
 	}
 	identity := aclFileIdentity(f, fi)
 	r.ReadIdentity = identity
+	r.ReadMore = false
 	size := fi.Size()
 	off := r.Offset
 	if size < off || r.SavedIdentity != "" && identity != "" && r.SavedIdentity != identity {
@@ -81,6 +83,13 @@ func (r *ACLFileReader) ReadNotable(max int) (lines []agentws.LogLine, newOffset
 	if err := sc.Err(); err != nil {
 		return lines, off, err
 	}
+	// Include growth during the read in the bounded catchup decision.
+	if latest, err := f.Stat(); err == nil {
+		size = latest.Size()
+	} else {
+		return lines, off, err
+	}
+	r.ReadMore = consumed > off && consumed < size
 	return lines, consumed, nil
 }
 

@@ -118,6 +118,92 @@ func TestLogDeliveryCancellationAndBusySyncDoNotCommit(t *testing.T) {
 	}
 }
 
+func TestLogCatchupDrainsCappedJournalBeforeCompletion(t *testing.T) {
+	c, conn, peer := clientFlowPair(t)
+	store := &svclogs.CursorStore{Journal: map[string]string{"a": "start"}}
+	units := map[string]string{"a": "unbound"}
+	c.Collector = &svclogs.Collector{Store: store, Units: units, Journal: &svclogs.JournalReader{Units: units, Limit: 1, Run: func(_ string, after string, _ int, _ int) (string, string, error) {
+		n := 0
+		if after != "start" {
+			if _, err := fmt.Sscanf(after, "c%d", &n); err != nil {
+				return "", "", err
+			}
+		}
+		if n >= 3 {
+			return "", after, nil
+		}
+		n++
+		return fmt.Sprintf(`{"__CURSOR":"c%d","MESSAGE":"error %d","PRIORITY":"3"}`+"\n", n, n), fmt.Sprintf("c%d", n), nil
+	}}}
+	done := make(chan error, 1)
+	go func() { done <- c.syncOnce(conn, 0, "") }()
+	var seen []string
+	for i := 0; i < 5; i++ {
+		batch := delivery(t, peer)
+		for _, line := range batch.Lines {
+			seen = append(seen, line.Line)
+		}
+		c.acceptLogsAck(conn, batch.ID)
+		if batch.Done {
+			break
+		}
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(seen, ",") != "error 1,error 2,error 3" || store.Journal["a"] != "c3" {
+		t.Fatal("capped backlog not delivered", seen, store.Journal)
+	}
+}
+
+func TestLogCatchupRoundLimitReportsIncompleteAfterAcknowledgedProgress(t *testing.T) {
+	c, conn, peer := clientFlowPair(t)
+	store := &svclogs.CursorStore{Journal: map[string]string{"a": "start"}}
+	units := map[string]string{"a": "unbound"}
+	c.Collector = &svclogs.Collector{Store: store, Units: units, Journal: &svclogs.JournalReader{Units: units, Limit: 1, Run: func(_ string, after string, _ int, _ int) (string, string, error) {
+		n := 0
+		if after != "start" {
+			if _, err := fmt.Sscanf(after, "c%d", &n); err != nil {
+				return "", "", err
+			}
+		}
+		n++
+		return fmt.Sprintf(`{"__CURSOR":"c%d","MESSAGE":"error %d","PRIORITY":"3"}`+"\n", n, n), fmt.Sprintf("c%d", n), nil
+	}}}
+	done := make(chan error, 1)
+	go func() { done <- c.syncOnce(conn, 0, "") }()
+	for i := 0; i < maxLogCatchupRounds; i++ {
+		batch := delivery(t, peer)
+		if batch.Done {
+			t.Fatal("incomplete catchup reported completion")
+		}
+		c.acceptLogsAck(conn, batch.ID)
+	}
+	if err := <-done; err == nil || store.Journal["a"] != fmt.Sprintf("c%d", maxLogCatchupRounds) {
+		t.Fatal("bounded catchup lost progress or reported success", err, store.Journal)
+	}
+}
+
+func TestLogCatchupStopKeepsAcknowledgedCursorAndDoesNotReportDone(t *testing.T) {
+	c, conn, peer := clientFlowPair(t)
+	store := &svclogs.CursorStore{Journal: map[string]string{"a": "start"}}
+	units := map[string]string{"a": "unbound"}
+	c.Collector = &svclogs.Collector{Store: store, Units: units, Journal: &svclogs.JournalReader{Units: units, Limit: 1, Run: func(_ string, after string, _ int, _ int) (string, string, error) {
+		return `{"__CURSOR":"c1","MESSAGE":"error one","PRIORITY":"3"}` + "\n", "c1", nil
+	}}}
+	checks := 0
+	done := make(chan error, 1)
+	go func() { done <- c.syncOnceWhile(conn, 0, "", func() bool { checks++; return checks == 1 }) }()
+	batch := delivery(t, peer)
+	if batch.Done {
+		t.Fatal("unread source reported complete")
+	}
+	c.acceptLogsAck(conn, batch.ID)
+	if err := <-done; !errors.Is(err, context.Canceled) || store.Journal["a"] != "c1" {
+		t.Fatal("stop lost acknowledged progress", err, store.Journal)
+	}
+}
+
 func TestACKKindsCannotReleaseOtherDeliveryAndCanceledSendDoesNotWrite(t *testing.T) {
 	c, conn, _ := clientFlowPair(t)
 	logID := "log:" + strings.Repeat("a", 32)

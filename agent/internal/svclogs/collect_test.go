@@ -20,6 +20,28 @@ func TestCollectSourceFailureIsNotEmptySuccess(t *testing.T) {
 	}
 }
 
+func TestCollectFilteredFullJournalPageStillRequestsCatchup(t *testing.T) {
+	store := &CursorStore{Journal: map[string]string{"a": "start"}}
+	units := map[string]string{"a": "unbound"}
+	c := &Collector{Store: store, Units: units, Journal: &JournalReader{Units: units, Limit: 1, Run: func(_ string, after string, _ int, _ int) (string, string, error) {
+		if after == "start" {
+			return `{"__CURSOR":"c1","MESSAGE":"ordinary","PRIORITY":"6"}` + "\n", "c1", nil
+		}
+		return `{"__CURSOR":"c2","MESSAGE":"error later","PRIORITY":"3"}` + "\n", "c2", nil
+	}}}
+	first, pending, err := c.Collect(1)
+	if err != nil || len(first) != 1 || len(first[0].Lines) != 0 || !pending.More || pending.Journal["a"] != "c1" {
+		t.Fatalf("filtered page falsely finished: %+v %+v %v", first, pending, err)
+	}
+	if err := c.ApplyCursors(pending); err != nil {
+		t.Fatal(err)
+	}
+	next, _, err := c.Collect(1)
+	if err != nil || len(next) != 1 || len(next[0].Lines) != 1 || next[0].Lines[0].Line != "error later" {
+		t.Fatalf("later event unavailable: %+v %v", next, err)
+	}
+}
+
 func TestCollectBatchLimitDefersSourceCursorsUntilTheirRecordsFit(t *testing.T) {
 	store := &CursorStore{Journal: map[string]string{"a": "start", "b": "start"}}
 	aclPath := filepath.Join(t.TempDir(), "acl.log")
@@ -42,14 +64,14 @@ func TestCollectBatchLimitDefersSourceCursorsUntilTheirRecordsFit(t *testing.T) 
 	if err != nil || len(batches) != 1 || len(batches[0].Lines) != 200 {
 		t.Fatalf("first batch %d %v", len(batches), err)
 	}
-	if pending.Journal["a"] != "a-199" || pending.Journal["b"] != "start" || pending.ACLOffset != 0 {
+	if pending.Journal["a"] != "a-199" || pending.Journal["b"] != "start" || pending.ACLOffset != 0 || !pending.More {
 		t.Fatalf("deferred sources advanced: %+v", pending)
 	}
 	if err := c.ApplyCursors(pending); err != nil {
 		t.Fatal(err)
 	}
 	_, pending, err = c.Collect(1)
-	if err != nil || pending.Journal["b"] != "b-199" || pending.ACLOffset != 0 {
+	if err != nil || pending.Journal["b"] != "b-199" || pending.ACLOffset != 0 || !pending.More {
 		t.Fatalf("second source not delivered: %+v %v", pending, err)
 	}
 	if err := c.ApplyCursors(pending); err != nil {

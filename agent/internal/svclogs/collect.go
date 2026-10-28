@@ -99,10 +99,13 @@ func (c *Collector) Collect(maxBatches int) (batches []agentws.LogsBatch, pendin
 			}
 			var lines []agentws.LogLine
 			var cur string
+			count := 0
 			accepted := false
 			for {
 				reader := *c.Journal
 				reader.Limit = limit
+				count = 0
+				reader.readCount = &count
 				var rerr error
 				lines, cur, rerr = reader.ReadUnit(unit, after, sinceDays)
 				if rerr != nil {
@@ -118,7 +121,11 @@ func (c *Collector) Collect(maxBatches int) (batches []agentws.LogsBatch, pendin
 				limit = (limit + 1) / 2
 			}
 			if !accepted {
+				pending.More = true
 				continue
+			}
+			if count >= limit {
+				pending.More = true
 			}
 			all = append(all, lines...)
 			if cur != "" && cur != CursorNow {
@@ -152,9 +159,13 @@ func (c *Collector) Collect(maxBatches int) (batches []agentws.LogsBatch, pendin
 				if c.ACL.ReadIdentity != "" {
 					pending.ACLIdentity = c.ACL.ReadIdentity
 				}
+				if c.ACL.ReadMore {
+					pending.More = true
+				}
 				break
 			}
 			if limit <= 1 {
+				pending.More = true
 				break
 			}
 			limit = (limit + 1) / 2
@@ -188,6 +199,7 @@ type PendingCursors struct {
 	Journal     map[string]string
 	ACLOffset   int64
 	ACLIdentity string
+	More        bool // a bounded source may have unread records
 }
 
 func (c *Collector) ApplyCursors(p *PendingCursors) error {

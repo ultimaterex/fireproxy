@@ -117,6 +117,14 @@ func (c *Client) HourlySync() {
 }
 
 func (c *Client) syncOnce(conn *websocket.Conn, sinceDays int, requestID string) error {
+	return c.syncOnceWhile(conn, sinceDays, requestID, nil)
+}
+
+// Catchup is bounded per round and per invocation. If the source remains busy,
+// report incomplete and reconnect rather than claiming a finished seed.
+const maxLogCatchupRounds = 32
+
+func (c *Client) syncOnceWhile(conn *websocket.Conn, sinceDays int, requestID string, keepGoing func() bool) error {
 	if requestID != "" {
 		if len(requestID) != 32 {
 			return fmt.Errorf("invalid log request identity")
@@ -146,23 +154,37 @@ func (c *Client) syncOnce(conn *websocket.Conn, sinceDays int, requestID string)
 		c.mu.Unlock()
 	}()
 
-	if c.Collector == nil {
-		return nil
+	if c.Collector == nil || c.Collector.Store == nil {
+		return fmt.Errorf("log collector unavailable")
 	}
 	if sinceDays > 0 {
 		c.Collector.SinceDays = sinceDays
 	}
-	batches, pending, err := c.Collector.Collect(svclogs.MaxBatchesPerInvocation)
-	if err != nil {
-		return err
-	}
-	for _, b := range batches {
-		b.RequestID = requestID
-		if err := c.sendBatch(conn, b); err != nil {
+	for round := 0; round < maxLogCatchupRounds; round++ {
+		if keepGoing != nil && !keepGoing() {
+			return context.Canceled
+		}
+		batches, pending, err := c.Collector.Collect(svclogs.MaxBatchesPerInvocation)
+		if err != nil {
 			return err
 		}
+		for _, b := range batches {
+			b.RequestID = requestID
+			if pending.More {
+				b.Done = false
+			}
+			if err := c.sendBatch(conn, b); err != nil {
+				return err
+			}
+		}
+		if err := c.applyLogCursors(conn, pending); err != nil {
+			return err
+		}
+		if !pending.More {
+			return nil
+		}
 	}
-	return c.applyLogCursors(conn, pending)
+	return fmt.Errorf("log catchup remains incomplete")
 }
 
 func (c *Client) session(ctx context.Context) error {
@@ -337,7 +359,11 @@ func (c *Client) startLive(conn *websocket.Conn, sinceDays int, generation uint6
 		return
 	}
 	// Seed catch-up once before follow.
-	if err := c.syncOnce(conn, sinceDays, ""); err != nil {
+	if err := c.syncOnceWhile(conn, sinceDays, "", func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.conn == conn && c.liveGeneration == generation
+	}); err != nil {
 		log.Printf("fireproxy-agent: live seed: %v", err)
 		c.mu.Lock()
 		current = c.conn == conn && c.liveGeneration == generation

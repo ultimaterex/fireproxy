@@ -210,7 +210,7 @@ func TestACLBoundedOrdinaryPrefixKeepsLaterEventUntilAcknowledged(t *testing.T) 
 	store := &CursorStore{Journal: map[string]string{}}
 	collector := &Collector{ACL: &ACLFileReader{Path: path}, Store: store}
 	first, pending, err := collector.Collect(1)
-	if err != nil || len(first) != 1 || len(first[0].Lines) != 0 || pending.ACLOffset <= 0 || pending.ACLOffset > maxACLReadBytes || store.ACLOffset != 0 {
+	if err != nil || len(first) != 1 || len(first[0].Lines) != 0 || pending.ACLOffset <= 0 || pending.ACLOffset > maxACLReadBytes || store.ACLOffset != 0 || !pending.More {
 		t.Fatalf("first %+v %+v %v", first, pending, err)
 	}
 	retry, again, err := collector.Collect(1)
@@ -221,7 +221,7 @@ func TestACLBoundedOrdinaryPrefixKeepsLaterEventUntilAcknowledged(t *testing.T) 
 		t.Fatal(err)
 	}
 	next, final, err := collector.Collect(1)
-	if err != nil || len(next) != 1 || len(next[0].Lines) != 1 || next[0].Lines[0].Line != "[ACL][Blocked] later" || final.ACLOffset != int64(len(prefix+"[ACL][Blocked] later\n")) {
+	if err != nil || len(next) != 1 || len(next[0].Lines) != 1 || next[0].Lines[0].Line != "[ACL][Blocked] later" || final.ACLOffset != int64(len(prefix+"[ACL][Blocked] later\n")) || final.More {
 		t.Fatalf("later event %+v %+v %v", next, final, err)
 	}
 }
