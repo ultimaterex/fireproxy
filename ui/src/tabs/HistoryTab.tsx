@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { ChevronDown, History, RefreshCw } from 'lucide-react'
@@ -45,6 +45,7 @@ export function HistoryTab({ timeZone }: { timeZone?: string } = {}) {
   const [error, setError] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(false)
   const [expanded, setExpanded] = useNavigationViewState<Record<number, boolean>>('history.expanded', {})
+  const requestGeneration = useRef(0)
 
   const actionOptions = useMemo(() => {
     if (!scheme) {
@@ -78,47 +79,57 @@ export function HistoryTab({ timeZone }: { timeZone?: string } = {}) {
         events?: ControlEvent[]
         actions?: Record<string, string[]>
       }
-      if (body.actions) {
-        setActionsByScheme(body.actions)
-        setActionsLoaded(true)
-      }
-      return body.events ?? []
+      return body
     },
     [scheme, action, actorKind, result, serverQ],
   )
 
   const load = useCallback(async () => {
+    const generation = ++requestGeneration.current
     setBusy(true)
+    setLoadingMore(false)
     setError(null)
     try {
-      const rows = await fetchPage(0)
+      const body = await fetchPage(0)
+      if (generation !== requestGeneration.current) return
+      if (body.actions) { setActionsByScheme(body.actions); setActionsLoaded(true) }
+      const rows = body.events ?? []
       setEvents(rows)
       setHasMore(rows.length >= PAGE)
     } catch (e) {
+      if (generation !== requestGeneration.current) return
       setError(e instanceof Error ? e.message : 'failed')
     } finally {
-      setBusy(false)
-      setInitialLoading(false)
+      if (generation === requestGeneration.current) {
+        setBusy(false)
+        setInitialLoading(false)
+      }
     }
   }, [fetchPage])
 
   useEffect(() => {
     void load()
+    return () => { requestGeneration.current++ }
   }, [load])
 
   const loadMore = async () => {
     const last = events[events.length - 1]
-    if (!last || loadingMore) return
+    if (!last || loadingMore || busy) return
+    const generation = requestGeneration.current
     setLoadingMore(true)
     setError(null)
     try {
-      const rows = await fetchPage(last.id)
+      const body = await fetchPage(last.id)
+      if (generation !== requestGeneration.current) return
+      if (body.actions) { setActionsByScheme(body.actions); setActionsLoaded(true) }
+      const rows = body.events ?? []
       setEvents((prev) => [...prev, ...rows])
       setHasMore(rows.length >= PAGE)
     } catch (e) {
+      if (generation !== requestGeneration.current) return
       setError(e instanceof Error ? e.message : 'failed')
     } finally {
-      setLoadingMore(false)
+      if (generation === requestGeneration.current) setLoadingMore(false)
     }
   }
 
