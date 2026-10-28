@@ -12,6 +12,59 @@ import (
 	"time"
 )
 
+func TestLiveACLOrdinaryPrefixWaitsForAcknowledgement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acl.log")
+	prefix := strings.Repeat("ordinary line\n", maxACLReadBytes/len("ordinary line\n")+2)
+	if err := os.WriteFile(path, []byte(prefix+"[ACL][Blocked] later\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	store := &CursorStore{Journal: map[string]string{}}
+	follow := &Follow{ACL: &ACLFileReader{Path: path}, Store: store}
+	state := &liveState{rate: 50}
+	follow.pollACL(state)
+	if !state.hasACL || len(state.buf) != 0 || state.aclOff <= 0 || state.aclOff > maxACLReadBytes {
+		t.Fatalf("prefix not staged: %+v", state)
+	}
+	follow.Sink = func(agentws.LogsBatch) error { return errors.New("unacknowledged") }
+	if follow.emit(state) == nil || store.ACLOffset != 0 {
+		t.Fatal("failed empty batch advanced offset")
+	}
+	follow.pollACL(state)
+	follow.Sink = func(batch agentws.LogsBatch) error {
+		if len(batch.Lines) != 0 {
+			t.Fatal("expected empty batch")
+		}
+		return nil
+	}
+	if err := follow.emit(state); err != nil || store.ACLOffset <= 0 {
+		t.Fatal("acknowledged prefix not committed", err)
+	}
+	follow.pollACL(state)
+	if len(state.buf) != 1 || state.buf[0].Line != "[ACL][Blocked] later" {
+		t.Fatalf("later event lost: %+v", state)
+	}
+}
+
+func TestLiveACLCallbackAdvancesReaderOnlyAfterSuccessfulCommit(t *testing.T) {
+	reader := &ACLFileReader{Offset: 10}
+	follow := &Follow{ACL: reader, Sink: func(agentws.LogsBatch) error { return nil }}
+	state := &liveState{hasACL: true, aclOff: 20}
+	follow.CommitACL = func(int64) error { return errors.New("save failed") }
+	if follow.emit(state) == nil || reader.Offset != 10 {
+		t.Fatal("failed commit changed reader")
+	}
+	state.hasACL = true
+	follow.CommitACL = func(offset int64) error {
+		if offset != 20 {
+			t.Fatal(offset)
+		}
+		return nil
+	}
+	if err := follow.emit(state); err != nil || reader.Offset != 20 {
+		t.Fatal("successful commit did not advance reader", err)
+	}
+}
+
 func TestLiveACLRateLimitDefersUnreadRowsUntilAcknowledged(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "acl.log")
 	var lines []string

@@ -220,7 +220,7 @@ func (s *liveState) accept(ln agentws.LogLine) {
 }
 
 func (f *Follow) emit(st *liveState) error {
-	if len(st.buf) == 0 {
+	if len(st.buf) == 0 && !st.hasACL {
 		return nil
 	}
 	st.seq++
@@ -243,12 +243,20 @@ func (f *Follow) emit(st *liveState) error {
 			return err
 		}
 	}
-	if hasACL && f.CommitACL != nil {
-		return f.CommitACL(aclOff)
-	}
-	if hasACL && f.Store != nil {
-		f.Store.ACLOffset = aclOff
-		return f.Store.Save()
+	if hasACL {
+		if f.CommitACL != nil {
+			if err := f.CommitACL(aclOff); err != nil {
+				return err
+			}
+		} else if f.Store != nil {
+			f.Store.ACLOffset = aclOff
+			if err := f.Store.Save(); err != nil {
+				return err
+			}
+		}
+		if f.ACL != nil {
+			f.ACL.Offset = aclOff
+		}
 	}
 	return nil
 }
@@ -275,7 +283,7 @@ func (f *Follow) pollACL(st *liveState) {
 	// Read only records that can enter this rate window. The rest stay behind
 	// the persisted offset for a later poll rather than being dropped.
 	lines, off, err := f.ACL.ReadNotable(remaining)
-	if err != nil || len(lines) == 0 {
+	if err != nil || (len(lines) == 0 && off <= f.ACL.Offset) {
 		return
 	}
 	for _, ln := range lines {

@@ -200,3 +200,48 @@ func TestACLZeroOffsetRetryDoesNotSkipEarlierEventsAfterGrowth(t *testing.T) {
 		t.Fatalf("unacknowledged event skipped after growth: %+v offset %d err %v", retry, offset, err)
 	}
 }
+
+func TestACLBoundedOrdinaryPrefixKeepsLaterEventUntilAcknowledged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acl.log")
+	prefix := strings.Repeat("ordinary line\n", maxACLReadBytes/len("ordinary line\n")+2)
+	if err := os.WriteFile(path, []byte(prefix+"[ACL][Blocked] later\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	store := &CursorStore{Journal: map[string]string{}}
+	collector := &Collector{ACL: &ACLFileReader{Path: path}, Store: store}
+	first, pending, err := collector.Collect(1)
+	if err != nil || len(first) != 1 || len(first[0].Lines) != 0 || pending.ACLOffset <= 0 || pending.ACLOffset > maxACLReadBytes || store.ACLOffset != 0 {
+		t.Fatalf("first %+v %+v %v", first, pending, err)
+	}
+	retry, again, err := collector.Collect(1)
+	if err != nil || len(retry[0].Lines) != 0 || again.ACLOffset != pending.ACLOffset {
+		t.Fatalf("unacknowledged prefix changed %+v %+v %v", retry, again, err)
+	}
+	if err := collector.ApplyCursors(pending); err != nil {
+		t.Fatal(err)
+	}
+	next, final, err := collector.Collect(1)
+	if err != nil || len(next) != 1 || len(next[0].Lines) != 1 || next[0].Lines[0].Line != "[ACL][Blocked] later" || final.ACLOffset != int64(len(prefix+"[ACL][Blocked] later\n")) {
+		t.Fatalf("later event %+v %+v %v", next, final, err)
+	}
+}
+
+func TestACLReadBoundaryDoesNotConsumePartialEvent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acl.log")
+	line := "ordinary line\n"
+	prefix := strings.Repeat(line, (maxACLReadBytes-5)/len(line))
+	event := "[ACL][Blocked] " + strings.Repeat("x", 80) + "\n"
+	if err := os.WriteFile(path, []byte(prefix+event), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reader := &ACLFileReader{Path: path}
+	rows, offset, err := reader.ReadNotable(1)
+	if err != nil || len(rows) != 0 || offset != int64(len(prefix)) {
+		t.Fatalf("partial event consumed: %+v %d %v", rows, offset, err)
+	}
+	reader.Offset = offset
+	rows, offset, err = reader.ReadNotable(1)
+	if err != nil || len(rows) != 1 || rows[0].Line != strings.TrimSuffix(event, "\n") || offset != int64(len(prefix+event)) {
+		t.Fatalf("boundary event lost: %+v %d %v", rows, offset, err)
+	}
+}

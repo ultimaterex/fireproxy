@@ -12,6 +12,7 @@ const (
 	MaxLinesPerBatch        = 200
 	MaxBytesPerBatch        = 64 * 1024
 	MaxBatchesPerInvocation = 5
+	maxACLReadBytes         = 1024 * 1024
 )
 
 // Collector gathers quiet journal + ACL lines into capped batches.

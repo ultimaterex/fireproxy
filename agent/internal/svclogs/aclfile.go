@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -43,7 +44,9 @@ func (r *ACLFileReader) ReadNotable(max int) (lines []agentws.LogLine, newOffset
 	}
 	identity := aclFileIdentity(f, fi)
 	consumed := off
-	sc := bufio.NewScanner(f)
+	// Bound each invocation even when a file contains no notable rows. A partial
+	// line at this boundary is left for the next read, just as at file EOF.
+	sc := bufio.NewScanner(io.LimitReader(f, maxACLReadBytes))
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	// Scanner reads ahead. Track split advances, including CRLF, rather than the
 	// file descriptor position or stat size, so a capped batch leaves unread rows.
