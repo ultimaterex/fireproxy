@@ -88,6 +88,8 @@ export function HistoryTab({ timeZone }: { timeZone?: string } = {}) {
     const generation = ++requestGeneration.current
     setBusy(true)
     setLoadingMore(false)
+    setEvents([])
+    setHasMore(false)
     setError(null)
     try {
       const body = await fetchPage(0)
@@ -222,7 +224,7 @@ export function HistoryTab({ timeZone }: { timeZone?: string } = {}) {
 
       <Card className="gap-0 py-0">
         <CardContent className="max-h-[70vh] overflow-auto px-0 py-0">
-          {initialLoading && events.length === 0 ? (
+          {(initialLoading || busy) && events.length === 0 ? (
             <ContentSkeleton label="Loading history" />
           ) : showEvents.length === 0 ? (
             <p className="px-6 py-4 text-sm text-muted-foreground">{error ? 'History unavailable' : filtered ? 'No matching events' : 'No events'}</p>
