@@ -128,6 +128,63 @@ func TestScanRuntimeReadbackAndStaleReplay(t *testing.T) {
 	}
 }
 
+func TestScanControlsDoNotRequireWeeklySchedule(t *testing.T) {
+	for _, mode := range []string{"missing-policy", "custom-cadence", "missing-timezone"} {
+		t.Run(mode, func(t *testing.T) {
+			s, root := scanScheduleService(t)
+			switch mode {
+			case "missing-policy":
+				delete(root["policy"].(map[string]any), "weak_password_scan")
+			case "custom-cadence":
+				root["policy"].(map[string]any)["weak_password_scan"].(map[string]any)["cron"] = "0 0 * * *"
+			case "missing-timezone":
+				delete(root, "timezone")
+			}
+			view, err := s.GetScanPolicyControls(context.Background())
+			if err != nil || view.Context.Writable || !view.RuntimeWritable {
+				t.Fatalf("view %+v %v", view, err)
+			}
+			var selected *ScanTargetOverride
+			for i := range view.Scopes {
+				if view.Scopes[i].Kind == "device" {
+					selected = &view.Scopes[i]
+				}
+			}
+			if selected == nil || !selected.Writable {
+				t.Fatal("valid scoped input incorrectly depends on weekly schedule")
+			}
+			calls := 0
+			s.SetSendFn(func(_ context.Context, _ Creds, _ string, data map[string]any, _ string) (json.RawMessage, error) {
+				calls++
+				root["hosts"].([]any)[0].(map[string]any)["policy"].(map[string]any)["weak_password_scan"] = data["value"].(map[string]any)["weak_password_scan"]
+				return json.RawMessage(`{"code":200}`), nil
+			})
+			result, err := s.UpdateScanTargetOverride(context.Background(), ScanTargetOverridePatch{Revision: view.Revision, Kind: "device", ID: selected.ID, State: "exclude"})
+			if err != nil || !result.Changed || calls != 1 {
+				t.Fatalf("result %+v %v calls %d", result, err, calls)
+			}
+			view, err = s.GetScanPolicyControls(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.SetSendFn(func(_ context.Context, _ Creds, kind string, data map[string]any, target string) (json.RawMessage, error) {
+				calls++
+				if kind != MTypeCmd || target != "0.0.0.0" || data["item"] != "enableFeature" {
+					t.Fatal("unexpected runtime command", kind, data, target)
+				}
+				root["runtimeFeatures"].(map[string]any)["weak_password_scan"] = true
+				root["runtimeDynamicFeatures"] = map[string]any{"weak_password_scan": "1"}
+				return json.RawMessage(`{"code":200}`), nil
+			})
+			enabled := true
+			result, err = s.UpdateScanRuntime(context.Background(), ScanRuntimePatch{Revision: view.Revision, Enabled: &enabled})
+			if err != nil || !result.Changed || calls != 2 {
+				t.Fatalf("runtime result %+v %v calls %d", result, err, calls)
+			}
+		})
+	}
+}
+
 func TestScanRuntimeAmbiguousResultDoesNotConfirmOrRetry(t *testing.T) {
 	for _, mode := range []string{"transport", "ack", "no-readback", "scope-drift"} {
 		t.Run(mode, func(t *testing.T) {

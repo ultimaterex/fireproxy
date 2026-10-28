@@ -199,9 +199,6 @@ func (s *Service) readScanPolicyControls(ctx context.Context) (scanControlsRead,
 	}
 	out.targets = targets
 	out.view = ScanPolicyControlsView{Context: scanScopeView(base), Scopes: rows, MissingInventories: missing, Omitted: omitted}
-	for i := range out.view.Scopes {
-		out.view.Scopes[i].Writable = out.view.Scopes[i].Writable && out.view.Context.Writable
-	}
 	runtime, dynamic := protectionObject(base.root["runtimeFeatures"]), protectionObject(base.root["runtimeDynamicFeatures"])
 	effective := protectionBool(runtime["weak_password_scan"])
 	overrideValid := true
@@ -214,7 +211,7 @@ func (s *Service) readScanPolicyControls(ctx context.Context) (scanControlsRead,
 			out.view.RuntimeOverride = &enabled
 		}
 	}
-	out.view.RuntimeWritable = out.view.Context.Writable && effective != nil && overrideValid
+	out.view.RuntimeWritable = effective != nil && overrideValid
 	sum := sha256.Sum256(scanScheduleCanonical([]any{base.view.Revision, scanControlsCanonical(base.root)}))
 	out.view.Revision = hex.EncodeToString(sum[:])
 	return out, nil

@@ -10,6 +10,7 @@ describe('scan policy confirmation', () => {
     expect(isScanPolicyControls(view)).toBe(true)
     expect(isScanPolicyControls({ ...view, scopes: [...view.scopes, view.scopes[0]] })).toBe(false)
     expect(isScanPolicyControls({ ...view, revision: 'bad' })).toBe(false)
+    expect(isScanPolicyControls({ ...view, context: { ...view.context, writable: false, schedule: undefined, cron: undefined, timezone: undefined } })).toBe(true)
   })
   it('requires a changed revision and exact scoped readback without unrelated drift', () => {
     const change = { kind: 'override' as const, scope: view.scopes[0], state: 'exclude' as const }
