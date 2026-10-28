@@ -245,3 +245,73 @@ func TestACLReadBoundaryDoesNotConsumePartialEvent(t *testing.T) {
 		t.Fatalf("boundary event lost: %+v %d %v", rows, offset, err)
 	}
 }
+
+func TestACLReplacementLargerThanSavedOffsetStartsAtNewFileBeginning(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "acl.log")
+	if err := os.WriteFile(path, []byte("[ACL][Blocked] old\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reader := &ACLFileReader{Path: path}
+	rows, offset, err := reader.ReadNotable(1)
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	reader.Offset = offset
+	reader.SavedIdentity = reader.ReadIdentity
+	if err := os.Rename(path, filepath.Join(dir, "acl.log.1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("[ACL][Blocked] new-first\n"+strings.Repeat("ordinary line\n", 20)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rows, _, err = reader.ReadNotable(1)
+	if err != nil || len(rows) != 1 || rows[0].Line != "[ACL][Blocked] new-first" {
+		t.Fatalf("replacement start skipped: %+v %v", rows, err)
+	}
+}
+
+func TestACLReplacementIdentityCommitsOnlyAfterAcknowledgementAndSurvivesReload(t *testing.T) {
+	dir := t.TempDir()
+	path, cursorPath := filepath.Join(dir, "acl.log"), filepath.Join(dir, "cursor.json")
+	if err := os.WriteFile(path, []byte("[ACL][Blocked] old\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := LoadCursorStore(cursorPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Collector{ACL: &ACLFileReader{Path: path}, Store: store}
+	_, first, err := c.Collect(1)
+	if err != nil || first.ACLIdentity == "" {
+		t.Fatal(first, err)
+	}
+	if err := c.ApplyCursors(first); err != nil {
+		t.Fatal(err)
+	}
+	oldIdentity, oldOffset := store.ACLIdentity, store.ACLOffset
+	if err := os.Rename(path, filepath.Join(dir, "acl.log.1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("[ACL][Blocked] new-first\n"+strings.Repeat("ordinary line\n", 20)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	batches, pending, err := c.Collect(1)
+	if err != nil || len(batches[0].Lines) != 1 || batches[0].Lines[0].Line != "[ACL][Blocked] new-first" || pending.ACLIdentity == oldIdentity {
+		t.Fatal(batches, pending, err)
+	}
+	if store.ACLIdentity != oldIdentity || store.ACLOffset != oldOffset {
+		t.Fatal("identity committed before acknowledgement")
+	}
+	retry, again, err := c.Collect(1)
+	if err != nil || len(retry) != 1 || len(retry[0].Lines) != 1 || retry[0].Lines[0].EventID != batches[0].Lines[0].EventID || again.ACLIdentity != pending.ACLIdentity {
+		t.Fatal("retry changed identity", retry, again, err)
+	}
+	if err := c.ApplyCursors(pending); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := LoadCursorStore(cursorPath)
+	if err != nil || reloaded.ACLIdentity != pending.ACLIdentity || reloaded.ACLOffset != pending.ACLOffset {
+		t.Fatal("identity not persisted", reloaded, err)
+	}
+}

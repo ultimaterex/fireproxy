@@ -15,8 +15,10 @@ import (
 
 // ACLFileReader reads notable ACL lines via byte offset (like ACLTracker).
 type ACLFileReader struct {
-	Path   string
-	Offset int64
+	Path          string
+	Offset        int64
+	SavedIdentity string // identity associated with the acknowledged offset
+	ReadIdentity  string // identity observed during the latest read, pending ACK
 }
 
 // ReadNotable returns new notable lines and the offset after a successful read.
@@ -34,15 +36,16 @@ func (r *ACLFileReader) ReadNotable(max int) (lines []agentws.LogLine, newOffset
 	if err != nil {
 		return nil, r.Offset, err
 	}
+	identity := aclFileIdentity(f, fi)
+	r.ReadIdentity = identity
 	size := fi.Size()
 	off := r.Offset
-	if size < off {
+	if size < off || r.SavedIdentity != "" && identity != "" && r.SavedIdentity != identity {
 		off = 0
 	}
 	if _, err := f.Seek(off, 0); err != nil {
 		return nil, off, err
 	}
-	identity := aclFileIdentity(f, fi)
 	consumed := off
 	// Bound each invocation even when a file contains no notable rows. A partial
 	// line at this boundary is left for the next read, just as at file EOF.

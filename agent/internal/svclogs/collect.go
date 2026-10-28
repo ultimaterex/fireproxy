@@ -43,6 +43,7 @@ func (c *Collector) Collect(maxBatches int) (batches []agentws.LogsBatch, pendin
 	pending = &PendingCursors{Journal: map[string]string{}}
 	if c.Store != nil {
 		pending.ACLOffset = c.Store.ACLOffset
+		pending.ACLIdentity = c.Store.ACLIdentity
 		for k, v := range c.Store.Journal {
 			// drop obsolete unit keys (e.g. dnsmasq.service)
 			if _, ok := units[k]; ok {
@@ -132,6 +133,9 @@ func (c *Collector) Collect(maxBatches int) (batches []agentws.LogsBatch, pendin
 			off = c.Store.ACLOffset
 		}
 		c.ACL.Offset = off
+		if c.Store != nil {
+			c.ACL.SavedIdentity = c.Store.ACLIdentity
+		}
 		limit := MaxLinesPerBatch
 		for {
 			c.ACL.Offset = off
@@ -145,6 +149,9 @@ func (c *Collector) Collect(maxBatches int) (batches []agentws.LogsBatch, pendin
 			if fits(lines) {
 				all = append(all, lines...)
 				pending.ACLOffset = newOff
+				if c.ACL.ReadIdentity != "" {
+					pending.ACLIdentity = c.ACL.ReadIdentity
+				}
 				break
 			}
 			if limit <= 1 {
@@ -178,8 +185,9 @@ func (c *Collector) Collect(maxBatches int) (batches []agentws.LogsBatch, pendin
 
 // PendingCursors is applied to the store after all acks for an invocation.
 type PendingCursors struct {
-	Journal   map[string]string
-	ACLOffset int64
+	Journal     map[string]string
+	ACLOffset   int64
+	ACLIdentity string
 }
 
 func (c *Collector) ApplyCursors(p *PendingCursors) error {
@@ -192,6 +200,7 @@ func (c *Collector) ApplyCursors(p *PendingCursors) error {
 	// replace with pending (drops obsolete keys)
 	c.Store.Journal = copyMap(p.Journal)
 	c.Store.ACLOffset = p.ACLOffset
+	c.Store.ACLIdentity = p.ACLIdentity
 	c.Store.inited = true
 	return c.Store.Save()
 }

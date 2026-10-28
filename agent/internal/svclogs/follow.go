@@ -27,7 +27,7 @@ type Follow struct {
 	ACL        *ACLFileReader
 	Store      *CursorStore
 	Sink       BatchSink
-	CommitACL  func(int64) error
+	CommitACL  func(int64, string) error
 	RatePerSec int
 
 	mu     sync.Mutex
@@ -49,7 +49,7 @@ func (f *Follow) Start(parent context.Context) {
 
 // StartDelivery binds callbacks to this run; reconnect cannot overwrite an old
 // worker's sink or cursor guard while it is finishing an outstanding delivery.
-func (f *Follow) StartDelivery(parent context.Context, sink func(context.Context, agentws.LogsBatch) error, commit func(int64) error, onFailure func(error)) {
+func (f *Follow) StartDelivery(parent context.Context, sink func(context.Context, agentws.LogsBatch) error, commit func(int64, string) error, onFailure func(error)) {
 	ctx, worker, finish, ok := f.begin(parent, sink, commit)
 	if !ok {
 		return
@@ -61,7 +61,7 @@ func (f *Follow) StartDelivery(parent context.Context, sink func(context.Context
 		}
 	}()
 }
-func (f *Follow) begin(parent context.Context, sink func(context.Context, agentws.LogsBatch) error, commit func(int64) error) (context.Context, *Follow, func(), bool) {
+func (f *Follow) begin(parent context.Context, sink func(context.Context, agentws.LogsBatch) error, commit func(int64, string) error) (context.Context, *Follow, func(), bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.active {
@@ -195,14 +195,15 @@ func (f *Follow) run(ctx context.Context) error {
 }
 
 type liveState struct {
-	buf     []agentws.LogLine
-	dropped int
-	seq     int
-	rate    int
-	window  time.Time
-	count   int
-	aclOff  int64
-	hasACL  bool
+	buf         []agentws.LogLine
+	dropped     int
+	seq         int
+	rate        int
+	window      time.Time
+	count       int
+	aclOff      int64
+	aclIdentity string
+	hasACL      bool
 }
 
 func (s *liveState) accept(ln agentws.LogLine) {
@@ -233,6 +234,7 @@ func (f *Follow) emit(st *liveState) error {
 	st.buf = nil
 	st.dropped = 0
 	aclOff := st.aclOff
+	aclIdentity := st.aclIdentity
 	hasACL := st.hasACL
 	st.hasACL = false
 	if f.Sink == nil {
@@ -245,17 +247,23 @@ func (f *Follow) emit(st *liveState) error {
 	}
 	if hasACL {
 		if f.CommitACL != nil {
-			if err := f.CommitACL(aclOff); err != nil {
+			if err := f.CommitACL(aclOff, aclIdentity); err != nil {
 				return err
 			}
 		} else if f.Store != nil {
 			f.Store.ACLOffset = aclOff
+			if aclIdentity != "" {
+				f.Store.ACLIdentity = aclIdentity
+			}
 			if err := f.Store.Save(); err != nil {
 				return err
 			}
 		}
 		if f.ACL != nil {
 			f.ACL.Offset = aclOff
+			if aclIdentity != "" {
+				f.ACL.SavedIdentity = aclIdentity
+			}
 		}
 	}
 	return nil
@@ -279,17 +287,20 @@ func (f *Follow) pollACL(st *liveState) {
 	}
 	if f.Store != nil {
 		f.ACL.Offset = f.Store.ACLOffset
+		f.ACL.SavedIdentity = f.Store.ACLIdentity
 	}
 	// Read only records that can enter this rate window. The rest stay behind
 	// the persisted offset for a later poll rather than being dropped.
 	lines, off, err := f.ACL.ReadNotable(remaining)
-	if err != nil || (len(lines) == 0 && off == f.ACL.Offset) {
+	identityChanged := f.ACL.ReadIdentity != "" && f.ACL.ReadIdentity != f.ACL.SavedIdentity
+	if err != nil || (len(lines) == 0 && off == f.ACL.Offset && !identityChanged) {
 		return
 	}
 	for _, ln := range lines {
 		st.accept(ln)
 	}
 	st.aclOff = off
+	st.aclIdentity = f.ACL.ReadIdentity
 	st.hasACL = true
 }
 

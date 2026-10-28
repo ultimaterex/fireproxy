@@ -369,8 +369,8 @@ func (c *Client) startLive(conn *websocket.Conn, sinceDays int, generation uint6
 		}
 		return err
 	}
-	commit := func(offset int64) error {
-		err := c.applyLiveACLCursor(conn, offset)
+	commit := func(offset int64, identity string) error {
+		err := c.applyLiveACLCursor(conn, offset, identity)
 		if err != nil {
 			_ = conn.Close()
 		}

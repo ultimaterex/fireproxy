@@ -72,7 +72,7 @@ func TestLogCursorCommitRefusesReplacementAndPreservesRetryOffset(t *testing.T) 
 	if c.applyLogCursors(conn, &svclogs.PendingCursors{ACLOffset: 99}) == nil || store.ACLOffset != 0 {
 		t.Fatal("old invocation committed cursors")
 	}
-	if c.applyLiveACLCursor(conn, 99) == nil || store.ACLOffset != 0 {
+	if c.applyLiveACLCursor(conn, 99, "identity") == nil || store.ACLOffset != 0 {
 		t.Fatal("old live delivery committed cursor")
 	}
 	c.mu.Lock()

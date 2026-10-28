@@ -8,10 +8,11 @@ import (
 
 // CursorStore persists journal cursors and ACL byte offset.
 type CursorStore struct {
-	Path      string            `json:"-"`
-	Journal   map[string]string `json:"journal"`
-	ACLOffset int64             `json:"acl_offset"`
-	inited    bool
+	Path        string            `json:"-"`
+	Journal     map[string]string `json:"journal"`
+	ACLOffset   int64             `json:"acl_offset"`
+	ACLIdentity string            `json:"acl_identity,omitempty"`
+	inited      bool
 }
 
 func LoadCursorStore(path string) (*CursorStore, error) {

@@ -49,12 +49,12 @@ func TestLiveACLCallbackAdvancesReaderOnlyAfterSuccessfulCommit(t *testing.T) {
 	reader := &ACLFileReader{Offset: 10}
 	follow := &Follow{ACL: reader, Sink: func(agentws.LogsBatch) error { return nil }}
 	state := &liveState{hasACL: true, aclOff: 20}
-	follow.CommitACL = func(int64) error { return errors.New("save failed") }
+	follow.CommitACL = func(int64, string) error { return errors.New("save failed") }
 	if follow.emit(state) == nil || reader.Offset != 10 {
 		t.Fatal("failed commit changed reader")
 	}
 	state.hasACL = true
-	follow.CommitACL = func(offset int64) error {
+	follow.CommitACL = func(offset int64, _ string) error {
 		if offset != 20 {
 			t.Fatal(offset)
 		}
@@ -89,6 +89,77 @@ func TestLiveACLTruncatedFileResetsOffsetThroughAcknowledgedPrefix(t *testing.T)
 	follow.pollACL(state)
 	if len(state.buf) != 1 || state.buf[0].Line != "[ACL][Blocked] after truncation" {
 		t.Fatalf("event after truncated prefix unavailable: %+v", state)
+	}
+}
+
+func TestLiveACLReplacementIdentityWaitsForAcknowledgement(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "acl.log")
+	old := "[ACL][Blocked] old\n"
+	if err := os.WriteFile(path, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reader := &ACLFileReader{Path: path}
+	_, offset, err := reader.ReadNotable(1)
+	if err != nil || reader.ReadIdentity == "" {
+		t.Fatal(err)
+	}
+	store := &CursorStore{ACLOffset: offset, ACLIdentity: reader.ReadIdentity}
+	if err := os.Rename(path, filepath.Join(dir, "old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("[ACL][Blocked] replacement first\n"+strings.Repeat("ordinary\n", 5)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	oldID := store.ACLIdentity
+	follow := &Follow{ACL: reader, Store: store, Sink: func(agentws.LogsBatch) error { return errors.New("no ack") }}
+	state := &liveState{rate: 50}
+	follow.pollACL(state)
+	if len(state.buf) != 1 || state.buf[0].Line != "[ACL][Blocked] replacement first" || state.aclIdentity == oldID {
+		t.Fatalf("replacement not read: %+v", state)
+	}
+	if err := follow.emit(state); err == nil || store.ACLIdentity != oldID || store.ACLOffset != offset {
+		t.Fatal("failed ack changed cursor", err)
+	}
+	follow.pollACL(state)
+	follow.Sink = func(agentws.LogsBatch) error { return nil }
+	if err := follow.emit(state); err != nil || store.ACLIdentity == oldID || store.ACLIdentity != reader.SavedIdentity {
+		t.Fatal("ack did not commit new identity", err)
+	}
+}
+
+func TestLiveACLEmptyReplacementStagesIdentityEvenAtSameOffset(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "acl.log")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	reader := &ACLFileReader{Path: path}
+	_, _, err := reader.ReadNotable(1)
+	if err != nil || reader.ReadIdentity == "" {
+		t.Fatal(err)
+	}
+	store := &CursorStore{ACLIdentity: reader.ReadIdentity}
+	old := store.ACLIdentity
+	if err := os.Rename(path, filepath.Join(dir, "old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	follow := &Follow{ACL: reader, Store: store, Sink: func(agentws.LogsBatch) error { return errors.New("no ack") }}
+	state := &liveState{rate: 50}
+	follow.pollACL(state)
+	if !state.hasACL || state.aclOff != 0 || state.aclIdentity == old {
+		t.Fatalf("identity-only reset not staged: %+v", state)
+	}
+	if err := follow.emit(state); err == nil || store.ACLIdentity != old {
+		t.Fatal("failed ACK committed identity", err)
+	}
+	follow.pollACL(state)
+	follow.Sink = func(agentws.LogsBatch) error { return nil }
+	if err := follow.emit(state); err != nil || store.ACLIdentity == old {
+		t.Fatal("new identity not committed", err)
 	}
 }
 
@@ -166,7 +237,7 @@ func TestFailedLiveACLDeliveryCannotAdvanceOnLaterJournalACK(t *testing.T) {
 func TestLiveACLCommitGuardErrorKeepsPersistedCursor(t *testing.T) {
 	store := &CursorStore{}
 	calls := 0
-	f := &Follow{Store: store, Sink: func(agentws.LogsBatch) error { return nil }, CommitACL: func(int64) error { calls++; return errors.New("connection replaced") }}
+	f := &Follow{Store: store, Sink: func(agentws.LogsBatch) error { return nil }, CommitACL: func(int64, string) error { calls++; return errors.New("connection replaced") }}
 	st := &liveState{buf: []agentws.LogLine{{Line: "ACL"}}, hasACL: true, aclOff: 99}
 	if f.emit(st) == nil || calls != 1 || store.ACLOffset != 0 {
 		t.Fatal("connection guard bypassed")

@@ -102,7 +102,7 @@ func (c *Client) applyLogCursors(conn *websocket.Conn, pending *svclogs.PendingC
 	}
 	return c.Collector.ApplyCursors(pending)
 }
-func (c *Client) applyLiveACLCursor(conn *websocket.Conn, offset int64) error {
+func (c *Client) applyLiveACLCursor(conn *websocket.Conn, offset int64, identity string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if conn == nil || c.conn != conn {
@@ -110,6 +110,9 @@ func (c *Client) applyLiveACLCursor(conn *websocket.Conn, offset int64) error {
 	}
 	if c.Follow != nil && c.Follow.Store != nil {
 		c.Follow.Store.ACLOffset = offset
+		if identity != "" {
+			c.Follow.Store.ACLIdentity = identity
+		}
 		return c.Follow.Store.Save()
 	}
 	return nil
