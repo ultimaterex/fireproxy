@@ -1,4 +1,5 @@
 import { ScanScopeEditor } from '@/components/ScanScopeEditor'
+import { ScanPolicyControls } from '@/components/ScanPolicyControls'
 import { isProtectionEnvelope } from '@/lib/protection-read'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
@@ -85,7 +86,7 @@ export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZo
     {busy && !view ? <ContentSkeleton label="Loading reported settings" /> : view?.snapshot ? <ProtectionContent view={view.snapshot} section={section} anon={anon} timeZone={timeZone} onRules={onRules} devices={scanDevices ?? devices} onScanResult={onScanResult} /> : <p className="text-sm text-muted-foreground">{unsupported ? 'These read-only settings are unavailable on this server.' : view && !view.status.paired ? 'Pairing is unavailable for this connector.' : 'Reported settings are unavailable from the current source.'}</p>}
     {section === 'protect' ? <DAPCatalogSummary devices={devices} available={deviceCatalogAvailable} stale={deviceCatalogStale} anon={anon} timeZone={timeZone} onDevice={onDevice} /> : null}
     {section === 'scan' ? <><StoredScanTaskInventory anon={anon} devices={scanDevices ?? devices} timeZone={timeZone} /><ScanManagement anon={anon} timeZone={timeZone} /><ScanScheduleEditor anon={anon} />
-          <ScanScopeEditor anon={anon} /></> : null}
+          <ScanScopeEditor anon={anon} /><ScanPolicyControls anon={anon} /></> : null}
     {section === 'queue' ? <QueueRulesPanel anon={anon} onEdit={onEditQueueRule} /> : null}
   </div>
 }

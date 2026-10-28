@@ -54,18 +54,16 @@ idle cannot substitute for a correlated successful scan. No external scan or
 unsafe getter was executed during this audit.
 
 
-## Scope that remains unimplemented rather than proved impossible
+## Scoped selection and remaining source boundaries
 
-The new global default/VPN editor does not expose per-network/group/device scan
-overrides or the independent runtime gate. Source `getScanHosts` already consumes
-scoped selection inputs. A follow-on editor would need explicit per-scope setter
-ownership/preservation and true/false/null semantics, safe identity resolution,
-reviewed effects and strict readback; it must not reuse Ad Block or Safe Search
-labels blindly. This is unimplemented scope requiring that specific contract
-review, not evidence that upstream lacks the capability. External provider scans
-likewise remain a passive fallback pending the installed source/target and
-outcome contract described above. Missing contracts must be revisited when
-new authoritative evidence becomes available.
+The separate scoped scan-policy control edits observed network, group and device
+overrides using the source's true/false/null semantics, and exposes the independent
+runtime gate. Guarded stored readback does not prove activation, running-task
+cancellation or a complete dynamically resolved target population. See
+[the scan-policy contract](SCAN-POLICY-CONTROLS-CONTRACT.md) for the exact source
+revision and installed-file verification limitation. External provider scans remain
+a passive fallback pending the installed source/target and outcome contract above.
+Missing contracts must be revisited when new authoritative evidence is available.
 
 Log reliability follow-up is committed in `99ce1ab`: incomplete ACL tails remain
 unconsumed; source collection is bounded and fair; each delivery attempt has a

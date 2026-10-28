@@ -57,6 +57,7 @@ type scanScheduleState struct {
 	epoch uint64
 }
 type scanScheduleRead struct {
+	root       map[string]json.RawMessage
 	view       ScanScheduleView
 	policy     map[string]json.RawMessage
 	scope      []byte
@@ -194,6 +195,7 @@ func (s *Service) readScanSchedule(ctx context.Context) (scanScheduleRead, error
 	if root == nil {
 		return out, ErrScanScheduleUnavailable
 	}
+	out.root = root
 	policy := protectionObject(root["policy"])
 	out.policy = protectionObject(policy["weak_password_scan"])
 	if out.policy != nil {
