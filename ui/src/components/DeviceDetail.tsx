@@ -170,7 +170,7 @@ export function DeviceDetail({
     if (fromApp && fromApp !== t.id) return fromApp
     return t.name || id
   }
-  const selectedGroupId = hostPol?.tags?.[0] ?? device.tag_ids?.[0] ?? ''
+  const selectedGroupId = hostPol?.tags == null ? device.tag_ids?.[0] ?? '' : hostPol.tags[0] ?? ''
 
   const unifiPushAvailable =
     !!unifi?.enabled && unifi.status === 'ok' && !!unifi.name_sync_enabled
