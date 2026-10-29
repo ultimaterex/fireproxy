@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import {
   ChevronDown,
   ChevronLeft,
@@ -303,6 +304,13 @@ export function RulesTab({
   const query = anon ? anonymousQuery : privateQuery
   const setQuery = anon ? setAnonymousQuery : setPrivateQuery
   const [sheet, setSheet] = useState<Sheet>(null)
+  const addRuleTrigger = useRef<HTMLButtonElement>(null)
+  const returnToAddRule = useRef(false)
+  useEffect(() => {
+    if (sheet || !returnToAddRule.current) return
+    returnToAddRule.current = false
+    if (document.activeElement === document.body || document.activeElement === document.documentElement) addRuleTrigger.current?.focus()
+  }, [sheet])
   const [storedRuleId, setSelectedRuleId] = useNavigationViewState('rules.selectedRuleId', '')
   const selectedRuleId = focusedRuleId ?? storedRuleId
   const setSelectedRule = (rule: FwAppRule | null) => { if (focusedRuleId && !rule) onCloseFocusedRule?.(); else setSelectedRuleId(rule?.id || '') }
@@ -578,6 +586,7 @@ export function RulesTab({
 
   const actions = (
     <ActionsMenu
+      addRuleTrigger={addRuleTrigger}
       caps={caps}
       exceptionCount={exceptions.length}
       dapCount={dapRules.length}
@@ -684,7 +693,7 @@ export function RulesTab({
                 : '__all__'
           }
           busy={busy}
-          onClose={() => setSheet(null)}
+          onClose={() => { returnToAddRule.current = true; setSheet(null) }}
           onCreated={async (scopeId) => {
             setSheet(null)
             await load()
@@ -858,6 +867,7 @@ export function RulesTab({
 }
 
 function ActionsMenu({
+  addRuleTrigger,
   caps,
   exceptionCount,
   dapCount,
@@ -866,6 +876,7 @@ function ActionsMenu({
   onActiveProtect,
   onEmergency,
 }: {
+  addRuleTrigger: RefObject<HTMLButtonElement | null>
   caps: Record<string, boolean>
   exceptionCount: number
   dapCount: number
@@ -876,7 +887,7 @@ function ActionsMenu({
 }) {
   return (
     <div className="flex items-center">
-      <Button type="button" size="sm" className="rounded-r-none" onClick={onAdd}>
+      <Button ref={addRuleTrigger} type="button" size="sm" className="rounded-r-none" onClick={onAdd}>
         <Plus className="size-3.5" />
         Add Rule
       </Button>
@@ -1215,6 +1226,7 @@ function AddRuleFrame({
   onForm: () => void
   children: ReactNode
 }) {
+  const heading = useRecordHeadingFocus(screen)
   const extra =
     screen === 'match'
       ? 'Matching'
@@ -1227,6 +1239,7 @@ function AddRuleFrame({
             : null
   return (
     <div className="space-y-4">
+      <h1 ref={heading} tabIndex={-1} className="sr-only">{extra ? `Add rule: ${extra}` : 'Add rule'}</h1>
       <Breadcrumb
         items={[
           { label: 'Rules', onClick: onClose },
