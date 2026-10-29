@@ -1,5 +1,5 @@
 import { useHostPolicySafety } from '@/lib/host-policy-safety'
-import { confirmsHostPolicy, isHostPolicy } from '@/lib/host-policy'
+import { confirmsHostPolicy, hostPolicyGroup, isHostPolicy } from '@/lib/host-policy'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -170,7 +170,7 @@ export function DeviceDetail({
     if (fromApp && fromApp !== t.id) return fromApp
     return t.name || id
   }
-  const selectedGroupId = hostPol?.tags == null ? device.tag_ids?.[0] ?? '' : hostPol.tags[0] ?? ''
+  const selectedGroupId = hostPolicyGroup(hostPol, device.tag_ids)
 
   const unifiPushAvailable =
     !!unifi?.enabled && unifi.status === 'ok' && !!unifi.name_sync_enabled
