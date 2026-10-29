@@ -9,6 +9,7 @@ import { ContentSkeleton } from '@/components/Skeleton'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import { appBlockDraftChanges, appBlockScopeKey, type AppBlockCreationView, type AppBlockCreateResult } from '@/lib/app-block-create'
 import { regionDirectionLabel } from '@/lib/regions'
 
@@ -24,6 +25,7 @@ export function AppBlockCreate({ anon, onCancel, onRule }: { anon: Anon | null; 
   const [needsReload, setNeedsReload] = useNavigationViewState('app-block.needsReload', false)
   const [createdID, setCreatedID] = useNavigationViewState('app-block.createdID', '')
   const reviewFocus = useInlineReviewFocus(review)
+  const heading = useRecordHeadingFocus('app-block-create')
   const applying = useRef(false), anonymous = !!anon
   const acknowledgeReload = useRef(false)
   useEffect(() => {
@@ -64,7 +66,7 @@ export function AppBlockCreate({ anon, onCancel, onRule }: { anon: Anon | null; 
   }
   if (anonymous) return <p className="text-sm text-muted-foreground">App block creation is unavailable in anonymity mode.</p>
   return <div {...reviewFocus} className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Add app block</h1><Button size="sm" variant="secondary" disabled={busy || saving} onClick={() => { acknowledgeReload.current = true; setReload(value => value + 1) }}>Reload app capabilities</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={-1} className="text-lg font-semibold">Add app block</h1><Button size="sm" variant="secondary" disabled={busy || saving} onClick={() => { acknowledgeReload.current = true; setReload(value => value + 1) }}>Reload app capabilities</Button></div>
     <p className="text-xs text-muted-foreground">Choose an app explicitly reported as supporting access control. Cached app capabilities do not establish native category support, entitlement or effective blocking. App target data may need preparation by the box.</p>
     {failed ? <p role="status" className="text-sm text-destructive">App block inventory could not be refreshed{view ? '; previous inventory retained. Creation is unavailable until reload succeeds.' : '.'}</p> : null}
     {message ? <p role="status" className="text-sm [overflow-wrap:anywhere]">{message}</p> : null}
