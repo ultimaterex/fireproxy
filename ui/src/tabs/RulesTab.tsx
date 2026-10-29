@@ -770,13 +770,14 @@ export function RulesTab({
             <Badge variant="secondary">{hub.allowCount} allow</Badge>
             <Badge variant="destructive">{hub.blockCount} block</Badge>
             <span className="font-mono tabular-nums text-muted-foreground">
-              {fmtHits(hub.allowHits)} ({allowPct}%) / {fmtHits(hub.blockHits)} ({blockPct}%)
+              {fmtHits(hub.allowHits)} ({hitDenom > 0 ? `${allowPct}%` : '—'}) / {fmtHits(hub.blockHits)} ({hitDenom > 0 ? `${blockPct}%` : '—'})
             </span>
           </div>
           <div className="flex h-2 overflow-hidden rounded-full bg-muted">
             <div className="h-full bg-foreground/60" style={{ width: `${allowBar}%` }} />
             <div className="h-full bg-destructive/80" style={{ width: `${blockBar}%` }} />
           </div>
+          <p className="text-xs text-muted-foreground">Percentages compare allow and block hits only; the total includes other rule types.</p>
         </CardContent>
       </Card>
 
@@ -1047,7 +1048,7 @@ function RulesCompact({
                     type="button"
                     onClick={() => onSelect(r)}
                     className={cn(
-                      'flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm hover:bg-muted/40',
+                      'grid w-full grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-left text-sm hover:bg-muted/40 sm:flex sm:items-center',
                       r.disabled && 'opacity-50',
                     )}
                   >
@@ -1059,7 +1060,7 @@ function RulesCompact({
                     <span className="hidden text-xs text-muted-foreground md:inline">
                       {metaLine(r)}
                     </span>
-                    <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                    <span className="col-start-2 min-w-0 font-mono text-xs tabular-nums text-muted-foreground [overflow-wrap:anywhere]">
                       {fmtHitBadge(r)}
                     </span>
                   </button>
