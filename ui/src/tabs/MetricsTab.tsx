@@ -86,7 +86,7 @@ export function MetricsTab({
   const [rankReturnFocus, setRankReturnFocus] = useNavigationViewState('metrics.rankReturnFocus', '')
   const rankContainer = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!rankReturnFocus || !dashboard) return
+    if (!rankReturnFocus || (!dashboard && rankReturnFocus !== 'usage')) return
     const target = [...(rankContainer.current?.querySelectorAll<HTMLButtonElement>('button[data-rank-focus]') ?? [])]
       .find(button => button.dataset.rankFocus === rankReturnFocus && button.getClientRects().length > 0)
     if (target && (document.activeElement === document.body || document.activeElement === document.documentElement)) target.focus({ preventScroll: true })
@@ -281,7 +281,7 @@ export function MetricsTab({
         <div className={cn('grid gap-3', monthly.length ? 'lg:grid-rows-2' : 'lg:grid-rows-[auto_1fr]')}>
           <Card className="gap-2 py-4">
             <CardHeader className="px-5">
-              <div className="flex items-center justify-between gap-2"><CardTitle className="text-sm">Monthly data usage</CardTitle>{onOpenUsage ? <Button size="sm" variant="ghost" onClick={onOpenUsage}>Details</Button> : null}</div>
+              <div className="flex items-center justify-between gap-2"><CardTitle className="text-sm">Monthly data usage</CardTitle>{onOpenUsage ? <Button size="sm" variant="ghost" data-rank-focus="usage" onClick={() => { setRankReturnFocus('usage'); onOpenUsage() }}>Details</Button> : null}</div>
               {monthlyCycle ? (
                 <CardDescription>{monthlyCycle}</CardDescription>
               ) : null}

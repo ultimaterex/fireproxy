@@ -6,11 +6,14 @@ import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { fmtBytes } from '@/lib/format'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { useRecordHeadingFocus, useRecordReturnFocus } from '@/lib/record-navigation-focus'
 import { eventDate } from '@/lib/upstream-events'
 import { alarmZone } from '@/lib/alarm-summary'
 import { isUsageView, isUsageHistoryView, usageDayLayout, displayedUsage, normalizedUsageWAN, usageSum, usageCoverage, usageCSV, type UsageView, type UsageWAN, type UsageHistoryView } from '@/lib/usage'
 
 export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; timeZone?: string; onPlan?: () => void }) {
+  const { container, remember } = useRecordReturnFocus<HTMLDivElement>('usage.planReturnFocus', true, true)
+  const heading = useRecordHeadingFocus('usage')
   const [view, setView] = useState<UsageView | null>(null)
   const [history, setHistory] = useState<UsageHistoryView | null>(null)
   const [historyFailed, setHistoryFailed] = useState(false)
@@ -71,9 +74,9 @@ export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; tim
   const wan = rawWAN ? displayedUsage({ wans: [rawWAN], captured_at: captured ?? 0 }, anon).wans[0] : undefined
   const shownCycles = displayedUsage({ wans: cycles, captured_at: captured ?? 0 }, anon).wans
   const zone = alarmZone(timeZone || view?.timezone || history?.timezone)
-  return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">WAN data usage</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Refresh</Button></div>
-    {onPlan ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onPlan}>Billing plan</Button> : null}
+  return <div ref={container} className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={-1} className="text-lg font-semibold">WAN data usage</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Refresh</Button></div>
+    {onPlan ? <Button size="sm" variant="secondary" disabled={!!anon} data-record-focus="plan" onClick={() => { remember('plan'); onPlan() }}>Billing plan</Button> : null}
     {currentBusy && view ? <p role="status" className="text-sm text-muted-foreground">Refreshing current WAN usage; showing the previous response.</p> : null}
     {historyBusy && history ? <p role="status" className="text-sm text-muted-foreground">Refreshing stored cycles; showing the previous response.</p> : null}
     {failed ? <p role="status" className="text-sm text-destructive">WAN usage could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
