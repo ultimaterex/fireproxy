@@ -16,6 +16,17 @@ describe('DNS observation fallback', () => {
     const html = renderToStaticMarkup(<DNSAnswerObservation />)
     for (const text of ['No DNS observation requested', 'Observe DNS answers', 'does not request a DDNS update', 'do not prove authoritative publication', 'system resolver']) expect(html).toContain(text)
   })
+  it('discloses invalid resolver answers without presenting a partial result as complete', () => {
+    const partial = { ...view, a: { ...view.a, invalid: 2 } }
+    expect(isDNSObservation(partial)).toBe(true)
+    expect(renderToStaticMarkup(<DNSAnswerRows view={partial} />)).toContain('invalid or wrong-family addresses withheld; the response may be incomplete')
+    expect(isDNSObservation({ ...view, a: { ...view.a, invalid: -1 } })).toBe(false)
+    expect(isDNSObservation({ ...view, a: { ...view.a, invalid: 'unknown' } })).toBe(false)
+    expect(isDNSObservation({ ...view, a: { ...view.a, status: 'no_records_or_name', addresses: [], invalid: 1 } })).toBe(false)
+    expect(isDNSObservation({ ...view, a: { ...view.a, status: 'timeout', addresses: [], invalid: 1 } })).toBe(false)
+    expect(isDNSObservation({ ...view, a: { ...view.a, status: 'failed', addresses: [], invalid: 1 } })).toBe(true)
+    expect(isDNSObservation(view)).toBe(true) // older servers may omit the count
+  })
   it('rejects contradictory statuses and malformed addresses', () => {
     for (const a of [{ ...view.a, addresses: [] }, { ...view.a, status: 'failed' }, { ...view.a, addresses: ['SECRET'] }, { ...view.a, observed_at: '' }, { ...view.a, addresses: ['999.0.0.1'] }]) expect(isDNSObservation({ ...view, a })).toBe(false)
     expect(isDNSObservation({ ...view, coverage: 'authoritative' })).toBe(false)

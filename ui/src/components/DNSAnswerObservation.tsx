@@ -15,6 +15,7 @@ export function DNSAnswerRows({ view, timeZone }: { view: DNSObservation; timeZo
         <h3 className="font-medium">{key.toUpperCase()} · {key === 'a' ? 'IPv4' : 'IPv6'}</h3>
         {family.status === 'answers' ? <ul className="space-y-1 [overflow-wrap:anywhere]">{family.addresses.map(address => <li key={address}>{address}</li>)}</ul> : <p>{family.status === 'timeout' ? 'Resolver query timed out.' : family.status === 'failed' ? 'Resolver query failed; addresses are unknown.' : 'Resolver returned no addresses or reported the name missing.'}</p>}
         {family.omitted ? <p className="text-xs text-muted-foreground">{family.omitted} additional addresses omitted.</p> : null}
+        {family.invalid ? <p className="text-xs text-muted-foreground">{family.invalid} invalid or wrong-family addresses withheld; the response may be incomplete.</p> : null}
         <p className="text-xs text-muted-foreground">Observed {eventDate(Date.parse(family.observed_at) / 1000, alarmZone(timeZone))}</p>
       </section>
     })}

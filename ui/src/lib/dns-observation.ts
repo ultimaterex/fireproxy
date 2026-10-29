@@ -1,5 +1,5 @@
 export type DNSAnswerFamily = {
-  addresses: string[]; status: 'answers' | 'no_records_or_name' | 'timeout' | 'failed'; observed_at: string; omitted: number
+  addresses: string[]; status: 'answers' | 'no_records_or_name' | 'timeout' | 'failed'; observed_at: string; omitted: number; invalid?: number
 }
 export type DNSObservation = {
   hostname: string; resolver: 'fireproxy_server_system_resolver'; coverage: 'server_resolver_answer_observation'
@@ -17,6 +17,8 @@ function family(value: unknown, ipv6: boolean): value is DNSAnswerFamily {
   return ['answers', 'no_records_or_name', 'timeout', 'failed'].includes(row.status)
     && typeof row.observed_at === 'string' && Number.isFinite(Date.parse(row.observed_at))
     && Number.isSafeInteger(row.omitted) && row.omitted >= 0
+    && (row.invalid === undefined || Number.isSafeInteger(row.invalid) && row.invalid >= 0)
+    && (!row.invalid || row.status === 'answers' || row.status === 'failed')
     && Array.isArray(row.addresses) && row.addresses.length <= 16
     && new Set(row.addresses).size === row.addresses.length
     && row.addresses.every(address => typeof address === 'string' && (ipv6 ? ipv6Address(address) : /^\d{1,3}(\.\d{1,3}){3}$/.test(address) && address.split('.').every(part => Number(part) <= 255)))
