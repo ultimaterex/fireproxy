@@ -121,6 +121,14 @@ checkpoint are maintained outside the repository in the user's review directory.
 | Optional MSP alarm capture | Implemented; administrator configuration required for real source access | Configuration is not fetched automatically. Complete retention/review/AI denominators remain unsupported. |
 | MSP/AI/optimizer management and target-level DAP outcomes | Unavailable in the inspected authoritative contracts | Supported entitlement, state, management and outcome schemas must be established; local flags cannot substitute. Product availability does not provide an integration schema. |
 
+## Current integrated verification (29 October 2026)
+
+At `4dd012b`, full workspace `go test -count=1` and `go vet` pass. Uncached
+race tests pass for server `store`, `loghub` and `agenthub`. The current UI
+application change passed 90 files / 383 tests, production build and lint with
+existing warnings; current intercepted Access and snapshot checks are documented
+above. These are local synthetic checks, not deployment or live validation.
+
 ## Validation
 
 Prior integrated baseline through recurring schedules (expanded continuation checks follow):
