@@ -1006,13 +1006,14 @@ function GeneralSettingsCard() {
         <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
           <div className="text-muted-foreground">Anonymity mode</div>
           <div className="flex justify-end">
-            <Switch checked={anonOn} onCheckedChange={setAnonymityOn} />
+            <Switch aria-label="Anonymity mode" checked={anonOn} onCheckedChange={setAnonymityOn} />
           </div>
         </div>
-        <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
-          <div className="text-muted-foreground">Public URL</div>
-          <div className="flex min-w-0 items-center justify-end gap-2">
+        <div className="grid grid-cols-1 items-center gap-2 px-6 py-3 text-sm sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
+          <label htmlFor="settings-public-url" className="text-muted-foreground">Public URL</label>
+          <div className="flex min-w-0 items-center gap-2 sm:justify-end">
             <input
+              id="settings-public-url"
               className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm"
               value={publicURL}
               onChange={(e) => {
@@ -1026,10 +1027,11 @@ function GeneralSettingsCard() {
             </Button>
           </div>
         </div>
-        <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
-          <div className="text-muted-foreground">Log retention</div>
-          <div className="flex items-center justify-end gap-2">
+        <div className="grid grid-cols-1 items-center gap-2 px-6 py-3 text-sm sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
+          <label htmlFor="settings-log-retention" className="text-muted-foreground">Log retention</label>
+          <div className="flex items-center gap-2 sm:justify-end">
             <input
+              id="settings-log-retention"
               type="number"
               min={1}
               max={90}
@@ -1041,10 +1043,11 @@ function GeneralSettingsCard() {
             <span className="text-muted-foreground">days</span>
           </div>
         </div>
-        <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
-          <div className="text-muted-foreground">History retention</div>
-          <div className="flex items-center justify-end gap-2">
+        <div className="grid grid-cols-1 items-center gap-2 px-6 py-3 text-sm sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
+          <label htmlFor="settings-history-retention" className="text-muted-foreground">History retention</label>
+          <div className="flex items-center gap-2 sm:justify-end">
             <input
+              id="settings-history-retention"
               type="number"
               min={1}
               max={3650}
