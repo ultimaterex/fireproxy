@@ -28,12 +28,18 @@ function countries(): Promise<CountryFeat[]> {
     .then((topo: Topology) => {
       const obj = topo.objects.countries
       const fc = feature(topo, obj) as FeatureCollection<Geometry, { name?: string }>
-      return fc.features.filter((f) => {
+      const visible = fc.features.filter((f) => {
         const cc = iso2FromAtlasId(f.id as string | number)
         const name = (f.properties.name ?? '').toLowerCase()
         if (cc === 'AQ' || name.includes('antarct')) return false
         return geoCentroid(f)[1] > -60
       })
+      if (!visible.length) throw new Error('map')
+      return visible
+    })
+    .catch((error: unknown) => {
+      load = null
+      throw error
     })
   return load
 }
@@ -47,6 +53,7 @@ export function RegionMap({
 }) {
   const [feats, setFeats] = useState<CountryFeat[] | null>(null)
   const [hover, setHover] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let live = true
@@ -60,7 +67,7 @@ export function RegionMap({
     return () => {
       live = false
     }
-  }, [])
+  }, [attempt])
 
   const byCC = useMemo(() => {
     const m = new Map<string, RankedFlow>()
@@ -101,7 +108,7 @@ export function RegionMap({
     ? (tip?.name || paths.find((p) => p.cc === hover)?.name || hover)
     : null
 
-  if (feats && feats.length === 0) return null
+  if (feats && feats.length === 0) return <p role="status" className="text-sm text-muted-foreground">Map unavailable. Region totals remain in the table. <button type="button" className="underline focus-visible:outline-2 focus-visible:outline-ring" onClick={() => { setFeats(null); setAttempt(value => value + 1) }}>Retry map</button></p>
   if (!feats) {
     return <div className="h-56" />
   }

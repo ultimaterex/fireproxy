@@ -430,8 +430,8 @@ export function MetricsTab({
                 <TableHeader>
                   <TableRow>
                     <TableHead className="h-8">Region</TableHead>
-                    <TableHead className="h-8 w-[5.5rem] text-right text-xs sm:w-24 sm:text-sm">Upload</TableHead>
-                    <TableHead className="h-8 w-[5.5rem] text-right text-xs sm:w-24 sm:text-sm">Download</TableHead>
+                    <TableHead className="h-8 w-[4.5rem] text-right text-xs sm:w-24 sm:text-sm">Upload</TableHead>
+                    <TableHead className="h-8 w-[4.5rem] text-right text-xs sm:w-24 sm:text-sm">Download</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -449,13 +449,13 @@ export function MetricsTab({
                         <TableCell className="whitespace-normal py-2 font-medium [overflow-wrap:anywhere]">
                           <span className="flex min-w-0 items-center gap-2 [&>svg]:shrink-0">
                             <Flag cc={r.country || r.id} />
-                            {r.name}
+                            {clickable ? <button type="button" className="min-w-0 text-left [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={(event) => { event.stopPropagation(); onSelectRegion?.(cc, r.name) }}>{r.name}</button> : r.name}
                           </span>
                         </TableCell>
-                        <TableCell className="py-2 text-right font-mono text-xs tabular-nums sm:text-sm text-chart-5">
+                        <TableCell className="py-2 text-right font-mono text-[10px] tabular-nums sm:text-sm text-chart-5">
                           {fmtBytes(r.upload)}
                         </TableCell>
-                        <TableCell className="py-2 text-right font-mono text-xs tabular-nums sm:text-sm text-chart-2">
+                        <TableCell className="py-2 text-right font-mono text-[10px] tabular-nums sm:text-sm text-chart-2">
                           {fmtBytes(r.download)}
                         </TableCell>
                       </TableRow>
