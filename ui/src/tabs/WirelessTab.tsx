@@ -55,7 +55,7 @@ function uniqueBands(radios: WirelessRadio[] | undefined): string[] {
 function BandSlots({ bands }: { bands: string[] }) {
   const on = new Set(bands)
   return (
-    <div className="grid w-36 grid-cols-3 gap-1">
+    <div className="grid w-full max-w-36 grid-cols-3 gap-1">
       {BAND_ORDER.map((b) =>
         on.has(b) ? (
           <span
@@ -115,6 +115,7 @@ export function WirelessTab({
               type="button"
               size="xs"
               variant="ghost"
+              aria-pressed={mode === m}
               className={cn(mode === m && 'bg-accent', 'capitalize')}
               onClick={() => onMode(m)}
             >
@@ -225,8 +226,8 @@ function RadiosView({
                       ) : null}
                     </div>
                     <div data-label="Uplink" className="min-w-0 [overflow-wrap:anywhere] text-muted-foreground">{ap.uplink || '—'}</div>
-                    <div className="tabular-nums text-muted-foreground">{ap.clients ?? 0}</div>
-                    <BandSlots bands={bands} />
+                    <div data-label="Clients" className="tabular-nums text-muted-foreground">{ap.clients ?? 0}</div>
+                    <div data-label="Bands" className="min-w-0"><BandSlots bands={bands} /></div>
                   </button>
                 )
               })}
@@ -320,7 +321,7 @@ function NetworksView({
                   onClick={() => onSelectNet(n)}
                 >
                   <div className="min-w-0 [overflow-wrap:anywhere] font-medium">{n.name}</div>
-                  <div>
+                  <div data-label="Status">
                     {n.enabled == null ? (
                       <span className="text-muted-foreground">—</span>
                     ) : (
@@ -329,8 +330,8 @@ function NetworksView({
                       </Badge>
                     )}
                   </div>
-                  <BandSlots bands={bands} />
-                  <div className="tabular-nums text-muted-foreground">
+                  <div data-label="Bands" className="min-w-0"><BandSlots bands={bands} /></div>
+                  <div data-label="Clients" className="tabular-nums text-muted-foreground">
                     {n.clients != null && n.clients > 0 ? n.clients : '—'}
                   </div>
                 </button>
