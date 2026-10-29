@@ -1556,6 +1556,10 @@ function AddRuleSheet({
     if (!next) return
     setMatchId(next.id)
     setPickerQuery('')
+    if (next.id === matchId) {
+      setScreen(next.id === 'country' ? 'country' : next.id === 'device' ? 'deviceTarget' : 'form')
+      return
+    }
     if (next.id === 'category') {
       setTarget(SYSTEM_CATEGORIES[0].id)
       setScreen('form')
@@ -1744,6 +1748,7 @@ function AddRuleSheet({
                   <button
                     key={m.id}
                     type="button"
+                    aria-pressed={selected}
                     className={cn(
                       'flex h-[4.5rem] flex-col items-start justify-between rounded-md border p-3 text-left text-sm',
                       selected ? 'border-primary bg-muted' : 'hover:bg-muted/60',
@@ -1777,6 +1782,7 @@ function AddRuleSheet({
           {showAllOn ? (
             <button
               type="button"
+              aria-pressed={on === '__all__'}
               className={cn(
                 'rounded-md border p-3 text-left text-sm',
                 on === '__all__' ? 'border-primary bg-muted' : 'hover:bg-muted/60',
@@ -1789,6 +1795,7 @@ function AddRuleSheet({
           {showCustomOn ? (
             <button
               type="button"
+              aria-pressed={on === '__custom__'}
               className={cn(
                 'rounded-md border p-3 text-left text-sm',
                 on === '__custom__' ? 'border-primary bg-muted' : 'hover:bg-muted/60',
@@ -1844,6 +1851,7 @@ function AddRuleSheet({
             })}
           </OnSection>
         ) : null}
+        {!showAllOn && !showCustomOn && !filteredUsers.length && !filteredGroups.length && !filteredDevices.length ? <p className="text-sm text-muted-foreground">No matching options.</p> : null}
       </div>,
     )
   }
@@ -1864,6 +1872,7 @@ function AddRuleSheet({
             <button
               key={c.id}
               type="button"
+              aria-pressed={target === c.id}
               className={cn(
                 'flex w-full items-center gap-2 border-b px-3 py-2 text-left text-sm last:border-b-0',
                 target === c.id ? 'bg-muted' : 'hover:bg-muted/60',
@@ -1879,6 +1888,7 @@ function AddRuleSheet({
             </button>
           ))}
         </div>
+        {!filteredCountries.length ? <p className="text-sm text-muted-foreground">No matching regions.</p> : null}
       </div>,
     )
   }
@@ -1894,7 +1904,7 @@ function AddRuleSheet({
           onChange={(e) => setPickerQuery(e.target.value)}
           autoFocus
         />
-        <OnSection label="Devices">
+        {targetDevices.length ? <OnSection label="Devices">
           {targetDevices.map((d) => {
             const value = d.mac.toUpperCase()
             return (
@@ -1909,7 +1919,7 @@ function AddRuleSheet({
               />
             )
           })}
-        </OnSection>
+        </OnSection> : <p className="text-sm text-muted-foreground">No matching devices.</p>}
       </div>,
     )
   }
@@ -1926,6 +1936,7 @@ function AddRuleSheet({
               type="button"
               size="sm"
               variant={action === a.id ? 'default' : 'outline'}
+              aria-pressed={action === a.id}
               disabled={!caps[a.cap]}
               title={!caps[a.cap] ? `${a.label} creation is unavailable` : undefined}
               onClick={() => onAction(a.id)}
@@ -2052,6 +2063,7 @@ function OnRow({
   return (
     <button
       type="button"
+      aria-pressed={selected}
       className={cn(
         'flex w-full items-center justify-between border-b px-3 py-2 text-left text-sm last:border-b-0',
         selected ? 'bg-muted' : 'hover:bg-muted/60',
