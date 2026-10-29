@@ -355,6 +355,7 @@ function Chip({
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={cn(
         'rounded-md px-2 py-0.5 text-xs',
