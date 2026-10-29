@@ -1,6 +1,7 @@
 package loghub
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -14,6 +15,19 @@ import (
 
 	"github.com/gorilla/websocket"
 )
+
+func readDataEnvelope(t *testing.T, c *websocket.Conn) agentws.Envelope {
+	t.Helper()
+	for {
+		var env agentws.Envelope
+		if err := c.ReadJSON(&env); err != nil {
+			t.Fatal(err)
+		}
+		if env.Type != "logs.clock" {
+			return env
+		}
+	}
+}
 
 func TestHubRefcountAndBroadcast(t *testing.T) {
 	var starts, stops atomic.Int32
@@ -49,12 +63,9 @@ func TestHubRefcountAndBroadcast(t *testing.T) {
 	})
 
 	_ = c1.SetReadDeadline(time.Now().Add(2 * time.Second))
-	_, msg, err := c1.ReadMessage()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(msg) < 10 {
-		t.Fatalf("msg %s", msg)
+	env := readDataEnvelope(t, c1)
+	if env.LogsBatch == nil || env.LogsBatch.ID != "b1" {
+		t.Fatalf("unexpected message %+v", env)
 	}
 	_ = c2.Close()
 	_ = c1.Close()
@@ -169,10 +180,7 @@ func TestSlowViewerDoesNotInterruptFastViewer(t *testing.T) {
 		id := fmt.Sprintf("batch-%d", i)
 		h.Broadcast(&agentws.LogsBatch{ID: id, Lines: []agentws.LogLine{{Line: line}}})
 		_ = fast.SetReadDeadline(time.Now().Add(3 * time.Second))
-		var env agentws.Envelope
-		if err := fast.ReadJSON(&env); err != nil {
-			t.Fatalf("fast viewer batch %s: %v", id, err)
-		}
+		env := readDataEnvelope(t, fast)
 		if env.LogsBatch == nil || env.LogsBatch.ID != id {
 			t.Fatalf("fast viewer received out of order: want %s, got %+v", id, env.LogsBatch)
 		}
@@ -182,9 +190,9 @@ func TestSlowViewerDoesNotInterruptFastViewer(t *testing.T) {
 	}
 	h.Broadcast(&agentws.LogsBatch{ID: "after-removal", Lines: []agentws.LogLine{{Line: "still live"}}})
 	_ = fast.SetReadDeadline(time.Now().Add(3 * time.Second))
-	var env agentws.Envelope
-	if err := fast.ReadJSON(&env); err != nil || env.LogsBatch == nil || env.LogsBatch.ID != "after-removal" {
-		t.Fatalf("fast viewer could not receive after removal: %+v %v", env.LogsBatch, err)
+	env := readDataEnvelope(t, fast)
+	if env.LogsBatch == nil || env.LogsBatch.ID != "after-removal" {
+		t.Fatalf("fast viewer could not receive after removal: %+v", env.LogsBatch)
 	}
 }
 
@@ -212,8 +220,48 @@ func TestJoiningViewerReceivesCurrentLiveStatus(t *testing.T) {
 	}
 	defer second.Close()
 	_ = second.SetReadDeadline(time.Now().Add(time.Second))
-	var env agentws.Envelope
-	if err := second.ReadJSON(&env); err != nil || env.LogsStatus == nil || !env.LogsStatus.Live {
-		t.Fatalf("joining viewer did not receive live status: %+v %v", env, err)
+	env := readDataEnvelope(t, second)
+	if env.LogsStatus == nil || !env.LogsStatus.Live {
+		t.Fatalf("joining viewer did not receive live status: %+v", env)
+	}
+}
+
+func TestViewerClockPrecedesDataAndRefreshesWhileIdle(t *testing.T) {
+	h := &Hub{}
+	srv := httptest.NewServer(http.HandlerFunc(h.ServeWS))
+	defer srv.Close()
+	c, _, err := websocket.DefaultDialer.Dial("ws"+srv.URL[len("http"):], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	deadline := time.Now().Add(time.Second)
+	for h.viewers() != 1 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if h.viewers() != 1 {
+		t.Fatal("viewer not registered")
+	}
+	before := time.Now().Unix()
+	h.Broadcast(&agentws.LogsBatch{ID: "clocked", Lines: []agentws.LogLine{{Line: "synthetic"}}})
+	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var clock struct {
+		Type       string `json:"type"`
+		ServerTime int64  `json:"server_time"`
+	}
+	if err := c.ReadJSON(&clock); err != nil || clock.Type != "logs.clock" || clock.ServerTime < before || clock.ServerTime > time.Now().Unix() {
+		t.Fatalf("first frame must be server clock: %+v %v", clock, err)
+	}
+	var batch agentws.Envelope
+	if err := c.ReadJSON(&batch); err != nil || batch.LogsBatch == nil || batch.LogsBatch.ID != "clocked" {
+		t.Fatalf("batch after clock: %+v %v", batch, err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(viewerClockInterval + 2*time.Second))
+	var raw json.RawMessage
+	if err := c.ReadJSON(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &clock); err != nil || clock.Type != "logs.clock" || clock.ServerTime < before+4 {
+		t.Fatalf("idle clock missing or invalid: %+v %v", clock, err)
 	}
 }

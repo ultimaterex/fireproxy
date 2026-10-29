@@ -25,8 +25,9 @@ type Hub struct {
 }
 
 const (
-	viewerQueueFrames = 32
-	viewerQueueBytes  = 16 * 1024 * 1024
+	viewerQueueFrames   = 32
+	viewerQueueBytes    = 16 * 1024 * 1024
+	viewerClockInterval = 5 * time.Second
 )
 
 type viewer struct {
@@ -109,20 +110,40 @@ func (h *Hub) removeViewer(c *websocket.Conn) {
 }
 
 func (h *Hub) writeViewer(v *viewer) {
+	ticker := time.NewTicker(viewerClockInterval)
+	defer ticker.Stop()
+	write := func(raw []byte) bool {
+		_ = v.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+		err := v.conn.WriteMessage(websocket.TextMessage, raw)
+		_ = v.conn.SetWriteDeadline(time.Time{})
+		return err == nil
+	}
+	writeClock := func() bool {
+		raw, err := json.Marshal(struct {
+			Type       string `json:"type"`
+			ServerTime int64  `json:"server_time"`
+		}{Type: "logs.clock", ServerTime: time.Now().Unix()})
+		return err == nil && write(raw)
+	}
 	for {
 		select {
 		case <-v.done:
 			return
+		case <-ticker.C:
+			if !writeClock() {
+				h.removeViewer(v.conn)
+				return
+			}
 		case raw := <-v.queue:
 			h.mu.Lock()
 			v.queuedBytes -= len(raw)
 			h.mu.Unlock()
-			_ = v.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
-			if err := v.conn.WriteMessage(websocket.TextMessage, raw); err != nil {
+			// Clock precedes every frame so the UI can evaluate even the first
+			// live batch without assuming the browser's wall clock matches ours.
+			if !writeClock() || !write(raw) {
 				h.removeViewer(v.conn)
 				return
 			}
-			_ = v.conn.SetWriteDeadline(time.Time{})
 		}
 	}
 }

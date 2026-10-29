@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { anonymizeLogLines, createAnon } from '@/lib/anonymity'
 import { anonymitySalt, isAnonymityOn, subscribeAnonymity } from '@/lib/anonymity-on'
 import { cn } from '@/lib/utils'
+import { matchesLiveLogSearch, withinLogRange } from '@/lib/log-search'
 
 type Range = '6h' | '24h' | '7d'
 type Source = 'all' | 'unbound' | 'dnsmasq' | 'firerouter'
@@ -23,14 +24,19 @@ type LogLine = {
 // Server snapshots arrive newest-first; live batches can also contain older
 // catchup records. Keep the combined view oldest-first and preserve arrival
 // order for equal timestamps, then retain the newest bounded set.
-function orderLogLines(rows: LogLine[]): LogLine[] {
+function orderLogLines(rows: LogLine[], range: Range, serverTime: number | null): LogLine[] {
   return rows.map((line, index) => ({ line, index }))
     .sort((a, b) => {
+      if (serverTime !== null) {
+        const eligible = Number(withinLogRange(a.line.ts, range, serverTime)) - Number(withinLogRange(b.line.ts, range, serverTime))
+        if (eligible) return eligible
+      }
       const left = Number.isFinite(a.line.ts) ? a.line.ts : 0
       const right = Number.isFinite(b.line.ts) ? b.line.ts : 0
       return left - right || a.index - b.index
     })
     .slice(-2000)
+    .sort((a, b) => a.line.ts - b.line.ts || a.index - b.index)
     .map(({ line }) => line)
 }
 
@@ -47,6 +53,8 @@ export function LogsTab() {
   const [busy, setBusy] = useState(false)
   const [wantLive, setWantLive] = useState(false)
   const [liveState, setLiveState] = useState<LiveState>('off')
+  const [serverClock, setServerClock] = useState<number | null>(null)
+  const serverClockRef = useRef<number | null>(null)
   const [reload, setReload] = useState(0)
   const filterKey = JSON.stringify([range, source, q, anonOn])
   const viewKey = JSON.stringify([range, source, q, anonOn, reload])
@@ -58,21 +66,24 @@ export function LogsTab() {
   const fetched = useRef(false)
   const readGeneration = useRef(0)
   const liveSequence = useRef(0)
+  const hadLiveSocket = useRef(false)
   const reloadBaseline = useRef({ reload: 0, sequence: 0 })
   const readBaseline = useRef({ reload: -1, filterKey: '', sequence: 0 })
   const liveBuffer = useRef<{ sequence: number; filterKey: string; line: LogLine }[]>([])
   const listRef = useRef<HTMLDivElement>(null)
   const stickBottom = useRef(true)
   const sourceRef = useRef(source)
+  const rangeRef = useRef(range)
   const qRef = useRef(q)
   const viewKeyRef = useRef(viewKey)
   const filterKeyRef = useRef(filterKey)
   useEffect(() => {
     sourceRef.current = source
+    rangeRef.current = range
     qRef.current = q
     viewKeyRef.current = viewKey
     filterKeyRef.current = filterKey
-  }, [source, q, viewKey, filterKey])
+  }, [source, range, q, viewKey, filterKey])
 
   const refresh = useCallback(async () => {
     setBusy(true)
@@ -128,7 +139,7 @@ export function LogsTab() {
           seen.add(key)
           return true
         })
-        setLineState({ key: viewKey, rows: orderLogLines([...rows, ...recent]) })
+        setLineState({ key: viewKey, rows: orderLogLines([...rows, ...recent], range, serverClockRef.current) })
         setReadState({ key: viewKey, failed: false })
       } catch {
         if (generation === readGeneration.current && !controller.signal.aborted) setReadState({ key: viewKey, failed: true })
@@ -144,9 +155,21 @@ export function LogsTab() {
   useEffect(() => {
     if (!wantLive) {
       setLiveState('off')
+      if (hadLiveSocket.current) {
+        hadLiveSocket.current = false
+        serverClockRef.current = null
+        setServerClock(null)
+        const sequence = ++reloadSequence.current
+        reloadBaseline.current = { reload: sequence, sequence: liveSequence.current }
+        if (pendingRefresh.current !== null) pendingRefresh.current = sequence
+        setReload(sequence)
+      }
       return
     }
     setLiveState('connecting')
+    hadLiveSocket.current = true
+    serverClockRef.current = null
+    setServerClock(null)
     setStatus(null)
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const ws = new WebSocket(`${proto}//${window.location.host}/v1/logs/ws`)
@@ -162,8 +185,16 @@ export function LogsTab() {
       try {
         const env = JSON.parse(String(ev.data)) as {
           type?: string
+          server_time?: number
           logs_batch?: { lines?: LogLine[] }
           logs_status?: { error?: string; live?: boolean }
+        }
+        if (env.type === 'logs.clock') {
+          if (Number.isSafeInteger(env.server_time) && (env.server_time ?? 0) > 0) {
+            serverClockRef.current = env.server_time!
+            setServerClock(env.server_time!)
+          }
+          return
         }
         if (env.type === 'logs.status') {
           if (env.logs_status?.error) {
@@ -189,17 +220,21 @@ export function LogsTab() {
         // Receiving batches also proves the pipe is live.
         setLiveState('on')
         const src = sourceRef.current
-        const needle = qRef.current.trim().toLowerCase()
         const fake = isAnonymityOn() ? createAnon(anonymitySalt()) : null
         const add = env.logs_batch.lines.filter((ln) => {
           if (src !== 'all' && ln.source !== src) return false
-          if (!needle) return true
-          const line = fake ? fake.rewriteText(ln.line) : ln.line
-          return line.toLowerCase().includes(needle)
+          return matchesLiveLogSearch(ln, qRef.current, fake ? (text) => fake.rewriteText(text) : undefined)
         })
         if (!add.length) return
         for (const line of add) liveBuffer.current.push({ sequence: ++liveSequence.current, filterKey: filterKeyRef.current, line })
-        if (liveBuffer.current.length > 2000) liveBuffer.current = liveBuffer.current.slice(-2000)
+        if (liveBuffer.current.length > 2000) {
+          const now = serverClockRef.current
+          const eligible = (entry: { filterKey: string; line: LogLine }) => entry.filterKey === filterKeyRef.current && (now === null || withinLogRange(entry.line.ts, rangeRef.current, now))
+          const preferred = liveBuffer.current.filter(eligible).slice(-2000)
+          const spare = 2000 - preferred.length
+          const others = spare ? liveBuffer.current.filter((entry) => !eligible(entry)).slice(-spare) : []
+          liveBuffer.current = [...others, ...preferred].sort((a, b) => a.sequence - b.sequence)
+        }
         const key = viewKeyRef.current
         setLineState((previous) => {
           const prev = previous.key === key ? previous.rows : []
@@ -210,7 +245,7 @@ export function LogsTab() {
             if (seen.has(key)) return false
             seen.add(key)
             return true
-          })]) }
+          })], rangeRef.current, serverClockRef.current) }
         })
       } catch {
         /* ignore */
@@ -242,13 +277,16 @@ export function LogsTab() {
   const liveLabel = liveState === 'connecting' ? 'Live…' : 'Live'
 
   const showLines = useMemo(() => {
-    const faked = anon ? anonymizeLogLines(anon, lines) : lines
+    // Retain unshown rows in the bounded buffer so a server clock correction
+    // can make them visible again. Snapshots are already server-filtered.
+    const scoped = serverClock === null ? lines : lines.filter((line) => withinLogRange(line.ts, range, serverClock))
+    const faked = anon ? anonymizeLogLines(anon, scoped) : scoped
     const needle = q.trim().toLowerCase()
     if (!anon || !needle) return faked
     return faked.filter(
       (ln) => ln.line.toLowerCase().includes(needle) || ln.source.toLowerCase().includes(needle),
     )
-  }, [anon, lines, q])
+  }, [anon, lines, q, range, serverClock])
 
   return (
     <div className="space-y-3">
@@ -308,6 +346,8 @@ export function LogsTab() {
       </div>
 
       {status ? <p className="text-sm text-destructive">{status === 'uncertain' ? 'This agent cannot correlate the refresh response. Completion is uncertain; upgrade the agent to verify it.' : status === 'fetch_failed' ? 'The agent could not complete the log refresh. Try again after the current operation finishes.' : status}</p> : null}
+      {wantLive && serverClock === null ? <p className="text-xs text-muted-foreground">Live time range is unavailable until the server supplies its clock; live rows may fall outside the selected range.</p> : null}
+      {wantLive && serverClock !== null ? <p className="text-xs text-muted-foreground">Live time range follows the latest server clock update; the view retains up to 2,000 lines.</p> : null}
 
       <div
         ref={listRef}
