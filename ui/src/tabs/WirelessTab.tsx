@@ -361,6 +361,7 @@ function ClientsView({
   onSelectClient: (c: WirelessClient) => void
 }) {
   const [query, setQuery] = useNavigationViewState('wireless.clients.query', '')
+  const { container, remember } = useRecordReturnFocus<HTMLDivElement>('wireless.clients.returnFocus', true, true)
   const sorted = useMemo(
     () =>
       clients.filter((c) => [clientLabel(c), c.ip, c.ssid, c.band, clientAp(c)].some((value) => value?.toLowerCase().includes(query.trim().toLowerCase()))).sort((a, b) =>
@@ -370,7 +371,7 @@ function ClientsView({
   )
 
   return (
-    <Card className="gap-0 py-0">
+    <Card ref={container} className="gap-0 py-0">
       <CardHeader className={SECTION_HEADER}>
         <CardTitle className={SECTION_TITLE}>Clients</CardTitle>
         <Input aria-label="Search wireless clients" placeholder="Search clients…" value={query} onChange={(event) => setQuery(event.target.value)} className="mt-3 max-w-sm" />
@@ -391,11 +392,12 @@ function ClientsView({
               <button
                 key={c.mac}
                 type="button"
+                data-record-focus={c.mac}
                 className={cn(
                   TABLE_ROW,
                   'rounded-none border-0 bg-transparent text-left font-normal hover:bg-accent/40',
                 )}
-                onClick={() => onSelectClient(c)}
+                onClick={() => { remember(c.mac); onSelectClient(c) }}
               >
                 <div data-label="Name" className="min-w-0 [overflow-wrap:anywhere] font-medium">{clientLabel(c)}</div>
                 <div data-label="IP" className="min-w-0 [overflow-wrap:anywhere] font-mono text-muted-foreground">{c.ip || '—'}</div>

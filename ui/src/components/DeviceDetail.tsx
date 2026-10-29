@@ -8,6 +8,7 @@ import { DeviceDestinationsCard } from '@/components/DeviceDestinations'
 import { ReportedDevicePorts } from '@/components/ReportedDevicePorts'
 import { protectionOverrideLabel, type ProtectionService } from '@/lib/protection-scopes'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import { DeviceIcon } from '@/components/DeviceIcon'
 import { Flag } from '@/components/Flag'
 import { ContentSkeleton } from '@/components/Skeleton'
@@ -111,6 +112,7 @@ export function DeviceDetail({
   onOpenProtectionScope?: (service: ProtectionService) => void
   policyInputs?: ReactNode
 }) {
+  const heading = useRecordHeadingFocus(device.mac)
   const [sectionValue, setSection] = useNavigationViewState('device.section', 'activity')
   const section = ['protection', 'details'].includes(sectionValue) ? sectionValue : 'activity'
   const online = deviceOnline(
@@ -423,7 +425,7 @@ export function DeviceDetail({
             <DeviceIcon type={device.type || (wireless ? 'phone' : undefined)} className="size-6 text-[#027BFF]" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{displayName}</div>
+            <h1 ref={heading} tabIndex={-1} className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{displayName}</h1>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
               <span className="min-w-0 font-mono [overflow-wrap:anywhere]">{device.mac}</span>
               {device.ip ? <span className="min-w-0 font-mono [overflow-wrap:anywhere]">{device.ip}</span> : null}
