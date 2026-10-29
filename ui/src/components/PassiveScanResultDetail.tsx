@@ -7,6 +7,8 @@ import type { Anon } from '@/lib/anonymity'
 import type { Device } from '@/lib/types'
 import { scanService, scanTarget, type PassiveScanHost, type PassiveScanTask } from '@/lib/passive-scan'
 import { eventDate } from '@/lib/upstream-events'
+import { isProtectionEnvelope } from '@/lib/protection-read'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import type { ProtectionEnvelope } from '@/tabs/ProtectionWorkspace'
 
 type DetailProps = { id: string; devices: Device[]; anon: Anon | null; timeZone?: string; onDevice?: (mac: string, label: string) => void }
@@ -21,6 +23,7 @@ function ScanResultLoader({ id, devices, anon, timeZone, onDevice }: DetailProps
   const [failed, setFailed] = useState(false)
   const [unsupported, setUnsupported] = useState(false)
   const [revision, setRevision] = useState(0)
+  const heading = useRecordHeadingFocus(id)
   useEffect(() => {
     const controller = new AbortController()
     void (async () => {
@@ -28,7 +31,8 @@ function ScanResultLoader({ id, devices, anon, timeZone, onDevice }: DetailProps
         const response = await api('/v1/fw-app/protection', { signal: controller.signal })
         if (response.status === 404) { if (!controller.signal.aborted) setUnsupported(true); return }
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as ProtectionEnvelope
+        const next: unknown = await response.json()
+        if (!isProtectionEnvelope(next)) throw new Error('invalid protection response')
         if (!controller.signal.aborted) setView(next)
       } catch { if (!controller.signal.aborted) setFailed(true) }
       finally { if (!controller.signal.aborted) setBusy(false) }
@@ -38,7 +42,7 @@ function ScanResultLoader({ id, devices, anon, timeZone, onDevice }: DetailProps
   const task = view?.snapshot?.scan?.latest
   const row = task?.result_rows?.find(value => value.id === id)
   return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Scan result</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => { setBusy(true); setFailed(false); setUnsupported(false); setRevision(value => value + 1) }}>Refresh snapshot</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={-1} className="text-lg font-semibold">Scan result</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => { setBusy(true); setFailed(false); setUnsupported(false); setRevision(value => value + 1) }}>Refresh snapshot</Button></div>
     {busy && !view ? <ContentSkeleton label="Loading scan result" /> : failed ? <p role="status" className="text-sm text-destructive">Scan result could not be refreshed{view ? '; showing the previous snapshot.' : '. Retry the snapshot read.'}</p> : null}
     {busy && !view || failed && !view ? null : unsupported ? <p className="text-sm text-muted-foreground">Scan result details are unavailable on this server.</p> : row && task ? <PassiveScanResultContent row={row} task={task} refreshedAt={view?.refreshed_at} devices={devices} anon={anon} timeZone={timeZone} onDevice={onDevice} /> : <p className="text-sm text-muted-foreground">This exact result is unavailable in the latest retained task. The task may have changed, or its result details may be missing or limited. Return to Scan results to select a reported target.</p>}
   </div>

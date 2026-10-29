@@ -48,7 +48,6 @@ const mode = (value?: string) => value ? ({ adaptive: 'Adaptive', static: 'Stati
 export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZone, onRules, onEditQueue, onCreateQueue, onEditSafeSearch, onEditAdBlock, onEditQueueRule, onScopes, onRegions, onCategories, onScanResult, devices = [], scanDevices, deviceCatalogAvailable = false, deviceCatalogStale = false, onDevice }: { section?: ProtectionSection; anon?: Anon | null; timeZone?: string; onRules?: () => void; onEditQueue?: () => void; onCreateQueue?: () => void; onEditSafeSearch?: () => void; onEditAdBlock?: () => void; onEditQueueRule?: (id: string) => void; onScopes?: (service: ProtectionService) => void; onRegions?: () => void; onCategories?: () => void; onScanResult?: (id: string) => void; devices?: Device[]; scanDevices?: Device[]; deviceCatalogAvailable?: boolean; deviceCatalogStale?: boolean; onDevice?: (mac: string, label: string) => void }) {
   const [queueRulesReady, setQueueRulesReady] = useState(false)
   const { container, remember, record } = useRecordReturnFocus<HTMLDivElement>('queue.returnFocus', fixedSection === 'queue', queueRulesReady)
-  const { container: protectionContainer, remember: rememberProtection } = useRecordReturnFocus<HTMLDivElement>('protection.returnFocus', !fixedSection, true)
   const heading = useRecordHeadingFocus(fixedSection === 'queue' && !record ? 'queue' : undefined)
   const [storedSection, setSection] = useNavigationViewState<ProtectionSection>('protection.section', 'controls')
   const section = fixedSection ?? (SECTIONS.some(item => item.id === storedSection) ? storedSection : 'controls')
@@ -57,6 +56,7 @@ export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZo
   const [failed, setFailed] = useState(false)
   const [unsupported, setUnsupported] = useState(false)
   const [revision, setRevision] = useState(0)
+  const { container: protectionContainer, remember: rememberProtection } = useRecordReturnFocus<HTMLDivElement>('protection.returnFocus', !fixedSection, !busy)
   useEffect(() => {
     const controller = new AbortController()
     void (async () => {
@@ -88,7 +88,7 @@ export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZo
     {unsupported && view ? <p role="status" className="text-sm text-muted-foreground">These read-only settings are unavailable on this server; showing the previous response.</p> : null}
     {failed ? <p role="status" className="text-sm text-destructive">Settings could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
     {view?.refreshed_at ? <p className="text-xs text-muted-foreground">Control snapshot · {eventDate(shownTime && anon ? anon.shiftTS(shownTime) : shownTime, timeZone)}</p> : null}
-    {busy && !view ? <ContentSkeleton label="Loading reported settings" /> : view?.snapshot ? <ProtectionContent view={view.snapshot} section={section} anon={anon} timeZone={timeZone} onRules={onRules} devices={scanDevices ?? devices} onScanResult={onScanResult} /> : <p className="text-sm text-muted-foreground">{unsupported ? 'These read-only settings are unavailable on this server.' : view && !view.status.paired ? 'Pairing is unavailable for this connector.' : 'Reported settings are unavailable from the current source.'}</p>}
+    {busy && !view ? <ContentSkeleton label="Loading reported settings" /> : view?.snapshot ? <ProtectionContent view={view.snapshot} section={section} anon={anon} timeZone={timeZone} onRules={onRules} devices={scanDevices ?? devices} onScanResult={onScanResult ? id => { rememberProtection(`scan:${id}`); onScanResult(id) } : undefined} /> : <p className="text-sm text-muted-foreground">{unsupported ? 'These read-only settings are unavailable on this server.' : view && !view.status.paired ? 'Pairing is unavailable for this connector.' : 'Reported settings are unavailable from the current source.'}</p>}
     {section === 'protect' ? <DAPCatalogSummary devices={devices} available={deviceCatalogAvailable} stale={deviceCatalogStale} anon={anon} timeZone={timeZone} onDevice={onDevice} /> : null}
     {section === 'scan' ? <><StoredScanTaskInventory anon={anon} devices={scanDevices ?? devices} timeZone={timeZone} /><ScanManagement anon={anon} timeZone={timeZone} /><ScanScheduleEditor anon={anon} />
           <ScanScopeEditor anon={anon} /><ScanPolicyControls anon={anon} /></> : null}
