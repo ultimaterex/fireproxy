@@ -482,12 +482,18 @@ export function DevicesTab({
   const [mobileExpanded, setMobileExpanded] = useNavigationViewState('devices.mobileExpanded', false)
 
   const columnPicker = (
-<div className="relative inline-block" ref={pickerRef}>
+<div className="relative inline-block" ref={pickerRef} onKeyDown={(event) => {
+  if (event.key !== 'Escape' || !picker) return
+  event.stopPropagation()
+  setPicker(false)
+  pickerRef.current?.querySelector('button')?.focus()
+}}>
                     <button
                       type="button"
                       className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
                       aria-label="Columns"
-                      onClick={() => setPicker((v) => !v)}
+                      aria-expanded={picker}
+                      onClick={() => { setGroupPicker(false); setPicker((v) => !v) }}
                     >
                       <SlidersHorizontal className="size-4" />
                     </button>
@@ -560,11 +566,17 @@ export function DevicesTab({
           switches={switches}
         />
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative" ref={groupPickerRef}>
+          <div className="relative" ref={groupPickerRef} onKeyDown={(event) => {
+            if (event.key !== 'Escape' || !groupPicker) return
+            event.stopPropagation()
+            setGroupPicker(false)
+            groupPickerRef.current?.querySelector('button')?.focus()
+          }}>
             <button
               type="button"
               className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
-              onClick={() => setGroupPicker((v) => !v)}
+              aria-expanded={groupPicker}
+              onClick={() => { setPicker(false); setGroupPicker((v) => !v) }}
             >
               Group by: {groupByLabel}
               <ChevronDown className="size-3" />
@@ -582,6 +594,7 @@ export function DevicesTab({
                     onClick={() => {
                       setGroupBy(o.id)
                       setGroupPicker(false)
+                      groupPickerRef.current?.querySelector('button')?.focus()
                     }}
                   >
                     {o.label}
