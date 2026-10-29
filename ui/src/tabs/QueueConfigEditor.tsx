@@ -1,4 +1,5 @@
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -9,6 +10,7 @@ import { api } from '@/lib/api'
 import { initialQueueDraft, queueDraftChanges, isQueueConfigView, queuePatchConfirmed, type QueueConfigView, type QueueDraft, type QueueWANDraft } from '@/lib/queue-config'
 
 export function QueueConfigEditor({ anon }: { anon: Anon | null }) {
+  const heading = useRecordHeadingFocus('queue-config')
   const [view, setView] = useState<QueueConfigView | null>(null)
   const [draft, setDraft] = useState<QueueDraft>({ enabled: '', mode: '', discipline: '', upload: '', download: '' })
   const [busy, setBusy] = useState(true)
@@ -59,7 +61,7 @@ export function QueueConfigEditor({ anon }: { anon: Anon | null }) {
   }
   if (anonymous) return <p className="text-sm text-muted-foreground">Queue editing is unavailable in anonymity mode.</p>
   return <div {...reviewFocus} className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Edit Smart Queue</h1><Button size="sm" variant="secondary" disabled={busy || saving} title="Reload discards the current draft" onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={-1} className="text-lg font-semibold">Edit Smart Queue</h1><Button size="sm" variant="secondary" disabled={busy || saving} title="Reload discards the current draft" onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
     <p className="text-xs text-muted-foreground">Edit global defaults and existing WAN overrides. Unrelated policies are retained; WAN overrides may take precedence. Platform shaping is not verified by a configuration readback.</p>
     {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
     {busy && !view ? <ContentSkeleton label="Loading queue configuration" rows={3} /> : view ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">

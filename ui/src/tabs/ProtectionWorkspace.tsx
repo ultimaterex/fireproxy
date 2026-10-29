@@ -18,6 +18,7 @@ import type { Device } from '@/lib/types'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { useRecordHeadingFocus, useRecordReturnFocus } from '@/lib/record-navigation-focus'
 import { eventDate } from '@/lib/upstream-events'
 import type { ProtectionService } from '@/lib/protection-scopes'
 
@@ -45,6 +46,8 @@ const rate = (value?: number) => value == null ? '—' : `${value.toLocaleString
 const mode = (value?: string) => value ? ({ adaptive: 'Adaptive', static: 'Static', fq_codel: 'FQ-CoDel', cake: 'CAKE', native: 'Native', cloud: 'Cloud', on: 'On', off: 'Off', strict: 'Strict', default: 'Default', moderate: 'Moderate', queued: 'Queued', scanning: 'Scanning', complete: 'Complete', stopped: 'Stopped' }[value] ?? 'Unknown') : 'Unknown'
 
 export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZone, onRules, onEditQueue, onCreateQueue, onEditSafeSearch, onEditAdBlock, onEditQueueRule, onScopes, onRegions, onCategories, onScanResult, devices = [], scanDevices, deviceCatalogAvailable = false, deviceCatalogStale = false, onDevice }: { section?: ProtectionSection; anon?: Anon | null; timeZone?: string; onRules?: () => void; onEditQueue?: () => void; onCreateQueue?: () => void; onEditSafeSearch?: () => void; onEditAdBlock?: () => void; onEditQueueRule?: (id: string) => void; onScopes?: (service: ProtectionService) => void; onRegions?: () => void; onCategories?: () => void; onScanResult?: (id: string) => void; devices?: Device[]; scanDevices?: Device[]; deviceCatalogAvailable?: boolean; deviceCatalogStale?: boolean; onDevice?: (mac: string, label: string) => void }) {
+  const { container, remember } = useRecordReturnFocus<HTMLDivElement>('queue.returnFocus', fixedSection === 'queue', true)
+  const heading = useRecordHeadingFocus(fixedSection === 'queue' ? 'queue' : undefined)
   const [storedSection, setSection] = useNavigationViewState<ProtectionSection>('protection.section', 'controls')
   const section = fixedSection ?? (SECTIONS.some(item => item.id === storedSection) ? storedSection : 'controls')
   const [view, setView] = useState<ProtectionEnvelope | null>(null)
@@ -69,11 +72,11 @@ export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZo
     return () => controller.abort()
   }, [revision])
   const shownTime = view?.refreshed_at ? Date.parse(view.refreshed_at) / 1000 : undefined
-  return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">{TITLE[section]}</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Refresh</Button></div>
+  return <div ref={container} className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={fixedSection === 'queue' ? -1 : undefined} className="text-lg font-semibold">{TITLE[section]}</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Refresh</Button></div>
     {!fixedSection ? <div className="flex flex-wrap gap-1" role="group" aria-label="Protection sections">{SECTIONS.map(item => <Button key={item.id} size="sm" variant={section === item.id ? 'secondary' : 'ghost'} aria-pressed={section === item.id} onClick={() => setSection(item.id)}>{item.label}</Button>)}</div> : null}
-    {fixedSection === 'queue' && onEditQueue ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onEditQueue}>Edit configuration</Button> : null}
-    {fixedSection === 'queue' && onCreateQueue ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onCreateQueue}>Add queue rule</Button> : null}
+    {fixedSection === 'queue' && onEditQueue ? <Button size="sm" variant="secondary" disabled={!!anon} data-record-focus="config" onClick={() => { remember('config'); onEditQueue() }}>Edit configuration</Button> : null}
+    {fixedSection === 'queue' && onCreateQueue ? <Button size="sm" variant="secondary" disabled={!!anon} data-record-focus="create" onClick={() => { remember('create'); onCreateQueue() }}>Add queue rule</Button> : null}
     {section === 'controls' && onEditSafeSearch ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onEditSafeSearch}>Edit Safe Search preferences</Button> : null}
     {section === 'adblock' && onEditAdBlock ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onEditAdBlock}>Edit filter mode</Button> : null}
     {onScopes && (section === 'adblock' || section === 'controls') ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={() => onScopes(section === 'adblock' ? 'adblock' : 'safe_search')}>{section === 'adblock' ? 'Ad Block policy scopes' : 'Safe Search policy scopes'}</Button> : null}
