@@ -101,6 +101,7 @@ export function GroupsTab({
   const [busyMac, setBusyMac] = useState<string | null>(null)
   const [addKey, setAddKey] = useState(0)
   const focusPolicy = useRef<{ mac: string; recover: boolean } | null>(null)
+  const groupFocus = useRef<{ kind: 'open' | 'back'; key: string } | null>(null)
   const [mutationError, setMutationError] = useState<string | null>(null)
 
   const filtered = useMemo(() => {
@@ -117,6 +118,25 @@ export function GroupsTab({
   )
 
   const selectedType = selected ? tagTypeOf(selected) : null
+  useEffect(() => {
+    const pending = groupFocus.current
+    if (!pending) return
+    groupFocus.current = null
+    // The desktop list remains visible; only the narrow layout replaces it.
+    if (window.matchMedia('(min-width: 1024px)').matches) return
+    if (document.activeElement !== document.body && document.activeElement !== document.documentElement) return
+    const selector = pending.kind === 'open' ? '[data-group-detail-heading]' : '[data-group-key]'
+    const target = Array.from(document.querySelectorAll<HTMLElement>(selector)).find(element =>
+      element.getClientRects().length > 0 && (pending.kind === 'open' || element.dataset.groupKey === pending.key),
+    )
+    target?.focus()
+  }, [selectedKey])
+
+  const openGroup = (key: string) => { groupFocus.current = { kind: 'open', key }; setSelectedKey(key) }
+  const closeGroup = () => {
+    if (selectedKey) groupFocus.current = { kind: 'back', key: selectedKey }
+    setSelectedKey(null)
+  }
   const writable =
     !!selected && selectedType === 'group' && canEditGroupMembers && !!onSetHostTags
 
@@ -231,10 +251,10 @@ export function GroupsTab({
                   <TableRow
                     key={key}
                     className={cn('cursor-pointer', active && 'bg-accent/50')}
-                    onClick={() => setSelectedKey(key)}
+                    onClick={() => openGroup(key)}
                   >
                     <TableCell className="whitespace-normal">
-                      <button type="button" className="flex min-h-11 w-full min-w-0 items-center gap-1.5 text-left focus-visible:outline-2 focus-visible:outline-ring" aria-pressed={active} onClick={(event) => { event.stopPropagation(); setSelectedKey(key) }}>
+                      <button type="button" data-group-key={key} className="flex min-h-11 w-full min-w-0 items-center gap-1.5 text-left focus-visible:outline-2 focus-visible:outline-ring" aria-pressed={active} onClick={(event) => { event.stopPropagation(); openGroup(key) }}>
                         <KindIcon kind={kind} className="size-3.5 shrink-0 text-muted-foreground" />
                         <span className="[overflow-wrap:anywhere]">{g.name}</span>
                       </button>
@@ -260,7 +280,7 @@ export function GroupsTab({
             size="xs"
             variant="ghost"
             className="lg:hidden"
-            onClick={() => setSelectedKey(null)}
+            onClick={closeGroup}
           >
             <ArrowLeft className="size-4" />
             Back
