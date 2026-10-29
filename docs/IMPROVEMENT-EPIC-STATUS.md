@@ -41,8 +41,8 @@ The 25 October local closeout in the external review archive records the individ
 15-reference and eight shared-gate checks, including initial failures and corrected
 rechecks. Those are historical evidence against `f727a37`, not fresh runs against
 this HEAD. The source and subsequent commits were reviewed against the design;
-the table below records the current bounded disposition. The 29 October tests and
-browser checks described above revalidate Access and snapshot changes only.
+the table below records the current bounded disposition. The 29 October browser
+checks also cover the selected read-only scenarios documented below.
 
 | Design | Current implementation and evidence | Boundary |
 | --- | --- | --- |
@@ -60,6 +60,17 @@ browser checks described above revalidate Access and snapshot changes only.
 | 13 Ad Block | Separate configuration, scope and reported statistics; historical mode/scope/readback checks. | Policy inputs and hits do not establish effective per-device enforcement. |
 | 14 Protect | Protection input/catalog views, optional captured alarms and source-owned hypothetical ACL query. | No inferred MSP/AI/optimizer management or engine-wide outcome. |
 | 15 Scan | Passive results, reviewed single-host/global commands, stored task capture and reviewed schedule/scope controls; synthetic contract evidence. | Stored task identity is not job liveness or ownership; stop is global, not isolated cancellation. |
+
+A further 29 October run against the current production build passed ten selected
+read-only intercepted suites (185 checks): device workspace/destinations, switch
+workspace/client/link, flow precision, service read states/NTP scopes, passive scan
+results and Access principal details. Eight passed initially; the device fixture
+lacked the now-required MAC and the Access test expected stale principals after a
+failure. Corrected copies passed and the initial failures remain recorded. APIs
+were mocked, unknown API writes denied and external requests blocked. Logs, source
+hashes and corrected scripts are in the external review archive's
+`local-validation/acceptance-current-2026-10-29-continuation/`; this is selected
+coverage, not a rerun of the entire historical acceptance suite.
 
 The historical shared-gate closeout covers contracts, source ownership, responsive
 layouts, accessibility, loading, edits, privacy and navigation for its tested
