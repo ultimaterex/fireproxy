@@ -127,7 +127,7 @@ export function NetworkTab({
 
   return (
     <div ref={container} className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold tracking-tight">Network</h1>{onOpenSettings ? <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => onOpenSettings('queue')}>Smart Queue</Button><Button size="sm" variant="secondary" data-record-focus="services" onClick={() => { remember('services'); onOpenSettings('services') }}>Services</Button><Button size="sm" variant="secondary" onClick={() => onOpenSettings('ddns')}>DDNS</Button></div> : null}</div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold tracking-tight">Network</h1>{onOpenSettings ? <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => onOpenSettings('queue')}>Smart Queue</Button><Button size="sm" variant="secondary" data-record-focus="services" onClick={() => { remember('services'); onOpenSettings('services') }}>Services</Button><Button size="sm" variant="secondary" data-record-focus="ddns" onClick={() => { remember('ddns'); onOpenSettings('ddns') }}>DDNS</Button></div> : null}</div>
       {networkState === 'error' && network.length > 0 ? <p role="status" className="text-sm text-muted-foreground">Network data could not be refreshed. Showing the last received interfaces.</p> : null}
 
       <Card className="gap-0 py-0">
