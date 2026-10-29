@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 
 import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { useRecordHeadingFocus, useRecordReturnFocus } from '@/lib/record-navigation-focus'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -91,6 +92,7 @@ export function WirelessTab({
   onSelectNet: (n: WirelessNetwork) => void
   onSelectClient: (c: WirelessClient) => void
 }) {
+  const { container, remember } = useRecordReturnFocus<HTMLDivElement>('wireless.returnFocus', true, !!wireless)
   if (!wireless) {
     const hint =
       unifi?.status === 'down'
@@ -105,7 +107,7 @@ export function WirelessTab({
   }
 
   return (
-    <div className="space-y-4">
+    <div ref={container} className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-lg font-semibold tracking-tight">Wireless</h1>
         <div className="inline-flex rounded-md border p-0.5">
@@ -128,12 +130,13 @@ export function WirelessTab({
         <p className="text-sm text-muted-foreground">{wireless.meta.error}</p>
       ) : null}
       {mode === 'radios' ? (
-        <RadiosView aps={wireless.aps} onSelectAp={onSelectAp} />
+        <RadiosView aps={wireless.aps} onSelectAp={onSelectAp} remember={remember} />
       ) : mode === 'networks' ? (
         <NetworksView
           networks={wireless.networks ?? []}
           supported={wireless.meta.networks_supported}
           onSelectNet={onSelectNet}
+          remember={remember}
         />
       ) : (
         <ClientsView clients={wireless.clients ?? []} onSelectClient={onSelectClient} />
@@ -145,9 +148,11 @@ export function WirelessTab({
 function RadiosView({
   aps,
   onSelectAp,
+  remember,
 }: {
   aps: WirelessAP[]
   onSelectAp: (ap: WirelessAP) => void
+  remember: (key: string) => void
 }) {
   const sortedAps = useMemo(
     () =>
@@ -213,11 +218,12 @@ function RadiosView({
                   <button
                     key={ap.mac}
                     type="button"
+                    data-record-focus={`ap:${ap.mac}`}
                     className={cn(
                       TABLE_ROW,
                       'rounded-none border-0 bg-transparent text-left font-normal hover:bg-accent/40',
                     )}
-                    onClick={() => onSelectAp(ap)}
+                    onClick={() => { remember(`ap:${ap.mac}`); onSelectAp(ap) }}
                   >
                     <div className="min-w-0 [overflow-wrap:anywhere] font-medium">
                       {apLabel(ap)}
@@ -277,10 +283,12 @@ function NetworksView({
   networks,
   supported,
   onSelectNet,
+  remember,
 }: {
   networks: WirelessNetwork[]
   supported: boolean
   onSelectNet: (n: WirelessNetwork) => void
+  remember: (key: string) => void
 }) {
   const sorted = useMemo(
     () =>
@@ -314,11 +322,12 @@ function NetworksView({
                 <button
                   key={netKey(n)}
                   type="button"
+                  data-record-focus={`network:${netKey(n)}`}
                   className={cn(
                     TABLE_ROW,
                     'rounded-none border-0 bg-transparent text-left font-normal hover:bg-accent/40',
                   )}
-                  onClick={() => onSelectNet(n)}
+                  onClick={() => { remember(`network:${netKey(n)}`); onSelectNet(n) }}
                 >
                   <div className="min-w-0 [overflow-wrap:anywhere] font-medium">{n.name}</div>
                   <div data-label="Status">
@@ -403,6 +412,7 @@ function ClientsView({
 }
 
 export function WirelessAPDetail({ ap }: { ap: WirelessAP }) {
+  const heading = useRecordHeadingFocus(ap.mac)
   const radios = [...(ap.radios ?? [])].sort((a, b) => bandRank(a.band) - bandRank(b.band))
   const meta: { label: string; value: string }[] = [
     { label: 'Name', value: ap.name?.trim() || '—' },
@@ -417,13 +427,13 @@ export function WirelessAPDetail({ ap }: { ap: WirelessAP }) {
     <div className="space-y-4">
       <Card className="gap-0 py-0">
         <CardHeader className={SECTION_HEADER}>
-          <CardTitle className={SECTION_TITLE}>Details</CardTitle>
+          <CardTitle ref={heading} tabIndex={-1} className={SECTION_TITLE}>Details</CardTitle>
         </CardHeader>
         <CardContent className="divide-y px-0">
           {meta.map((r) => (
-            <div key={r.label} className="grid grid-cols-[8rem_minmax(0,1fr)] gap-4 px-6 py-3 text-sm">
+            <div key={r.label} className="grid grid-cols-[5rem_minmax(0,1fr)] gap-4 px-6 py-3 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
               <div className="text-muted-foreground">{r.label}</div>
-              <div className="min-w-0 break-all font-medium">{r.value}</div>
+              <div className="min-w-0 [overflow-wrap:anywhere] font-medium">{r.value}</div>
             </div>
           ))}
         </CardContent>
@@ -438,7 +448,7 @@ export function WirelessAPDetail({ ap }: { ap: WirelessAP }) {
             <p className="px-6 py-6 text-sm text-muted-foreground">No radios</p>
           ) : (
             radios.map((r) => (
-              <div key={r.band} className="grid grid-cols-[8rem_minmax(0,1fr)] gap-4 px-6 py-3 text-sm">
+              <div key={r.band} className="grid grid-cols-[5rem_minmax(0,1fr)] gap-4 px-6 py-3 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
                 <div data-label="Band (GHz)" className="text-muted-foreground">{r.band} GHz</div>
                 <div className="font-medium tabular-nums">
                   {r.channel != null ? `ch ${r.channel}` : '—'}
@@ -463,6 +473,7 @@ export function WirelessNetworkDetail({
   clients: WirelessClient[]
   onSelectClient: (c: WirelessClient) => void
 }) {
+  const heading = useRecordHeadingFocus(netKey(network))
   const onNet = useMemo(
     () =>
       clients
@@ -502,13 +513,13 @@ export function WirelessNetworkDetail({
     <div className="space-y-4">
       <Card className="gap-0 py-0">
         <CardHeader className={SECTION_HEADER}>
-          <CardTitle className={SECTION_TITLE}>Details</CardTitle>
+          <CardTitle ref={heading} tabIndex={-1} className={SECTION_TITLE}>Details</CardTitle>
         </CardHeader>
         <CardContent className="divide-y px-0">
           {meta.map((r) => (
-            <div key={r.label} className="grid grid-cols-[8rem_minmax(0,1fr)] gap-4 px-6 py-3 text-sm">
+            <div key={r.label} className="grid grid-cols-[5rem_minmax(0,1fr)] gap-4 px-6 py-3 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
               <div className="text-muted-foreground">{r.label}</div>
-              <div className="min-w-0 break-all font-medium">{r.value}</div>
+              <div className="min-w-0 [overflow-wrap:anywhere] font-medium">{r.value}</div>
             </div>
           ))}
         </CardContent>
