@@ -19,6 +19,16 @@ describe('frozen event response contracts', () => {
       expect(isEventCapturePage(page, query)).toBe(false)
     }
   })
+  it('accepts independent agent and server wall clocks for page and detail', () => {
+    const page = eventPage()
+    // CapturedAt is sampled on the agent; ExpiresAt is sampled by the server.
+    page.snapshot.captured_at = page.snapshot.expires_at + 86_400_000
+    page.snapshot.expires_in_ms = 600000
+    expect(isEventCapturePage(page, query)).toBe(true)
+    expect(isEventCaptureDetail({ snapshot: page.snapshot, record: page.records[0] }, query, page.snapshot.id, page.records[0]!.id)).toBe(true)
+    page.snapshot.expires_at = 0
+    expect(isEventCapturePage(page, query)).toBe(false)
+  })
   it('rejects missing or inconsistent membership, ordering, source and summary counters', () => {
     const edits: ((page: EventCapturePage) => void)[] = [page => { page.snapshot.raw_count++ }, page => { page.snapshot.retained_count++ }, page => { page.snapshot.excluded_hidden++ }, page => { page.summary.kinds[0].count++ }, page => { page.records[1].id = page.records[0].id }, page => { page.records.reverse() }, page => { page.snapshot.query = { source: 'activity', scope: 'retained' } }, page => { page.records[0].actor = 'not system data' }, page => { page.snapshot.coverage = 'complete-history' as never }, page => { page.offset = 1 }, page => { page.next_cursor = 'invented' }]
     for (const edit of edits) { const page = structuredClone(eventPage()); edit(page); expect(isEventCapturePage(page, query)).toBe(false) }

@@ -43,6 +43,11 @@ describe('snapshot response identity', () => {
     expect(isSnapshotResponse({ snapshot, records: [record] }, { mode: 'all', id: snapshot.id })).toBe(true)
     expect(isSnapshotResponse({ snapshot, record }, { mode: 'detail', id: snapshot.id, recordID: record.id, query })).toBe(true)
   })
+  it('accepts agent capture time later than server lease expiry', () => {
+    const independentClocks = { ...snapshot, captured_at: snapshot.expires_at + 86_400_000, expires_in_ms: 600000 }
+    expect(isSnapshotResponse({ ...page, snapshot: independentClocks }, { mode: 'page', query })).toBe(true)
+    expect(isSnapshotResponse({ snapshot: independentClocks, record }, { mode: 'detail', id: snapshot.id, recordID: record.id, query })).toBe(true)
+  })
   it('rejects wrong capture query, stale snapshot or cursor and wrong detail identity', () => {
     expect(isSnapshotResponse(page, { mode: 'page', query: { ...query, end: query.end + 1 } })).toBe(false)
     expect(isSnapshotResponse(page, { mode: 'page', id: 'c'.repeat(32) })).toBe(false)

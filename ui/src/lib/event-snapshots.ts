@@ -29,7 +29,9 @@ function metadata(value: unknown, query: EventCaptureQuery, id?: string): value 
   if (!value || typeof value !== 'object') return false
   const v = value as EventCaptureMetadata
   return !('source_identity' in v) && (v.capture_binding === undefined || isCaptureBinding(v.capture_binding)) && hex(v.id, 32) && (!id || v.id === id) && isEventCaptureQuery(v.query) && sameEventCaptureQuery(v.query, query)
-    && v.coverage === 'retained-members' && count(v.captured_at) && v.captured_at > 0 && count(v.expires_at) && v.expires_at > v.captured_at
+    // Capture and cache expiry originate on different hosts; their wall clocks
+    // cannot establish an ordering even when both timestamps are valid.
+    && v.coverage === 'retained-members' && count(v.captured_at) && v.captured_at > 0 && count(v.expires_at) && v.expires_at > 0
     && (v.expires_in_ms === undefined || count(v.expires_in_ms) && v.expires_in_ms <= 600000)
     && count(v.retained_count) && v.retained_count > 0 && count(v.window_count) && v.window_count <= 10000 && v.window_count <= v.retained_count
     && count(v.raw_count) && v.raw_count === v.window_count && count(v.excluded_hidden) && count(v.total_records) && v.total_records + v.excluded_hidden === v.raw_count

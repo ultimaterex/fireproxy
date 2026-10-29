@@ -10,6 +10,7 @@ export function isAccessView(value: unknown): value is AccessView {
   if (!record(value) || !isAccessStatus(value.status)) return false
   if (value.refreshed_at !== undefined && (typeof value.refreshed_at !== 'string' || !Number.isFinite(Date.parse(value.refreshed_at)))) return false
   if (value.inventory === undefined) return true
+  if (!value.status.paired) return false
   const inventory = value.inventory
   if (!record(inventory) || !Array.isArray(inventory.clients)) return false
   if (inventory.omitted !== undefined && (!Number.isSafeInteger(inventory.omitted) || (inventory.omitted as number) < 0)) return false
