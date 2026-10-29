@@ -317,7 +317,8 @@ function MacModal({ addrs, onClose, onReturnFocus }: { addrs: BoxMAC[]; onClose:
             className="flex max-h-[90dvh] w-full max-w-160 flex-col overflow-hidden rounded-lg border bg-popover shadow-md outline-none"
           >
             <Dialog.Title className="shrink-0 border-b px-6 py-4 text-base font-medium">MAC Addresses</Dialog.Title>
-            <dl className="min-h-0 space-y-4 overflow-y-auto px-6 py-5 text-sm">
+            <div role="region" aria-label="MAC address list" tabIndex={0} className="min-h-0 overflow-y-auto px-6 py-5 text-sm">
+            <dl className="space-y-4">
               {addrs.map((address) => (
                 <div key={address.mac} className="grid grid-cols-1 gap-1.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
                   <dt className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{address.name}</dt>
@@ -325,6 +326,7 @@ function MacModal({ addrs, onClose, onReturnFocus }: { addrs: BoxMAC[]; onClose:
                 </div>
               ))}
             </dl>
+            </div>
             <div className="flex shrink-0 justify-end border-t px-6 py-3">
               <Dialog.Close asChild><Button type="button" variant="ghost" size="sm">Close</Button></Dialog.Close>
             </div>
