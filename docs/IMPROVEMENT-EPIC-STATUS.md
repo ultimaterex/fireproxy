@@ -62,6 +62,13 @@ checks also cover the selected read-only scenarios documented below.
 | 14 Protect | Protection input/catalog views, optional captured alarms and source-owned hypothetical ACL query. | No inferred MSP/AI/optimizer management or engine-wide outcome. |
 | 15 Scan | Passive results, reviewed single-host/global commands, stored task capture and reviewed schedule/scope controls; synthetic contract evidence. | Stored task identity is not job liveness or ownership; stop is global, not isolated cancellation. |
 
+A subsequent current-build intercepted run passed 25 frozen-flow and 39 retained-event
+checks with the agent capture clock ahead of the server clock. The flow fixture uses
+server-relative leases and covers expiry, identity, paging, privacy and old-agent
+fallback; the event run also exercises clock skew, expiry and source changes. All
+requests were intercepted, external requests blocked and unknown writes denied.
+Scripts, hashes and results are retained alongside the selected browser evidence.
+
 A further 29 October run against the current production build passed ten selected
 read-only intercepted suites (185 checks): device workspace/destinations, switch
 workspace/client/link, flow precision, service read states/NTP scopes, passive scan
