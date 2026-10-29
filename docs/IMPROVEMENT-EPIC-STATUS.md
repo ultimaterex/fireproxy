@@ -62,6 +62,13 @@ checks also cover the selected read-only scenarios documented below.
 | 14 Protect | Protection input/catalog views, optional captured alarms and source-owned hypothetical ACL query. | No inferred MSP/AI/optimizer management or engine-wide outcome. |
 | 15 Scan | Passive results, reviewed single-host/global commands, stored task capture and reviewed schedule/scope controls; synthetic contract evidence. | Stored task identity is not job liveness or ownership; stop is global, not isolated cancellation. |
 
+Four current-build intercepted reliability harnesses pass for History request and
+pagination ordering; log refresh/live overlap, reconnect and server-clock range;
+and alarm action error privacy. The tests use fake WebSockets and only declared
+synthetic writes. Other writes are denied and external requests blocked. Source
+hashes and logs are in the external review archive under
+`local-validation/reliability-current-2026-10-29/`.
+
 A current-build intercepted editor run passed eight suites / 215 checks for Safe
 Search, Ad Block, Queue, DDNS, resolver selection, Usage plan/feature and DNS
 records. Tests cover their respective reviewed synthetic requests, readback,
