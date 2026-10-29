@@ -432,7 +432,7 @@ export function MetricsTab({
                 <div className="w-full max-w-md">
                   <RegionMap
                     regions={dashboard.top_regions}
-                    onSelectRegion={onSelectRegion}
+                    onSelectRegion={onSelectRegion ? (cc, label) => { setRankReturnFocus(`region:${cc}`); onSelectRegion(cc, label) } : undefined}
                   />
                 </div>
               </div>
@@ -453,13 +453,13 @@ export function MetricsTab({
                         key={r.id || r.name}
                         className={clickable ? 'cursor-pointer hover:bg-accent/40' : undefined}
                         onClick={
-                          clickable ? () => onSelectRegion?.(cc, r.name) : undefined
+                          clickable ? () => { setRankReturnFocus(`region:${cc}`); onSelectRegion?.(cc, r.name) } : undefined
                         }
                       >
                         <TableCell className="whitespace-normal py-2 font-medium [overflow-wrap:anywhere]">
                           <span className="flex min-w-0 items-center gap-2 [&>svg]:shrink-0">
                             <Flag cc={r.country || r.id} />
-                            {clickable ? <button type="button" className="min-w-0 text-left [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={(event) => { event.stopPropagation(); onSelectRegion?.(cc, r.name) }}>{r.name}</button> : r.name}
+                            {clickable ? <button type="button" data-rank-focus={`region:${cc}`} className="min-w-0 text-left [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={(event) => { event.stopPropagation(); setRankReturnFocus(`region:${cc}`); onSelectRegion?.(cc, r.name) }}>{r.name}</button> : r.name}
                           </span>
                         </TableCell>
                         <TableCell className="py-2 text-right font-mono text-[10px] tabular-nums sm:text-sm text-chart-5">
