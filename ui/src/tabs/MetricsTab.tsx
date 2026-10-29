@@ -38,6 +38,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { api } from '@/lib/api'
+import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { DOWN, UP } from '@/lib/brand'
 import { cpuBusy, cpuTone, fmtBytes, fmtCount, fmtMbps, fmtPlan, fmtRelative, fmtTime } from '@/lib/format'
 import {
@@ -82,6 +83,15 @@ export function MetricsTab({
   onDashboard?: (dash: Dashboard) => void
 }) {
   const [mountedAt] = useState(Date.now)
+  const [rankReturnFocus, setRankReturnFocus] = useNavigationViewState('metrics.rankReturnFocus', '')
+  const rankContainer = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!rankReturnFocus || !dashboard) return
+    const target = [...(rankContainer.current?.querySelectorAll<HTMLButtonElement>('button[data-rank-focus]') ?? [])]
+      .find(button => button.dataset.rankFocus === rankReturnFocus && button.getClientRects().length > 0)
+    if (target && (document.activeElement === document.body || document.activeElement === document.documentElement)) target.focus({ preventScroll: true })
+    setRankReturnFocus('')
+  }, [rankReturnFocus, dashboard, setRankReturnFocus])
   const nowMs = suppliedNowMs ?? mountedAt
   const [detail, setDetail] = useState<'speed' | null>(null)
   const [heroFrom, setHeroFrom] = useState<HeroRect | null>(null)
@@ -165,7 +175,7 @@ export function MetricsTab({
   const dnsLookups = dnsHours.length ? dnsHours.reduce((n, q) => n + q.count, 0) : null
 
   return (
-    <div className="min-w-0 space-y-3 [&_[data-slot=card]]:min-w-0">
+    <div ref={rankContainer} className="min-w-0 space-y-3 [&_[data-slot=card]]:min-w-0">
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
         {meta}
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
@@ -476,6 +486,7 @@ export function MetricsTab({
           metric="upload"
           emptyHint={emptyHint}
           onSelectDevice={onSelectDevice}
+          rememberFocus={setRankReturnFocus}
         />
         <RankTable
           title="Top devices by download"
@@ -484,6 +495,7 @@ export function MetricsTab({
           metric="download"
           emptyHint={emptyHint}
           onSelectDevice={onSelectDevice}
+          rememberFocus={setRankReturnFocus}
         />
         <RankTable
           title="Top destinations by upload"
@@ -1124,6 +1136,7 @@ function RankTable({
   metric,
   emptyHint = 'Waiting on catalog',
   onSelectDevice,
+  rememberFocus,
 }: {
   title: string
   rows?: RankedFlow[]
@@ -1131,6 +1144,7 @@ function RankTable({
   metric: 'upload' | 'download'
   emptyHint?: string
   onSelectDevice?: (mac: string, label: string) => void
+  rememberFocus?: (key: string) => void
 }) {
   const singleMetric = kind === 'dest'
   const metricLabel = metric === 'upload' ? 'Upload' : 'Download'
@@ -1162,7 +1176,8 @@ function RankTable({
                   </span>
                 </>
                 const rowClass = 'flex w-full min-w-0 items-center justify-between gap-3 px-4 py-3 text-left text-sm'
-                return clickable ? <button key={r.id || r.name} type="button" className={`${rowClass} hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring`} onClick={() => onSelectDevice?.(r.id!.toUpperCase(), r.name)}>{contents}</button> : <div key={r.id || r.name} className={rowClass}>{contents}</div>
+                const focusKey = `${metric}:${r.id?.toUpperCase()}`
+                return clickable ? <button key={r.id || r.name} type="button" data-rank-focus={focusKey} className={`${rowClass} hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring`} onClick={() => { rememberFocus?.(focusKey); onSelectDevice?.(r.id!.toUpperCase(), r.name) }}>{contents}</button> : <div key={r.id || r.name} className={rowClass}>{contents}</div>
               })}
             </div>
             <div className="hidden @min-[28rem]:block">
@@ -1190,7 +1205,7 @@ function RankTable({
                     className={clickable ? 'cursor-pointer hover:bg-accent/40' : undefined}
                     onClick={
                       clickable
-                        ? () => onSelectDevice?.(r.id!.toUpperCase(), r.name)
+                        ? () => { rememberFocus?.(`${metric}:${r.id!.toUpperCase()}`); onSelectDevice?.(r.id!.toUpperCase(), r.name) }
                         : undefined
                     }
                   >
@@ -1201,7 +1216,7 @@ function RankTable({
                         ) : (
                           <DeviceIcon type={r.type} className="size-4" />
                         )}
-                        {r.name}
+                        {clickable ? <button type="button" data-rank-focus={`${metric}:${r.id!.toUpperCase()}`} className="min-w-0 text-left [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={(event) => { event.stopPropagation(); rememberFocus?.(`${metric}:${r.id!.toUpperCase()}`); onSelectDevice?.(r.id!.toUpperCase(), r.name) }}>{r.name}</button> : r.name}
                       </span>
                     </TableCell>
                     {kind === 'dest' ? (
