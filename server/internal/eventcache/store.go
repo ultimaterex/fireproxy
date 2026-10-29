@@ -36,6 +36,7 @@ type Metadata struct {
 	Query          eventread.Query                `json:"query"`
 	CapturedAt     int64                          `json:"captured_at"`
 	ExpiresAt      int64                          `json:"expires_at"`
+	ExpiresInMS    int64                          `json:"expires_in_ms"`
 	Coverage       string                         `json:"coverage"`
 	RetainedCount  int64                          `json:"retained_count"`
 	WindowCount    int64                          `json:"window_count"`
@@ -237,7 +238,11 @@ func (s *Store) remove(id string) {
 }
 func (s *Store) metadata(entry *session) Metadata {
 	v := entry.data
-	return Metadata{CaptureBinding: entry.binding, ID: entry.id, Query: v.Query, CapturedAt: v.CapturedAt, ExpiresAt: entry.expires.UnixMilli(), Coverage: v.Coverage, RetainedCount: v.RetainedCount, WindowCount: v.WindowCount, Oldest: v.Oldest, Newest: v.Newest, RawCount: v.RawCount, ExcludedHidden: v.ExcludedHidden, TotalRecords: len(v.Records)}
+	remaining := entry.expires.Sub(s.now()).Milliseconds()
+	if remaining < 0 {
+		remaining = 0
+	}
+	return Metadata{CaptureBinding: entry.binding, ID: entry.id, Query: v.Query, CapturedAt: v.CapturedAt, ExpiresAt: entry.expires.UnixMilli(), ExpiresInMS: remaining, Coverage: v.Coverage, RetainedCount: v.RetainedCount, WindowCount: v.WindowCount, Oldest: v.Oldest, Newest: v.Newest, RawCount: v.RawCount, ExcludedHidden: v.ExcludedHidden, TotalRecords: len(v.Records)}
 }
 func (s *Store) cursor(id, filter string, limit, offset int) string {
 	payload := fmt.Sprintf("%s\x00%s\x00%d\x00%d", id, filter, limit, offset)

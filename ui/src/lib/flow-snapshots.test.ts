@@ -58,6 +58,9 @@ describe('snapshot response identity', () => {
     expect(isSnapshotResponse({ snapshot, record }, JSON.parse(changed))).toBe(false)
   })
   it('rejects malformed or partial successful payloads instead of accepting an empty observation', () => {
+    expect(isSnapshotResponse({ ...page, snapshot: { ...snapshot, expires_in_ms: 600000 } }, { mode: 'page' })).toBe(true)
+    expect(isSnapshotResponse({ ...page, snapshot: { ...snapshot, expires_in_ms: -1 } }, { mode: 'page' })).toBe(false)
+    expect(isSnapshotResponse({ ...page, snapshot: { ...snapshot, expires_in_ms: 600001 } }, { mode: 'page' })).toBe(false)
     expect(isSnapshotResponse({ ...page, summary: {} }, { mode: 'page' })).toBe(false)
     expect(isSnapshotResponse({ ...page, summary: { ...summary, rows: 0, histogram: [] } }, { mode: 'page' })).toBe(false)
     expect(isSnapshotResponse({ ...page, next_cursor: 'unexpected' }, { mode: 'page' })).toBe(false)

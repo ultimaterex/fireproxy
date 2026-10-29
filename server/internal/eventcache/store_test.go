@@ -162,3 +162,17 @@ func TestGenerationExpiryEvictionAndForgedCursors(t *testing.T) {
 		t.Fatal("unknown generation stored")
 	}
 }
+
+func TestMetadataReportsRemainingServerLease(t *testing.T) {
+	store := fixtureStore(t)
+	now := time.Unix(2001, 0)
+	store.now = func() time.Time { return now }
+	entry := &session{data: fixtureSnapshot(t, 1), expires: now.Add(1500 * time.Millisecond)}
+	if got := store.metadata(entry).ExpiresInMS; got != 1500 {
+		t.Fatalf("remaining lease = %d, want 1500 ms", got)
+	}
+	now = now.Add(2 * time.Second)
+	if got := store.metadata(entry).ExpiresInMS; got != 0 {
+		t.Fatalf("expired lease = %d, want zero", got)
+	}
+}

@@ -38,6 +38,7 @@ type Metadata struct {
 	Query        flowread.Query          `json:"query"`
 	CapturedAt   int64                   `json:"captured_at"`
 	ExpiresAt    int64                   `json:"expires_at"`
+	ExpiresInMS  int64                   `json:"expires_in_ms"`
 	Coverage     string                  `json:"coverage"`
 	Feeds        []flowread.FeedCoverage `json:"feeds"`
 	RawCount     int                     `json:"raw_count"`
@@ -241,7 +242,11 @@ func (s *Store) metadata(entry *session) Metadata {
 	for i := range feeds {
 		feeds[i].Oldest = cloneNumber(feeds[i].Oldest)
 	}
-	return Metadata{ID: entry.id, Query: entry.data.Query, CapturedAt: entry.data.CapturedAt, ExpiresAt: entry.expires.UnixMilli(), Coverage: entry.data.Coverage, Feeds: feeds, RawCount: entry.data.RawCount, TotalRecords: len(entry.data.Records)}
+	remaining := entry.expires.Sub(s.now()).Milliseconds()
+	if remaining < 0 {
+		remaining = 0
+	}
+	return Metadata{ID: entry.id, Query: entry.data.Query, CapturedAt: entry.data.CapturedAt, ExpiresAt: entry.expires.UnixMilli(), ExpiresInMS: remaining, Coverage: entry.data.Coverage, Feeds: feeds, RawCount: entry.data.RawCount, TotalRecords: len(entry.data.Records)}
 }
 func (s *Store) cursor(id, filter string, limit, offset int) string {
 	payload := fmt.Sprintf("%s\x00%s\x00%d\x00%d", id, filter, limit, offset)

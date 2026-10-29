@@ -3,7 +3,7 @@ import { flowHistogram, flowSampleTotals, isFlowView, type FlowRecord, type Flow
 
 export type SnapshotQuery = { scope: 'network' | 'local'; outcome: 'all' | 'observed' | 'blocked'; device?: string; begin: number; end: number }
 export type SnapshotMetadata = {
-  id: string; query: SnapshotQuery; captured_at: number; expires_at: number; coverage: 'retained-global-feeds'
+  id: string; query: SnapshotQuery; captured_at: number; expires_at: number; expires_in_ms?: number; coverage: 'retained-global-feeds'
   raw_count: number; total_records: number
   feeds: { outcome: string; retained: number; window_count: number; oldest?: number }[]
 }
@@ -47,6 +47,7 @@ export function isSnapshotResponse(value: unknown, expected: ExpectedSnapshot): 
       !Number.isSafeInteger(q.begin) || !Number.isSafeInteger(q.end) || q.begin <= 0 || q.end <= q.begin ||
       q.end - q.begin > 86400000 || (q.device !== undefined && typeof q.device !== 'string') ||
       !nonnegative(meta.captured_at) || !nonnegative(meta.expires_at) || !nonnegative(meta.raw_count) || !nonnegative(meta.total_records) ||
+      (meta.expires_in_ms !== undefined && (!nonnegative(meta.expires_in_ms) || meta.expires_in_ms > 600000)) ||
       meta.raw_count > 10000 || meta.total_records > meta.raw_count || !Array.isArray(meta.feeds) || meta.feeds.length < 1 || meta.feeds.length > 2 ||
       !meta.feeds.every(feed => feed && ['observed', 'blocked'].includes(feed.outcome) && nonnegative(feed.retained) && nonnegative(feed.window_count) && feed.window_count <= feed.retained && (feed.oldest === undefined || typeof feed.oldest === 'number' && Number.isFinite(feed.oldest) && feed.oldest > 0))) return false
   const wanted = expected.query

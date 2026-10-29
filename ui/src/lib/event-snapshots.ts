@@ -1,7 +1,7 @@
 import { isCaptureBinding, type CaptureBinding } from './capture-binding'
 export type EventCaptureQuery = { source: 'system' | 'activity'; scope: 'retained' | 'window'; begin?: number; end?: number }
 export type FrozenEvent = { id: string; timestamp: number; reported_timestamp?: number; category: string; kind: string; target?: string; actor?: string; value?: number; previous?: number; success?: boolean }
-export type EventCaptureMetadata = { capture_binding?: CaptureBinding; id: string; query: EventCaptureQuery; captured_at: number; expires_at: number; coverage: 'retained-members'; retained_count: number; window_count: number; oldest: number; newest: number; raw_count: number; excluded_hidden: number; total_records: number }
+export type EventCaptureMetadata = { capture_binding?: CaptureBinding; id: string; query: EventCaptureQuery; captured_at: number; expires_at: number; expires_in_ms?: number; coverage: 'retained-members'; retained_count: number; window_count: number; oldest: number; newest: number; raw_count: number; excluded_hidden: number; total_records: number }
 export type EventCapturePage = { snapshot: EventCaptureMetadata; filter: string; cursor: string; offset: number; limit: number; next_cursor?: string; records: FrozenEvent[]; summary: { rows: number; kinds: { category: string; kind: string; count: number }[] } }
 export type EventCaptureDetail = { snapshot: EventCaptureMetadata; record: FrozenEvent }
 export type EventCaptureCapabilities = { available: boolean; reason: 'ready' | 'agent-offline' | 'agent-upgrade-required'; max_records: number; max_window_ms: number; idle_ttl_seconds: number }
@@ -16,6 +16,9 @@ export function isEventCaptureQuery(value: unknown): value is EventCaptureQuery 
   return query.scope === 'retained' ? query.begin === undefined && query.end === undefined : query.scope === 'window' && count(query.begin) && count(query.end) && query.begin > 0 && query.end > query.begin && query.end - query.begin <= 31 * 86400000
 }
 export function sameEventCaptureQuery(a: EventCaptureQuery, b: EventCaptureQuery) { return a.source === b.source && a.scope === b.scope && a.begin === b.begin && a.end === b.end }
+// The request URL does not contain the saved query or expected page offset.
+// A response validated for one selection must not be shown for another.
+export function eventCaptureResourceKey(path: string, savedQuery: string, offset: number): string { return JSON.stringify([path, savedQuery, offset]) }
 export function savedEventCaptureQuery(value: string): EventCaptureQuery | null { try { const query: unknown = JSON.parse(value); return isEventCaptureQuery(query) ? query : null } catch { return null } }
 export function isEventCaptureCapabilities(value: unknown): value is EventCaptureCapabilities {
   if (!value || typeof value !== 'object') return false
@@ -27,6 +30,7 @@ function metadata(value: unknown, query: EventCaptureQuery, id?: string): value 
   const v = value as EventCaptureMetadata
   return !('source_identity' in v) && (v.capture_binding === undefined || isCaptureBinding(v.capture_binding)) && hex(v.id, 32) && (!id || v.id === id) && isEventCaptureQuery(v.query) && sameEventCaptureQuery(v.query, query)
     && v.coverage === 'retained-members' && count(v.captured_at) && v.captured_at > 0 && count(v.expires_at) && v.expires_at > v.captured_at
+    && (v.expires_in_ms === undefined || count(v.expires_in_ms) && v.expires_in_ms <= 600000)
     && count(v.retained_count) && v.retained_count > 0 && count(v.window_count) && v.window_count <= 10000 && v.window_count <= v.retained_count
     && count(v.raw_count) && v.raw_count === v.window_count && count(v.excluded_hidden) && count(v.total_records) && v.total_records + v.excluded_hidden === v.raw_count
     && (query.scope !== 'retained' || v.window_count === v.retained_count) && (query.source !== 'system' || v.excluded_hidden === 0)

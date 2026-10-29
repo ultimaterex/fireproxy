@@ -135,6 +135,20 @@ func TestSnapshotExpirySourceChangeAndBoundedEviction(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMetadataReportsRemainingServerLease(t *testing.T) {
+	store := cacheStore(t)
+	now := time.Unix(2000, 0)
+	store.now = func() time.Time { return now }
+	entry := &session{data: cacheFixture(1), expires: now.Add(1500 * time.Millisecond)}
+	if got := store.metadata(entry).ExpiresInMS; got != 1500 {
+		t.Fatalf("remaining lease = %d, want 1500 ms", got)
+	}
+	now = now.Add(2 * time.Second)
+	if got := store.metadata(entry).ExpiresInMS; got != 0 {
+		t.Fatalf("expired lease = %d, want zero", got)
+	}
+}
 func TestSnapshotKnownZeroUnknownBytesAndOverflow(t *testing.T) {
 	zero, max := float64(0), float64(flowread.MaxSafeNumber)
 	rows := []flowread.Record{{Outcome: "blocked", Timestamp: 1500}, {Outcome: "observed", Timestamp: 1500, Upload: &zero}}

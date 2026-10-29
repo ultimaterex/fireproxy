@@ -10,8 +10,16 @@ import { alarmZone } from '@/lib/alarm-summary'
 import type { Anon } from '@/lib/anonymity'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { useRecordHeadingFocus, useRecordReturnFocus } from '@/lib/record-navigation-focus'
+import { snapshotLeaseDeadline } from '@/lib/snapshot-lease'
 import { eventDate, eventOutcome } from '@/lib/upstream-events'
-import { eventCaptureError, eventCursorHistory, isEventCaptureCapabilities, isEventCaptureDetail, isEventCapturePage, savedEventCaptureQuery, type EventCaptureCapabilities, type EventCaptureDetail, type EventCaptureMetadata, type EventCapturePage, type EventCaptureQuery, type FrozenEvent } from '@/lib/event-snapshots'
+import { eventCaptureError, eventCaptureResourceKey, eventCursorHistory, isEventCaptureCapabilities, isEventCaptureDetail, isEventCapturePage, savedEventCaptureQuery, type EventCaptureCapabilities, type EventCaptureDetail, type EventCaptureMetadata, type EventCapturePage, type EventCaptureQuery, type FrozenEvent } from '@/lib/event-snapshots'
+
+// Only locally mapped errors can reach the page. JSON parsing and transport
+// failures may include source bytes or URLs and are always rendered generically.
+class EventCaptureReadError extends Error {}
+function captureReadMessage(error: unknown): string {
+  return error instanceof EventCaptureReadError ? error.message : eventCaptureError(null)
+}
 
 export function RetainedEventCapture({ anon, timeZone, onHistory, onAgent }: { anon: Anon | null; timeZone?: string; onHistory: () => void; onAgent: () => void }) {
   if (anon) return <p className="text-sm text-muted-foreground">Retained event capture and private event identities are unavailable in anonymity mode. No retained event read is requested.</p>
@@ -36,7 +44,7 @@ function PrivateRetainedEventCapture({ timeZone, onHistory, onAgent }: { timeZon
   const [selected, setSelected] = useNavigationViewState('events.capture.selected', '')
   const [capability, setCapability] = useState<EventCaptureCapabilities | null>(null)
   const [capRetry, setCapRetry] = useState(0)
-  const [resource, setResource] = useState<{ path: string; data?: EventCapturePage | EventCaptureDetail; loading?: boolean; error?: string }>({ path: '' })
+  const [resource, setResource] = useState<{ key: string; data?: EventCapturePage | EventCaptureDetail; deadline?: number | null; loading?: boolean; error?: string }>({ key: '' })
   const [capturing, setCapturing] = useState(false)
   const [captureFailure, setCaptureFailure] = useState('')
   const captureRequest = useRef<AbortController | null>(null)
@@ -45,7 +53,8 @@ function PrivateRetainedEventCapture({ timeZone, onHistory, onAgent }: { timeZon
   const base = `/v1/event-snapshots/${encodeURIComponent(id)}`
   const path = !id || !query ? '' : selected ? `${base}/records/${encodeURIComponent(selected)}` : `${base}/page?${new URLSearchParams({ q: normalizedFilter, cursor, limit: '25' })}`
   const heading = useRecordHeadingFocus(selected)
-  const current = resource.path === path ? resource : { path, loading: !!path }
+  const resourceKey = eventCaptureResourceKey(path, savedQuery, history.length * 25)
+  const current = resource.key === resourceKey ? resource : { key: resourceKey, loading: !!path, deadline: null }
   const page = !selected ? current.data as EventCapturePage | undefined : undefined
   const detail = selected ? current.data as EventCaptureDetail | undefined : undefined
   const metadata = current.data?.snapshot
@@ -68,19 +77,25 @@ function PrivateRetainedEventCapture({ timeZone, onHistory, onAgent }: { timeZon
     const controller = new AbortController()
     void (async () => {
       try {
+        const started = performance.now()
         const response = await api(path, { signal: controller.signal })
         const value: unknown = await response.json()
-        if (!response.ok) throw Error(eventCaptureError(value && typeof value === 'object' ? (value as { error?: unknown }).error : null))
+        if (!response.ok) throw new EventCaptureReadError(eventCaptureError(value && typeof value === 'object' ? (value as { error?: unknown }).error : null))
         const valid = selected ? isEventCaptureDetail(value, expectedQuery, id, selected) : isEventCapturePage(value, expectedQuery, { id, filter: normalizedFilter, cursor, offset: history.length * 25 })
-        if (!valid) throw Error(eventCaptureError(null))
-        if (!controller.signal.aborted) setResource({ path, data: value as EventCapturePage | EventCaptureDetail })
-      } catch (error) { if (!controller.signal.aborted) setResource({ path, error: error instanceof Error ? error.message : eventCaptureError(null) }) }
+        if (!valid) throw new EventCaptureReadError(eventCaptureError(null))
+        if (!controller.signal.aborted) {
+          const data = value as EventCapturePage | EventCaptureDetail
+          const deadline = snapshotLeaseDeadline(data.snapshot.expires_in_ms, started)
+          if (deadline !== null && deadline <= performance.now()) throw new EventCaptureReadError(eventCaptureError('snapshot-expired'))
+          setResource({ key: resourceKey, data, deadline })
+        }
+      } catch (error) { if (!controller.signal.aborted) setResource({ key: resourceKey, error: captureReadMessage(error) }) }
     })()
     return () => controller.abort()
-  }, [path, savedQuery, selected, id, normalizedFilter, cursor, history.length])
+  }, [path, resourceKey, savedQuery, selected, id, normalizedFilter, cursor, history.length])
   useEffect(() => {
-    if (!resource.data) return
-    const timer = window.setTimeout(() => setResource(previous => previous === resource ? { path: resource.path, error: eventCaptureError('snapshot-expired') } : previous), Math.max(0, resource.data.snapshot.expires_at - Date.now()))
+    if (!resource.data || resource.deadline == null) return
+    const timer = window.setTimeout(() => setResource(previous => previous === resource ? { key: resource.key, error: eventCaptureError('snapshot-expired') } : previous), Math.max(0, resource.deadline - performance.now()))
     return () => window.clearTimeout(timer)
   }, [resource])
   const capture = async () => {
@@ -90,12 +105,15 @@ function PrivateRetainedEventCapture({ timeZone, onHistory, onAgent }: { timeZon
     const end = Date.now(), nextQuery: EventCaptureQuery = scope === 'window' ? { source: source === 'activity' ? 'activity' : 'system', scope: 'window', begin: end - Number(hours) * 3600000, end } : { source: source === 'activity' ? 'activity' : 'system', scope: 'retained' }
     try {
       const parameters = new URLSearchParams({ source: nextQuery.source, scope: nextQuery.scope, ...(nextQuery.scope === 'window' ? { begin: String(nextQuery.begin), end: String(nextQuery.end) } : {}) })
+      const started = performance.now()
       const response = await api(`/v1/event-snapshots/capture?${parameters}`, { signal: controller.signal })
       const value: unknown = await response.json()
-      if (!response.ok) throw Error(eventCaptureError(value && typeof value === 'object' ? (value as { error?: unknown }).error : null))
-      if (!isEventCapturePage(value, nextQuery)) throw Error(eventCaptureError(null))
+      if (!response.ok) throw new EventCaptureReadError(eventCaptureError(value && typeof value === 'object' ? (value as { error?: unknown }).error : null))
+      if (!isEventCapturePage(value, nextQuery)) throw new EventCaptureReadError(eventCaptureError(null))
+      const deadline = snapshotLeaseDeadline(value.snapshot.expires_in_ms, started)
+      if (deadline !== null && deadline <= performance.now()) throw new EventCaptureReadError(eventCaptureError('snapshot-expired'))
       if (!controller.signal.aborted) { setFilter(''); setHistory('[]'); setSelected(''); setSavedQuery(JSON.stringify(nextQuery)); setID(value.snapshot.id) }
-    } catch (error) { if (!controller.signal.aborted) setCaptureFailure(error instanceof Error ? error.message : eventCaptureError(null)) }
+    } catch (error) { if (!controller.signal.aborted) setCaptureFailure(captureReadMessage(error)) }
     finally { if (!controller.signal.aborted) { captureRequest.current = null; setCapturing(false) } }
   }
   return <div className="space-y-3">
@@ -113,6 +131,7 @@ function PrivateRetainedEventCapture({ timeZone, onHistory, onAgent }: { timeZon
     {capturing && metadata ? <p role="status" className="text-xs text-muted-foreground">Acquiring a newer capture; showing the previous capture.</p> : null}
     {current.error ? <p role="status" className="text-sm text-destructive">{current.error}</p> : null}
     {current.loading ? <ContentSkeleton label="Loading frozen events" rows={3} /> : null}
+    {metadata && current.deadline == null ? <p role="status" className="text-xs text-muted-foreground">This server does not report a relative lease. Local expiry cannot be determined; the next read checks availability with the server.</p> : null}
     {metadata ? <FrozenEventCoverage snapshot={metadata} timeZone={zone} /> : !path && !capturing ? <p className="text-sm text-muted-foreground">No retained event capture acquired.</p> : null}
     {selected ? <><Button size="sm" variant="secondary" onClick={() => setSelected('')}>Back to frozen events</Button>{detail ? <FrozenEventDetails event={detail.record} timeZone={zone} /> : null}</> : page ? <>
       <Input aria-label="Search frozen events" placeholder="Search frozen events" className="h-9 max-w-sm" value={filter} onChange={event => { setFilter(event.target.value); setHistory('[]') }} />
