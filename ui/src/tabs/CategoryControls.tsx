@@ -8,11 +8,13 @@ import { CategoryAppCapabilities } from '@/components/CategoryAppCapabilities'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import { isCategoryControlsView, categoryLabel, configuredCategoryLabel, categoryRules, type CategoryControlsView } from '@/lib/category-controls'
 import { regionDirectionLabel, regionScopeKey } from '@/lib/regions'
 import { ruleScheduleLabel } from '@/lib/rule-metadata'
 
 export function CategoryControls({ anon, onRule, onEdit, onCreate, returnRuleID, onReturnFocused }: { anon: Anon | null; onRule: (id: string) => void; onEdit: (id: string) => void; onCreate: () => void; returnRuleID?: string; onReturnFocused?: () => void }) {
+  const heading = useRecordHeadingFocus(returnRuleID ? undefined : 'category-controls')
   const [view, setView] = useState<CategoryControlsView | null>(null)
   const [busy, setBusy] = useState(true), [failed, setFailed] = useState(false), [revision, setRevision] = useState(0)
   const [query, setQuery] = useNavigationViewState('categories.query', '')
@@ -52,7 +54,7 @@ export function CategoryControls({ anon, onRule, onEdit, onCreate, returnRuleID,
   const pages = Math.max(1, Math.ceil(rows.length / 25)), activePage = Math.max(0, Math.min(page, pages - 1))
   if (anonymous) return <p className="text-sm text-muted-foreground">Category rule controls are unavailable in anonymity mode.</p>
   return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 data-category-heading tabIndex={-1} className="text-lg font-semibold">Category rules</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reload category rules</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} data-category-heading tabIndex={-1} className="text-lg font-semibold">Category rules</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reload category rules</Button></div>
     <p className="text-xs text-muted-foreground">Configured category rules, including native content and any reported security or custom categories. Paused rules, allow rules, schedules and scope are shown separately. A configured block does not establish effective filtering.</p>
     <p className="text-xs text-muted-foreground">Only categories already present in this response are listed. An absent category is not evidence that filtering is off or unsupported. VPN or DNS category rules alone do not establish bypass prevention.</p>
     <Button data-app-block-trigger size="sm" variant="secondary" onClick={onCreate}>Add app block</Button>
