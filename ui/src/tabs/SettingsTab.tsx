@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { ArrowLeft, ChevronDown, RefreshCw } from 'lucide-react'
 
@@ -911,7 +911,15 @@ function GeneralSettingsCard() {
   const [anonOn, setAnonOn] = useState(isAnonymityOn)
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
   const [publicURL, setPublicURL] = useState(() => window.location.origin)
-  const [urlDirty, setUrlDirty] = useState(false)
+  const urlDirty = useRef(false)
+  const logsDirty = useRef(false)
+  const historyDirty = useRef(false)
+  const urlInFlight = useRef(false)
+  const logsInFlight = useRef(false)
+  const historyInFlight = useRef(false)
+  const [savingURL, setSavingURL] = useState(false)
+  const [savingLogs, setSavingLogs] = useState(false)
+  const [savingHistory, setSavingHistory] = useState(false)
   const [days, setDays] = useState(7)
   const [historyDays, setHistoryDays] = useState(365)
   const [err, setErr] = useState<string | null>(null)
@@ -927,7 +935,7 @@ function GeneralSettingsCard() {
         ])
         if (agentR.ok) {
           const body = (await agentR.json()) as { public_base_url?: string }
-          if (!cancelled && body.public_base_url && !urlDirty) {
+          if (!cancelled && body.public_base_url && !urlDirty.current) {
             setPublicURL(body.public_base_url)
           }
         }
@@ -948,9 +956,12 @@ function GeneralSettingsCard() {
     return () => {
       cancelled = true
     }
-  }, [urlDirty])
+  }, [])
 
   async function saveURL() {
+    if (!urlDirty.current || urlInFlight.current) return
+    urlInFlight.current = true
+    setSavingURL(true)
     setErr(null)
     const next = publicURL.trim().replace(/\/$/, '')
     try {
@@ -961,13 +972,19 @@ function GeneralSettingsCard() {
       })
       if (!r.ok) throw new Error(`save ${r.status}`)
       setPublicURL(next)
-      setUrlDirty(false)
+      urlDirty.current = false
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'save failed')
+    } finally {
+      urlInFlight.current = false
+      setSavingURL(false)
     }
   }
 
   async function saveDays(n: number) {
+    if (!logsDirty.current || logsInFlight.current) return
+    logsInFlight.current = true
+    setSavingLogs(true)
     setErr(null)
     setDays(n)
     try {
@@ -977,12 +994,19 @@ function GeneralSettingsCard() {
         body: JSON.stringify({ retention_days: n }),
       })
       if (!r.ok) throw new Error(`save ${r.status}`)
+      logsDirty.current = false
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'save failed')
+    } finally {
+      logsInFlight.current = false
+      setSavingLogs(false)
     }
   }
 
   async function saveHistoryDays(n: number) {
+    if (!historyDirty.current || historyInFlight.current) return
+    historyInFlight.current = true
+    setSavingHistory(true)
     const clamped = clampHistoryDays(n)
     setErr(null)
     setHistoryDays(clamped)
@@ -995,8 +1019,12 @@ function GeneralSettingsCard() {
       if (!r.ok) throw new Error(`save ${r.status}`)
       const body = (await r.json()) as { retention_days?: number }
       if (typeof body.retention_days === 'number') setHistoryDays(body.retention_days)
+      historyDirty.current = false
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'save failed')
+    } finally {
+      historyInFlight.current = false
+      setSavingHistory(false)
     }
   }
 
@@ -1014,15 +1042,16 @@ function GeneralSettingsCard() {
           <div className="flex min-w-0 items-center gap-2 sm:justify-end">
             <input
               id="settings-public-url"
+              disabled={savingURL}
               className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm"
               value={publicURL}
               onChange={(e) => {
-                setUrlDirty(true)
+                urlDirty.current = true
                 setPublicURL(e.target.value)
               }}
               onBlur={() => void saveURL()}
             />
-            <Button type="button" size="xs" variant="outline" onClick={() => void saveURL()}>
+            <Button type="button" size="xs" variant="outline" disabled={savingURL} onClick={() => void saveURL()}>
               Save
             </Button>
           </div>
@@ -1032,12 +1061,13 @@ function GeneralSettingsCard() {
           <div className="flex items-center gap-2 sm:justify-end">
             <input
               id="settings-log-retention"
+              disabled={savingLogs}
               type="number"
               min={1}
               max={90}
               className="w-20 rounded-md border border-border bg-background px-2 py-1 text-sm"
               value={days}
-              onChange={(e) => setDays(Number(e.target.value) || 7)}
+              onChange={(e) => { logsDirty.current = true; setDays(Number(e.target.value) || 7) }}
               onBlur={() => void saveDays(days)}
             />
             <span className="text-muted-foreground">days</span>
@@ -1048,12 +1078,13 @@ function GeneralSettingsCard() {
           <div className="flex items-center gap-2 sm:justify-end">
             <input
               id="settings-history-retention"
+              disabled={savingHistory}
               type="number"
               min={1}
               max={3650}
               className="w-20 rounded-md border border-border bg-background px-2 py-1 text-sm"
               value={historyDays}
-              onChange={(e) => setHistoryDays(clampHistoryDays(Number(e.target.value)))}
+              onChange={(e) => { historyDirty.current = true; setHistoryDays(clampHistoryDays(Number(e.target.value))) }}
               onBlur={() => void saveHistoryDays(historyDays)}
             />
             <span className="text-muted-foreground">days</span>
