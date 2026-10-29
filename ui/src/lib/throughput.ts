@@ -2,6 +2,15 @@ import type { LatestView, NetIface } from './types'
 import { managerKind } from './ports'
 import { netLabel } from './format'
 export type TrafficMode = 'wan' | 'lan'
+// Stream samples arrive in source order. A backward timestamp indicates a new
+// clock epoch: keep the new observation, but don't join incompatible histories.
+export function appendThroughputSample(rows: LatestView[], sample: LatestView): LatestView[] {
+  const previous = rows.at(-1)
+  if (!previous) return [sample]
+  if (sample.snapshot.ts < previous.snapshot.ts) return [sample]
+  if (sample.snapshot.ts === previous.snapshot.ts) return rows
+  return [...rows, sample].slice(-120)
+}
 export function trafficInterfaces(view: LatestView | null, networks: NetIface[], mode: TrafficMode) {
   if (!view) return []
   const wan = new Set(Object.keys(view.snapshot.wan || {}))

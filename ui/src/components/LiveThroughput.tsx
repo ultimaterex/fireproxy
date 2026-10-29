@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
-import { trafficInterfaces, trafficRate, type TrafficMode } from '@/lib/throughput'
+import { appendThroughputSample, trafficInterfaces, trafficRate, type TrafficMode } from '@/lib/throughput'
 import type { LatestView, NetIface } from '@/lib/types'
 
 export function LiveThroughput({ initial, networks }: { initial: LatestView | null; networks: NetIface[] }) {
@@ -24,7 +24,7 @@ export function LiveThroughput({ initial, networks }: { initial: LatestView | nu
     let source: EventSource | null = null, timer: number | undefined, controller: AbortController | null = null
     const accept = (sample: LatestView, current: number) => {
       if (!alive || generation !== current || !sample?.snapshot || !Number.isFinite(sample.snapshot.ts) || !sample.rates) return
-      setSamples((rows) => !rows.length || sample.snapshot.ts > rows.at(-1)!.snapshot.ts ? [...rows, sample].slice(-120) : rows)
+      setSamples((rows) => appendThroughputSample(rows, sample))
       setState('connected')
     }
     const stop = () => { generation++; source?.close(); source = null; window.clearTimeout(timer); controller?.abort() }
