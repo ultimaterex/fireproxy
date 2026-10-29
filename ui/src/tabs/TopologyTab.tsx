@@ -242,7 +242,7 @@ function TopologyContent({
       </div>
 
       <Card className="min-w-0 gap-0 py-0">
-        {mode === 'tree' ? <p className="px-6 pt-4 text-xs text-muted-foreground sm:hidden">Scroll horizontally to see the full diagram.</p> : null}
+        <p className="px-6 pt-4 text-xs text-muted-foreground sm:hidden">Scroll horizontally to see the full diagram.</p>
         <CardContent className="min-w-0 overflow-x-auto px-6 py-6" role="region" aria-label="Topology diagram" tabIndex={0}>
           {mode === 'vrack' ? (
             <VRack

@@ -52,7 +52,9 @@ export function TransferChart({ points }: { points: BytePoint[] }) {
   const upPts = points.map((p, i) => ({ x: x(i), y: yB(p.upload) }))
   const downPts = points.map((p, i) => ({ x: x(i), y: yB(p.download) }))
   const ticks = [0, 0.2, 0.4, 0.6, 0.8, 1]
-  const labelEvery = points.length > 48 ? 8 : 2
+  // Space labels by available chart width, not just the number of points.
+  // On a narrow card the fixed two-point interval overlaps adjacent times.
+  const labelEvery = Math.max(points.length > 48 ? 8 : 2, Math.ceil(56 / step))
   const xLabels = points
     .map((p, i) => ({ i, p }))
     .filter(({ i }) => i % labelEvery === 0)
@@ -138,6 +140,7 @@ export function TransferChart({ points }: { points: BytePoint[] }) {
         {xLabels.map(({ i, p }) => (
           <text
             key={p.ts}
+            data-transfer-x-label=""
             x={x(i)}
             y={height - 4}
             textAnchor="middle"
