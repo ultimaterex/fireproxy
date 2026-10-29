@@ -223,7 +223,7 @@ export function HistoryTab({ timeZone }: { timeZone?: string } = {}) {
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
       <Card className="gap-0 py-0">
-        <CardContent className="max-h-[70vh] overflow-auto px-0 py-0">
+        <CardContent role="region" aria-label="History events" tabIndex={0} className="max-h-[70vh] overflow-auto px-0 py-0">
           {(initialLoading || busy) && events.length === 0 ? (
             <ContentSkeleton label="Loading history" />
           ) : showEvents.length === 0 ? (
@@ -243,10 +243,11 @@ export function HistoryTab({ timeZone }: { timeZone?: string } = {}) {
               {showEvents.map((e) => {
                 const open = !!expanded[e.id]
                 const canExpand = e.before != null || e.after != null
+                const Row = canExpand ? 'button' : 'div'
                 return (
                   <div key={e.id} className="col-span-full grid grid-cols-subgrid">
-                    <button
-                      type="button"
+                    <Row
+                      {...(canExpand ? { type: 'button' as const } : {})}
                       className={cn(
                         TABLE_ROW,
                         'w-full cursor-pointer rounded-none border-0 bg-transparent text-left font-normal hover:bg-accent/40',
@@ -287,7 +288,7 @@ export function HistoryTab({ timeZone }: { timeZone?: string } = {}) {
                           />
                         ) : null}
                       </div>
-                    </button>
+                    </Row>
                     {open && canExpand ? (
                       <div className="col-span-full border-t border-border/60 bg-muted/20 px-6 py-3 font-mono text-xs leading-5 text-muted-foreground">
                         <Diff before={e.before} after={e.after} />
