@@ -38,7 +38,7 @@ const ROW_BTN =
 const NAME_COLS = 'sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5.5rem]'
 const VLAN_COLS = 'sm:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_5.5rem]'
 const STP_COLS = 'sm:grid-cols-[minmax(0,1fr)_7.5rem_minmax(0,1.2fr)]'
-const UNKNOWN_COLS = 'sm:grid-cols-[minmax(0,1fr)_7.5rem]'
+const UNKNOWN_COLS = 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_7.5rem]'
 const OFFLINE_COLS = 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_5.5rem_4.5rem]'
 const PENDING_COLS = 'sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
 
