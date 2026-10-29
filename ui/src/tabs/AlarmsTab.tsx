@@ -23,6 +23,13 @@ export function AlarmReadStatus({ busy, hasView, failed, unsupported }: { busy: 
   return null
 }
 
+export function AlarmActionError({ error, anonymous }: { error: string | null; anonymous: boolean }) {
+  if (!error) return null
+  // A failed request may contain arbitrary upstream identifiers. A previously
+  // displayed failure must also be safe if anonymity is enabled afterwards.
+  return <p role="status" className="text-sm text-destructive">{anonymous ? 'Alarm action failed.' : error}</p>
+}
+
 export function AlarmsTab({
   controlLanOk, timeZone, nowMs, retainedCapture, onCaptured,
   selectedAid, selectedRetained = false, onSelectAlarm, onSelectDevice,
@@ -177,9 +184,10 @@ export function AlarmsTab({
     const rawDetail = detail?.aid === selectedAid ? detail : null
     const selected = rawDetail ? (anon ? anonymizeAlarms(anon, [rawDetail], cidrs)[0] : rawDetail) : shownAlarms.find((alarm) => alarm.aid === selectedAid)
     if ((!view && busy) || (!selected && detailLoading)) return <ContentSkeleton label="Loading alarm" />
-    if (!selected) return <p role="status" className="text-sm text-muted-foreground">{error || 'Alarm unavailable'}</p>
+    if (!selected) return <div><p role="status" className="text-sm text-muted-foreground">Alarm unavailable</p><AlarmActionError error={error} anonymous={!!anon} /></div>
     return <div className="space-y-3">
       <AlarmDetail timeZone={timeZone ?? 'UTC'} alarm={selected} onDevice={onSelectDevice} onIgnore={() => void ignoreOne(selected.aid)} ignoreDisabled={!!anon || !controlLanOk || busy || readFailed || unsupported || busyAid != null} />
+      <AlarmActionError error={error} anonymous={!!anon} />
       <AlarmReadStatus busy={busy} hasView={!!view} failed={readFailed} unsupported={unsupported} />
       {detailLoading && !selected.event ? <ContentSkeleton label="Loading event details" rows={1} /> : null}
       {detailFailed ? <p role="status" className="text-xs text-muted-foreground">More details unavailable. <button type="button" className="underline underline-offset-4" onClick={() => setDetailRetry((n) => n + 1)}>Retry</button></p> : null}
@@ -224,7 +232,7 @@ export function AlarmsTab({
       <AlarmReadStatus busy={busy} hasView={!!view} failed={readFailed} unsupported={unsupported} />
       {limited ? <p className="text-sm text-muted-foreground">Showing the latest 500 alarms. More may be active.</p> : null}
       {anon ? <p className="text-sm text-muted-foreground">Alarm actions are disabled in anonymity mode.</p> : null}
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      <AlarmActionError error={error} anonymous={!!anon} />
 
       <div>
           {view ? (
