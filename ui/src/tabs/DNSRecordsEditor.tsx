@@ -7,9 +7,11 @@ import { Input } from '@/components/ui/input'
 import type { Anon } from '@/lib/anonymity'
 import { api } from '@/lib/api'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import { dnsRecordChanges, initialDNSRecordDraft, isDNSRecordsView, isDNSRecord, dnsRecordConfirmed, type DNSRecordsView, type DNSRecordDraft, type DNSRecord } from '@/lib/dns-records'
 
 export function DNSRecordsEditor({ anon, selectedID, onSelect, onBack, onCreate }: { anon: Anon | null; selectedID?: string; onSelect: (id: string) => void; onBack: () => void; onCreate?: () => void }) {
+ const heading = useRecordHeadingFocus('dns-records')
  const [view, setView] = useState<DNSRecordsView | null>(null)
  const selected = selectedID || ''
  const [query, setQuery] = useNavigationViewState('dns-records.query', '')
@@ -70,7 +72,7 @@ export function DNSRecordsEditor({ anon, selectedID, onSelect, onBack, onCreate 
  }
  if(anonymous)return <p className="text-sm text-muted-foreground">DNS record editing is unavailable in anonymity mode.</p>
  return <div {...reviewFocus} className="space-y-3">
-  <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Custom DNS records</h1><Button size="sm" variant="secondary" disabled={busy||saving} title="Reload discards the current draft" onClick={()=>setRevision(value=>value+1)}>Reload records</Button></div>
+  <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={-1} className="text-lg font-semibold">Custom DNS records</h1><Button size="sm" variant="secondary" disabled={busy||saving} title="Reload discards the current draft" onClick={()=>setRevision(value=>value+1)}>Reload records</Button></div>
   <p className="text-xs text-muted-foreground">Existing address mappings and upstream resolver rules. Edit one address answer or literal upstream resolver IP at a time. Reported scope and matching settings stay unchanged; stored readback does not verify DNS enforcement.</p>
   {message?<p role="status" className="text-sm text-muted-foreground">{message}</p>:null}
   {busy&&!view?<ContentSkeleton label="Loading DNS records" rows={3} />:view?<>
