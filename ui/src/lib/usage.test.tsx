@@ -35,6 +35,11 @@ describe('current billing usage coverage', () => {
     expect(invalid.upload).toBe(Number.MAX_SAFE_INTEGER + 1)
     const html = renderToStaticMarkup(<UsageReport wan={invalid} timezone="UTC" captured={1700090000} />)
     expect(html).toContain('Upload Unknown · download 10 B')
+    // UsageDetail passes the normalized display model to the report; preserve
+    // the raw-data warning rather than losing it during that normalization.
+    const displayed = renderToStaticMarkup(<UsageReport wan={shown} timezone="UTC" captured={1700090000} precisionUnavailable={usageCoverage(invalid).precisionUnavailable} />)
+    expect(displayed).toContain('Affected totals and averages are unavailable')
+    expect(displayed).toContain('Upload Unknown · download 10 B')
     const csv = usageCSV(invalid, 'UTC', 1700090000)
     expect(csv).not.toContain('9007199254740992')
     expect(csv).toContain('"","10"')
