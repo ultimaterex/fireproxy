@@ -95,14 +95,20 @@ export function AlarmDetail({ alarm, onDevice, onIgnore, ignoreDisabled, timeZon
   alarm: AlarmSample; onDevice?: (mac: string, label: string) => void; onIgnore?: () => void; ignoreDisabled?: boolean; timeZone?: string
 }) {
   const heading = useRecordHeadingFocus(String(alarm.aid))
-  const fields = [{ label: 'Name', value: alarm.device_name }, { label: 'IP', value: alarm.device_ip }, { label: 'MAC', value: alarm.device_mac }, { label: 'Manufacturer', value: alarm.event?.device_vendor }, { label: 'Network', value: alarm.event?.network }].filter((field) => field.value)
   return <div className="min-w-0 space-y-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0"><h1 ref={heading} tabIndex={-1} className="flex items-center gap-2 text-lg font-semibold outline-none"><AlarmIcon type={alarm.type} />{alarmTypeLabel(alarm.type)}</h1><p className="mt-1 text-xs text-muted-foreground">{alarmTime(alarm.timestamp, timeZone)}</p></div>
       {onIgnore ? <Button variant="outline" disabled={ignoreDisabled} onClick={onIgnore}>Ignore</Button> : null}
     </div>
     {alarm.message ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-4 py-4 text-sm [overflow-wrap:anywhere]">{alarm.message}</CardContent></Card> : null}
-    {fields.length ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0"><div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"><h2 className="text-sm font-medium">Device</h2>{alarm.device_mac && onDevice ? <Button size="sm" variant="ghost" onClick={() => onDevice(alarm.device_mac!, alarm.device_name || alarm.device_mac!)}>Open device</Button> : null}</div><dl className="divide-y">{fields.map((field) => <div key={field.label} className="grid grid-cols-1 gap-1 px-4 py-3 text-sm sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-3"><dt className="text-muted-foreground">{field.label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{field.value}</dd></div>)}</dl></CardContent></Card> : null}
+    <AlarmDeviceCard alarm={alarm} onDevice={onDevice} />
     {alarm.event ? <AlarmEventDetails event={alarm.event} timeZone={timeZone} /> : null}
   </div>
+}
+
+function AlarmDeviceCard({ alarm, onDevice }: { alarm: AlarmSample; onDevice?: (mac: string, label: string) => void }) {
+  const { container, remember } = useRecordReturnFocus<HTMLDivElement>('alarm.deviceReturnFocus', true, true)
+  const fields = [{ label: 'Name', value: alarm.device_name }, { label: 'IP', value: alarm.device_ip }, { label: 'MAC', value: alarm.device_mac }, { label: 'Manufacturer', value: alarm.event?.device_vendor }, { label: 'Network', value: alarm.event?.network }].filter((field) => field.value)
+  if (!fields.length) return null
+  return <Card ref={container} className="min-w-0 gap-0 py-0"><CardContent className="px-0"><div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"><h2 className="text-sm font-medium">Device</h2>{alarm.device_mac && onDevice ? <Button size="sm" variant="ghost" data-record-focus="device" onClick={() => { remember('device'); onDevice(alarm.device_mac!, alarm.device_name || alarm.device_mac!) }}>Open device</Button> : null}</div><dl className="divide-y">{fields.map((field) => <div key={field.label} className="grid grid-cols-1 gap-1 px-4 py-3 text-sm sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-3"><dt className="text-muted-foreground">{field.label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{field.value}</dd></div>)}</dl></CardContent></Card>
 }
