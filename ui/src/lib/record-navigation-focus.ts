@@ -13,7 +13,7 @@ export function useRecordReturnFocus<T extends HTMLElement>(key: string, enabled
     if (row && (document.activeElement === document.body || document.activeElement === document.documentElement)) row.focus({ preventScroll: true })
     remember('')
   }, [enabled, ready, record, remember])
-  return { container, remember }
+  return { container, remember, record }
 }
 
 export function useRecordHeadingFocus(record: string | undefined) {
