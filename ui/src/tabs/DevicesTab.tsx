@@ -1,6 +1,6 @@
 import { useHostPolicySafety } from '@/lib/host-policy-safety'
 import { confirmsHostPolicy, isHostPolicy } from '@/lib/host-policy'
-import { useEffect, useMemo, useRef, useState, Fragment } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, SlidersHorizontal, Tag as TagIcon, User, X } from 'lucide-react'
 
@@ -8,6 +8,7 @@ import { ContextMenu } from 'radix-ui'
 
 import { DeviceIcon } from '@/components/DeviceIcon'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { useRecordReturnFocus } from '@/lib/record-navigation-focus'
 import { DeviceSearch } from '@/components/DeviceSearch'
 import { SourceBadge } from '@/components/SourceBadge'
 import { Toast } from '@/components/Toast'
@@ -110,6 +111,7 @@ export function DevicesTab({
   onRenamed?: (mac: string, name: string) => void
   onGroupUpdated?: (mac: string, tagIds: string[]) => void
 }) {
+  const { container, remember } = useRecordReturnFocus<HTMLDivElement>('devices.returnFocus', true, true)
   const [sort, setSort] = useNavigationViewState<{ key: DeviceColId; dir: Dir }>('devices.sort', { key: 'name', dir: 'asc' })
   const [cols, setCols] = useState<DeviceColId[]>(() => loadDeviceCols())
   const [showInactive, setShowInactive] = useState(() => loadShowInactive())
@@ -536,7 +538,7 @@ export function DevicesTab({
   )
 
   return (
-    <Card className="min-w-0 gap-4 py-4 sm:py-6">
+    <Card ref={container} className="min-w-0 gap-4 py-4 sm:py-6">
       <CardContent className="min-w-0 space-y-4 px-4 sm:px-6">
         <div className="space-y-4 bg-card pb-2 lg:sticky lg:top-0 lg:z-20">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -666,7 +668,7 @@ export function DevicesTab({
                   onGroup={onGroup}
                   onLan={onLan}
                   onPort={onSwitchMacs}
-                  onSelectDevice={onSelectDevice}
+                  onSelectDevice={onSelectDevice ? (device) => { remember(device.mac); onSelectDevice(device) } : undefined}
                   wakeReady={writesAllowed && wakeReady}
                   actionBusy={actionBusy}
                   policyLocks={policyLocks}
@@ -805,7 +807,7 @@ function DeviceGroup({
               <>
                 {visible.map((c) => (
                   <TableCell key={c.id} data-mobile-extra={c.id !== 'name' ? '' : undefined} data-label={c.label} data-device-name={c.id === 'name' ? '' : undefined}>
-                    {c.id === 'name' && onSelectDevice ? <button type="button" className="min-h-11 max-w-full text-left focus-visible:outline-2 focus-visible:outline-ring" onClick={(event) => { event.stopPropagation(); onSelectDevice(row.d) }}>{renderCell(c.id, row, { groupFilter, onGroup, onLan, onPort })}</button> : renderCell(c.id, row, { groupFilter, onGroup, onLan, onPort })}
+                    {c.id === 'name' && onSelectDevice ? <button type="button" data-record-focus={row.d.mac} className="min-h-11 max-w-full text-left focus-visible:outline-2 focus-visible:outline-ring" onClick={(event) => { event.stopPropagation(); onSelectDevice(row.d) }}>{renderCell(c.id, row, { groupFilter, onGroup, onLan, onPort })}</button> : renderCell(c.id, row, { groupFilter, onGroup, onLan, onPort })}
                   </TableCell>
                 ))}
                 <TableCell data-mobile-summary="" className="hidden">
@@ -829,11 +831,10 @@ function DeviceGroup({
                 {cells}
               </TableRow>
             )
-            if (!wakeReady) return <Fragment key={row.d.mac}>{rowEl}</Fragment>
             const busy = actionBusy != null
             return (
               <ContextMenu.Root key={row.d.mac}>
-                <ContextMenu.Trigger asChild>{rowEl}</ContextMenu.Trigger>
+                <ContextMenu.Trigger disabled={!wakeReady} asChild>{rowEl}</ContextMenu.Trigger>
                 <ContextMenu.Portal>
                   <ContextMenu.Content className="z-50 min-w-44 rounded-lg border bg-popover py-1 shadow-md">
                     <ContextMenu.Item
