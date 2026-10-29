@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { api } from '@/lib/api'
 import { displayedFlows, type FlowRecord } from '@/lib/flows'
-import { cursorHistory, matchesSnapshot, readSnapshot, snapshotError, summarizeSnapshot, type SnapshotAll, type SnapshotDetail, type SnapshotMetadata, type SnapshotPage, type SnapshotQuery } from '@/lib/flow-snapshots'
+import { cursorHistory, matchesSnapshot, readSnapshot, snapshotError, snapshotResourceKey, summarizeSnapshot, type SnapshotAll, type SnapshotDetail, type SnapshotMetadata, type SnapshotPage, type SnapshotQuery } from '@/lib/flow-snapshots'
 import { fmtBytes } from '@/lib/format'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { eventDate } from '@/lib/upstream-events'
@@ -24,7 +24,7 @@ export function SnapshotFlows({ anon, timeZone, devices = [], initialDevice = ''
   const [historyRaw, setHistory] = useNavigationViewState('flows.snapshot.cursors', '[]')
   const [anonPage, setAnonPage] = useNavigationViewState('flows.snapshot.anonymousPage', 0)
   const [capability, setCapability] = useState<{ available: boolean; reason: string } | null>(null)
-  const [resource, setResource] = useState<{ path: string; data?: SnapshotPage | SnapshotAll | SnapshotDetail; loading?: boolean; error?: string }>({ path: '' })
+  const [resource, setResource] = useState<{ key: string; data?: SnapshotPage | SnapshotAll | SnapshotDetail; loading?: boolean; error?: string }>({ key: '' })
   const [capturing, setCapturing] = useState(false)
   const [captureError, setCaptureError] = useState('')
   const [retry, setRetry] = useState(0)
@@ -51,21 +51,25 @@ export function SnapshotFlows({ anon, timeZone, devices = [], initialDevice = ''
   const readMode = selected ? 'detail' : anon ? 'all' : 'page'
   const base = `/v1/flows/snapshots/${encodeURIComponent(id)}`
   const requestPath = !id ? '' : selected ? `${base}/records/${encodeURIComponent(selected.id)}` : anon ? `${base}/all` : `${base}?${new URLSearchParams({ q: filter, cursor, limit: '25' })}`
+  const expectedRead = JSON.stringify(selected
+    ? { mode: 'detail', id, recordID: selected.id, query: { scope: selected.scope, outcome: selected.outcome, device: selected.device, begin: selected.begin, end: selected.end } }
+    : readMode === 'all' ? { mode: 'all', id } : { mode: 'page', id, filter, cursor })
+  const resourceKey = snapshotResourceKey(requestPath, expectedRead)
   useEffect(() => {
     if (!requestPath) return
     const controller = new AbortController()
     void (async () => {
       await Promise.resolve()
       if (controller.signal.aborted) return
-      setResource(value => ({ path: requestPath, loading: true, data: value.path === requestPath ? value.data : undefined }))
+      setResource(value => ({ key: resourceKey, loading: true, data: value.key === resourceKey ? value.data : undefined }))
       try {
-        const result = await readSnapshot<SnapshotPage | SnapshotAll | SnapshotDetail>(requestPath, controller.signal)
-        if (!controller.signal.aborted) setResource({ path: requestPath, data: result })
-      } catch (err) { if (!controller.signal.aborted) setResource({ path: requestPath, error: err instanceof Error ? err.message : 'Snapshot unavailable.' }) }
+        const result = await readSnapshot<SnapshotPage | SnapshotAll | SnapshotDetail>(requestPath, controller.signal, JSON.parse(expectedRead) as Parameters<typeof readSnapshot>[2])
+        if (!controller.signal.aborted) setResource({ key: resourceKey, data: result })
+      } catch (err) { if (!controller.signal.aborted) setResource({ key: resourceKey, error: err instanceof Error ? err.message : 'Snapshot unavailable.' }) }
     })()
     return () => controller.abort()
-  }, [requestPath, retry])
-  const current = resource.path === requestPath ? resource : { path: requestPath, loading: !!requestPath }
+  }, [requestPath, retry, expectedRead, resourceKey])
+  const current = resource.key === resourceKey ? resource : { key: resourceKey, loading: !!requestPath }
   const page = readMode === 'page' ? current.data as SnapshotPage | undefined : undefined
   const all = readMode === 'all' ? current.data as SnapshotAll | undefined : undefined
   const detail = readMode === 'detail' ? current.data as SnapshotDetail | undefined : undefined
@@ -75,7 +79,7 @@ export function SnapshotFlows({ anon, timeZone, devices = [], initialDevice = ''
   useEffect(() => {
     if (!resource.data) return
     const timer = window.setTimeout(() => {
-      setResource(value => value === resource ? { path: resource.path, error: snapshotError('snapshot-expired') } : value)
+      setResource(value => value === resource ? { key: resource.key, error: snapshotError('snapshot-expired') } : value)
     }, Math.max(0, resource.data.snapshot.expires_at - Date.now()))
     return () => window.clearTimeout(timer)
   }, [resource])
@@ -95,7 +99,7 @@ export function SnapshotFlows({ anon, timeZone, devices = [], initialDevice = ''
     const q: SnapshotQuery = { scope, outcome, device: device.toUpperCase(), begin: end - Number(range) * 60000, end }
     setCapturing(true); setCaptureError('')
     try {
-      const result = await readSnapshot<SnapshotPage>(`/v1/agent/flows/snapshot?${new URLSearchParams({ ...q, begin: String(q.begin), end: String(q.end) })}`, controller.signal)
+      const result = await readSnapshot<SnapshotPage>(`/v1/agent/flows/snapshot?${new URLSearchParams({ ...q, begin: String(q.begin), end: String(q.end) })}`, controller.signal, { mode: 'page', query: q })
       if (!controller.signal.aborted) {
         resetPages(); setPrivateQuery(''); setAnonymousQuery(''); setSnapshotID(result.snapshot.id)
       }
