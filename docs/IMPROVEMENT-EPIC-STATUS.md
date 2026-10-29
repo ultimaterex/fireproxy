@@ -35,6 +35,38 @@ their original source-specific limits. Unsupported physical facts, MSP/AI/optimi
 management, native category entitlement and target-level DAP outcomes remain
 unavailable rather than guessed.
 
+## Original design reconciliation (29 October 2026)
+
+The 25 October local closeout in the external review archive records the individual
+15-reference and eight shared-gate checks, including initial failures and corrected
+rechecks. Those are historical evidence against `f727a37`, not fresh runs against
+this HEAD. The source and subsequent commits were reviewed against the design;
+the table below records the current bounded disposition. The 29 October tests and
+browser checks described above revalidate Access and snapshot changes only.
+
+| Design | Current implementation and evidence | Boundary |
+| --- | --- | --- |
+| 01 Alarms | `AlarmsTab`, alarm summary tests and retained/MSP capture contracts; historical summary/archive keyboard and filter checks. Later commits add retained identity reconciliation and safe action feedback. | Captured/loaded counts are not complete period or review/AI populations. |
+| 02 Access | `AccessPane`, access validators and current intercepted pairing/failure/order regressions. | Client privilege/type vocabulary is unreported; no enrollment or revocation. |
+| 03–04 Device | Device detail/activity and policy input tests; historical workspace, source-window, navigation and DAP checks. | Sample coverage, effective inheritance and target DAP outcomes remain bounded or unavailable. |
+| 05 Switch | Switch workspace, port and client models; historical dynamic inventory, unknown-link and client-coverage checks. | Logical association does not prove direct physical attachment or unreported hardware facts. |
+| 06 Flows | `FlowsTab` and frozen response validators; historical navigation/precision checks and later identity/lease tests. | Legacy and frozen coverage differ; neither establishes full retained history. |
+| 07 Events | `EventsTab`, retained capture and local History contracts; current clock-skew browser check and historical source/navigation checks. | Captured retained selection excludes expired, collapsed or failed source writes. |
+| 08 Smart Queue | Queue configuration/rule editors and their typed contracts; historical review, scope and synthetic write checks. | Supported fields and targets only; configuration is not measured throughput. |
+| 09 Services | `NetworkServicesDetail`, DNS/resolver editors and contracts; historical source-state and editor checks. | Unreported effective state, RADIUS health and secret management remain unavailable. |
+| 10 Usage | Usage detail/plan readers and precision tests; historical calendar, WAN, gaps and export checks. | Missing buckets and source precision do not establish complete retention or forecasts. |
+| 11 DDNS | DDNS configuration and explicit bounded resolver/authority observations; synthetic service/API/browser evidence. | No correlated publication receipt, ownership or global propagation claim. |
+| 12 Controls | Protection scopes, category and Safe Search editors with typed readback; historical scope/review checks. | Native entitlement and effective overlapping decisions are not inferred. |
+| 13 Ad Block | Separate configuration, scope and reported statistics; historical mode/scope/readback checks. | Policy inputs and hits do not establish effective per-device enforcement. |
+| 14 Protect | Protection input/catalog views, optional captured alarms and source-owned hypothetical ACL query. | No inferred MSP/AI/optimizer management or engine-wide outcome. |
+| 15 Scan | Passive results, reviewed single-host/global commands, stored task capture and reviewed schedule/scope controls; synthetic contract evidence. | Stored task identity is not job liveness or ownership; stop is global, not isolated cancellation. |
+
+The historical shared-gate closeout covers contracts, source ownership, responsive
+layouts, accessibility, loading, edits, privacy and navigation for its tested
+fixtures. Subsequent targeted evidence is listed in the feature rows above; it does
+not constitute an independent comprehensive accessibility or production audit.
+No further source-supported defect was established by this reconciliation.
+
 ## Source contracts
 
 Authoritative installed router revision inspected through source-only reads:
