@@ -20,8 +20,20 @@ type Hub struct {
 	OnEmpty      func() // last UI socket closed
 
 	mu         sync.Mutex
-	conns      map[*websocket.Conn]struct{}
+	conns      map[*websocket.Conn]*viewer
 	lastStatus *agentws.LogsStatus
+}
+
+const (
+	viewerQueueFrames = 32
+	viewerQueueBytes  = 16 * 1024 * 1024
+)
+
+type viewer struct {
+	conn        *websocket.Conn
+	queue       chan []byte
+	done        chan struct{}
+	queuedBytes int // guarded by Hub.mu; excludes the single in-flight frame
 }
 
 func (h *Hub) viewers() int {
@@ -41,49 +53,76 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Lock()
 	if h.conns == nil {
-		h.conns = map[*websocket.Conn]struct{}{}
+		h.conns = map[*websocket.Conn]*viewer{}
 	}
 	first := len(h.conns) == 0
-	h.conns[c] = struct{}{}
+	v := &viewer{conn: c, queue: make(chan []byte, viewerQueueFrames), done: make(chan struct{})}
+	h.conns[c] = v
 	if !first && h.lastStatus != nil {
 		raw, marshalErr := json.Marshal(agentws.Envelope{Type: agentws.TypeLogsStatus, LogsStatus: h.lastStatus})
 		if marshalErr == nil {
-			_ = c.SetWriteDeadline(time.Now().Add(2 * time.Second))
-			if err := c.WriteMessage(websocket.TextMessage, raw); err != nil {
-				delete(h.conns, c)
-				h.mu.Unlock()
-				_ = c.Close()
-				return
-			}
-			_ = c.SetWriteDeadline(time.Time{})
+			v.queue <- raw
+			v.queuedBytes += len(raw)
 		}
 	}
 	onFirst := h.OnFirst
 	h.mu.Unlock()
+	go h.writeViewer(v)
 	if first && onFirst != nil {
 		onFirst()
 	}
 
-	defer func() {
-		h.mu.Lock()
-		_, present := h.conns[c]
-		delete(h.conns, c)
-		empty := present && len(h.conns) == 0
-		if empty {
-			h.lastStatus = nil
-		}
-		onEmpty := h.OnEmpty
-		h.mu.Unlock()
-		_ = c.Close()
-		if empty && onEmpty != nil {
-			onEmpty()
-		}
-	}()
+	defer h.removeViewer(c)
 
 	// Read until client disconnects (ignore payloads).
 	for {
 		if _, _, err := c.ReadMessage(); err != nil {
 			return
+		}
+	}
+}
+
+// removeViewerLocked removes a subscriber once. Closing the socket unblocks
+// its reader and writer; callbacks run only after releasing Hub.mu.
+func (h *Hub) removeViewerLocked(c *websocket.Conn) func() {
+	v, present := h.conns[c]
+	if !present {
+		return nil
+	}
+	delete(h.conns, c)
+	close(v.done)
+	_ = c.Close()
+	if len(h.conns) != 0 {
+		return nil
+	}
+	h.lastStatus = nil
+	return h.OnEmpty
+}
+
+func (h *Hub) removeViewer(c *websocket.Conn) {
+	h.mu.Lock()
+	onEmpty := h.removeViewerLocked(c)
+	h.mu.Unlock()
+	if onEmpty != nil {
+		onEmpty()
+	}
+}
+
+func (h *Hub) writeViewer(v *viewer) {
+	for {
+		select {
+		case <-v.done:
+			return
+		case raw := <-v.queue:
+			h.mu.Lock()
+			v.queuedBytes -= len(raw)
+			h.mu.Unlock()
+			_ = v.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+			if err := v.conn.WriteMessage(websocket.TextMessage, raw); err != nil {
+				h.removeViewer(v.conn)
+				return
+			}
+			_ = v.conn.SetWriteDeadline(time.Time{})
 		}
 	}
 }
@@ -130,21 +169,25 @@ func (h *Hub) broadcast(env agentws.Envelope, guard func() bool) {
 		copy := *env.LogsStatus
 		h.lastStatus = &copy
 	}
-	becameEmpty := false
-	for c := range h.conns {
-		_ = c.SetWriteDeadline(time.Now().Add(2 * time.Second))
-		if c.WriteMessage(websocket.TextMessage, raw) != nil {
-			delete(h.conns, c)
-			_ = c.Close()
-			becameEmpty = len(h.conns) == 0
+	var onEmpty func()
+	for c, v := range h.conns {
+		if len(raw) > viewerQueueBytes-v.queuedBytes {
+			if cb := h.removeViewerLocked(c); cb != nil {
+				onEmpty = cb
+			}
+			continue
+		}
+		select {
+		case v.queue <- raw:
+			v.queuedBytes += len(raw)
+		default:
+			if cb := h.removeViewerLocked(c); cb != nil {
+				onEmpty = cb
+			}
 		}
 	}
-	if becameEmpty {
-		h.lastStatus = nil
-	}
-	onEmpty := h.OnEmpty
 	h.mu.Unlock()
-	if becameEmpty && onEmpty != nil {
+	if onEmpty != nil {
 		onEmpty()
 	}
 }

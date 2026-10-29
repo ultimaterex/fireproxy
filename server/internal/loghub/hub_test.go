@@ -1,8 +1,11 @@
 package loghub
 
 import (
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -61,6 +64,127 @@ func TestHubRefcountAndBroadcast(t *testing.T) {
 	}
 	if stops.Load() < 1 {
 		t.Fatalf("stops %d", stops.Load())
+	}
+}
+
+func TestSlowViewerDoesNotBlockBroadcast(t *testing.T) {
+	var stops atomic.Int32
+	h := &Hub{OnEmpty: func() { stops.Add(1) }}
+	srv := httptest.NewServer(http.HandlerFunc(h.ServeWS))
+	defer srv.Close()
+	url := "ws" + srv.URL[len("http"):]
+	peer, _, err := websocket.DefaultDialer.Dial(url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	if tcp, ok := peer.UnderlyingConn().(*net.TCPConn); ok {
+		_ = tcp.SetReadBuffer(1024)
+	}
+	until := time.Now().Add(time.Second)
+	for h.viewers() != 1 && time.Now().Before(until) {
+		time.Sleep(time.Millisecond)
+	}
+	if h.viewers() != 1 {
+		t.Fatal("viewer was not registered")
+	}
+	h.mu.Lock()
+	for conn := range h.conns {
+		if tcp, ok := conn.UnderlyingConn().(*net.TCPConn); ok {
+			_ = tcp.SetWriteBuffer(1024)
+		}
+	}
+	h.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		batch := &agentws.LogsBatch{Lines: []agentws.LogLine{{Line: strings.Repeat("x", 512*1024)}}}
+		for i := 0; i < 64; i++ {
+			h.Broadcast(batch)
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(1500 * time.Millisecond):
+		_ = peer.Close()
+		<-done
+		t.Fatal("slow viewer blocked fan-out and agent message processing")
+	}
+	until = time.Now().Add(3 * time.Second)
+	for (h.viewers() != 0 || stops.Load() != 1) && time.Now().Before(until) {
+		time.Sleep(time.Millisecond)
+	}
+	if h.viewers() != 0 || stops.Load() != 1 {
+		t.Fatalf("slow viewer not removed exactly once: viewers=%d stops=%d", h.viewers(), stops.Load())
+	}
+	_ = peer.Close()
+	time.Sleep(20 * time.Millisecond)
+	if stops.Load() != 1 {
+		t.Fatalf("duplicate empty callback: %d", stops.Load())
+	}
+}
+
+func TestSlowViewerDoesNotInterruptFastViewer(t *testing.T) {
+	var stops atomic.Int32
+	h := &Hub{OnEmpty: func() { stops.Add(1) }}
+	srv := httptest.NewServer(http.HandlerFunc(h.ServeWS))
+	defer srv.Close()
+	url := "ws" + srv.URL[len("http"):]
+	slow, _, err := websocket.DefaultDialer.Dial(url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer slow.Close()
+	if tcp, ok := slow.UnderlyingConn().(*net.TCPConn); ok {
+		_ = tcp.SetReadBuffer(1024)
+	}
+	deadline := time.Now().Add(time.Second)
+	for h.viewers() != 1 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if h.viewers() != 1 {
+		t.Fatal("slow viewer was not registered")
+	}
+	h.mu.Lock()
+	for conn := range h.conns {
+		if tcp, ok := conn.UnderlyingConn().(*net.TCPConn); ok {
+			_ = tcp.SetWriteBuffer(1024)
+		}
+	}
+	h.mu.Unlock()
+	fast, _, err := websocket.DefaultDialer.Dial(url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fast.Close()
+	deadline = time.Now().Add(time.Second)
+	for h.viewers() != 2 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if h.viewers() != 2 {
+		t.Fatal("fast viewer was not registered")
+	}
+	line := strings.Repeat("x", 512*1024)
+	for i := 0; i < 128 && h.viewers() == 2; i++ {
+		id := fmt.Sprintf("batch-%d", i)
+		h.Broadcast(&agentws.LogsBatch{ID: id, Lines: []agentws.LogLine{{Line: line}}})
+		_ = fast.SetReadDeadline(time.Now().Add(3 * time.Second))
+		var env agentws.Envelope
+		if err := fast.ReadJSON(&env); err != nil {
+			t.Fatalf("fast viewer batch %s: %v", id, err)
+		}
+		if env.LogsBatch == nil || env.LogsBatch.ID != id {
+			t.Fatalf("fast viewer received out of order: want %s, got %+v", id, env.LogsBatch)
+		}
+	}
+	if h.viewers() != 1 || stops.Load() != 0 {
+		t.Fatalf("expected only fast viewer to remain: viewers=%d stops=%d", h.viewers(), stops.Load())
+	}
+	h.Broadcast(&agentws.LogsBatch{ID: "after-removal", Lines: []agentws.LogLine{{Line: "still live"}}})
+	_ = fast.SetReadDeadline(time.Now().Add(3 * time.Second))
+	var env agentws.Envelope
+	if err := fast.ReadJSON(&env); err != nil || env.LogsBatch == nil || env.LogsBatch.ID != "after-removal" {
+		t.Fatalf("fast viewer could not receive after removal: %+v %v", env.LogsBatch, err)
 	}
 }
 

@@ -20,6 +20,20 @@ type LogLine = {
   line: string
 }
 
+// Server snapshots arrive newest-first; live batches can also contain older
+// catchup records. Keep the combined view oldest-first and preserve arrival
+// order for equal timestamps, then retain the newest bounded set.
+function orderLogLines(rows: LogLine[]): LogLine[] {
+  return rows.map((line, index) => ({ line, index }))
+    .sort((a, b) => {
+      const left = Number.isFinite(a.line.ts) ? a.line.ts : 0
+      const right = Number.isFinite(b.line.ts) ? b.line.ts : 0
+      return left - right || a.index - b.index
+    })
+    .slice(-2000)
+    .map(({ line }) => line)
+}
+
 export function LogsTab() {
   const [anonOn, setAnonOn] = useState(isAnonymityOn)
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
@@ -27,33 +41,38 @@ export function LogsTab() {
   const [range, setRange] = useNavigationViewState<Range>('logs.range', '6h')
   const [source, setSource] = useNavigationViewState<Source>('logs.source', 'all')
   const [q, setQ] = useNavigationViewState('logs.q', '')
-  const [initialLoading, setInitialLoading] = useState(true)
-  const [lines, setLines] = useState<LogLine[]>([])
+  const [lineState, setLineState] = useState<{ key: string; rows: LogLine[] }>({ key: '', rows: [] })
+  const [readState, setReadState] = useState<{ key: string; failed: boolean }>({ key: '', failed: false })
   const [status, setStatus] = useState<string | null>(null)
-  const [loadFailed, setLoadFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [wantLive, setWantLive] = useState(false)
   const [liveState, setLiveState] = useState<LiveState>('off')
+  const [reload, setReload] = useState(0)
+  const filterKey = JSON.stringify([range, source, q, anonOn])
+  const viewKey = JSON.stringify([range, source, q, anonOn, reload])
+  const lines = useMemo(() => lineState.key === viewKey ? lineState.rows : [], [lineState, viewKey])
+  const initialLoading = readState.key !== viewKey
+  const loadFailed = readState.key === viewKey && readState.failed
+  const reloadSequence = useRef(0)
+  const pendingRefresh = useRef<number | null>(null)
   const fetched = useRef(false)
+  const readGeneration = useRef(0)
+  const liveSequence = useRef(0)
+  const reloadBaseline = useRef({ reload: 0, sequence: 0 })
+  const readBaseline = useRef({ reload: -1, filterKey: '', sequence: 0 })
+  const liveBuffer = useRef<{ sequence: number; filterKey: string; line: LogLine }[]>([])
   const listRef = useRef<HTMLDivElement>(null)
   const stickBottom = useRef(true)
   const sourceRef = useRef(source)
   const qRef = useRef(q)
+  const viewKeyRef = useRef(viewKey)
+  const filterKeyRef = useRef(filterKey)
   useEffect(() => {
     sourceRef.current = source
     qRef.current = q
-  }, [source, q])
-
-  const load = useCallback(async () => {
-    const params = new URLSearchParams({ range })
-    if (source !== 'all') params.set('source', source)
-    if (!anonOn && q.trim()) params.set('q', q.trim())
-    const r = await fetch(`/v1/logs?${params}`)
-    if (!r.ok) { setLoadFailed(true); throw new Error(`logs ${r.status}`) }
-    const body = (await r.json()) as { lines?: LogLine[] }
-    setLines(body.lines ?? [])
-    setLoadFailed(false)
-  }, [range, source, q, anonOn])
+    viewKeyRef.current = viewKey
+    filterKeyRef.current = filterKey
+  }, [source, q, viewKey, filterKey])
 
   const refresh = useCallback(async () => {
     setBusy(true)
@@ -66,13 +85,15 @@ export function LogsTab() {
       } else {
         setStatus(`fetch ${fr.status}`)
       }
-      await load()
+      const sequence = ++reloadSequence.current
+      reloadBaseline.current = { reload: sequence, sequence: liveSequence.current }
+      pendingRefresh.current = sequence
+      setReload(sequence)
     } catch (e) {
       setStatus(e instanceof Error ? e.message : 'failed')
-    } finally {
       setBusy(false)
     }
-  }, [load])
+  }, [])
 
   useEffect(() => {
     if (fetched.current) return
@@ -81,8 +102,44 @@ export function LogsTab() {
   }, [refresh])
 
   useEffect(() => {
-    void load().catch(() => setLoadFailed(true)).finally(() => setInitialLoading(false))
-  }, [load])
+    const generation = ++readGeneration.current
+    if (readBaseline.current.reload !== reload) {
+      readBaseline.current = { reload, filterKey, sequence: reloadBaseline.current.reload === reload ? reloadBaseline.current.sequence : liveSequence.current }
+    } else if (readBaseline.current.filterKey !== filterKey) {
+      readBaseline.current = { reload, filterKey, sequence: liveSequence.current }
+    }
+    const sequence = readBaseline.current.sequence
+    const controller = new AbortController()
+    const params = new URLSearchParams({ range })
+    if (source !== 'all') params.set('source', source)
+    if (!anonOn && q.trim()) params.set('q', q.trim())
+    void (async () => {
+      try {
+        const response = await fetch(`/v1/logs?${params}`, { signal: controller.signal })
+        if (!response.ok) throw new Error(`logs ${response.status}`)
+        const body = (await response.json()) as { lines?: LogLine[] }
+        if (generation !== readGeneration.current || controller.signal.aborted) return
+        const rows = body.lines ?? []
+        const seen = new Set(rows.filter((line) => line.event_id).map((line) => `${line.source}:${line.event_id}`))
+        const recent = liveBuffer.current.filter((entry) => entry.sequence > sequence && entry.filterKey === filterKey).map((entry) => entry.line).filter((line) => {
+          if (!line.event_id) return true
+          const key = `${line.source}:${line.event_id}`
+          if (seen.has(key)) return false
+          seen.add(key)
+          return true
+        })
+        setLineState({ key: viewKey, rows: orderLogLines([...rows, ...recent]) })
+        setReadState({ key: viewKey, failed: false })
+      } catch {
+        if (generation === readGeneration.current && !controller.signal.aborted) setReadState({ key: viewKey, failed: true })
+      } finally {
+        if (generation === readGeneration.current && !controller.signal.aborted) {
+          if (pendingRefresh.current === reload) { pendingRefresh.current = null; setBusy(false) }
+        }
+      }
+    })()
+    return () => { controller.abort() }
+  }, [range, source, q, anonOn, reload, viewKey, filterKey])
 
   useEffect(() => {
     if (!wantLive) {
@@ -93,11 +150,15 @@ export function LogsTab() {
     setStatus(null)
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const ws = new WebSocket(`${proto}//${window.location.host}/v1/logs/ws`)
+    let active = true
+    let observedLive = false
     ws.onopen = () => {
+      if (!active) return
       // Wait for server logs.status{live:true}; socket open alone isn't enough.
       setLiveState((s) => (s === 'on' ? s : 'connecting'))
     }
     ws.onmessage = (ev) => {
+      if (!active) return
       try {
         const env = JSON.parse(String(ev.data)) as {
           type?: string
@@ -106,11 +167,19 @@ export function LogsTab() {
         }
         if (env.type === 'logs.status') {
           if (env.logs_status?.error) {
+            observedLive = false
             setStatus(env.logs_status.error)
             setLiveState('error')
             return
           }
           if (env.logs_status?.live) {
+            if (!observedLive) {
+              observedLive = true
+              const sequence = ++reloadSequence.current
+              reloadBaseline.current = { reload: sequence, sequence: liveSequence.current }
+              if (pendingRefresh.current !== null) pendingRefresh.current = sequence
+              setReload(sequence)
+            }
             setLiveState('on')
             setStatus(null)
           }
@@ -129,28 +198,37 @@ export function LogsTab() {
           return line.toLowerCase().includes(needle)
         })
         if (!add.length) return
-        setLines((prev) => {
+        for (const line of add) liveBuffer.current.push({ sequence: ++liveSequence.current, filterKey: filterKeyRef.current, line })
+        if (liveBuffer.current.length > 2000) liveBuffer.current = liveBuffer.current.slice(-2000)
+        const key = viewKeyRef.current
+        setLineState((previous) => {
+          const prev = previous.key === key ? previous.rows : []
           const seen = new Set(prev.filter((ln) => ln.event_id).map((ln) => `${ln.source}:${ln.event_id}`))
-          return [...prev, ...add.filter((ln) => {
+          return { key, rows: orderLogLines([...prev, ...add.filter((ln) => {
             if (!ln.event_id) return true
             const key = `${ln.source}:${ln.event_id}`
             if (seen.has(key)) return false
             seen.add(key)
             return true
-          })].slice(-2000)
+          })]) }
         })
       } catch {
         /* ignore */
       }
     }
     ws.onerror = () => {
+      if (!active) return
       setStatus('live ws error')
       setLiveState('error')
     }
     ws.onclose = () => {
-      setLiveState((s) => (s === 'off' ? s : 'off'))
+      if (!active) return
+      setWantLive(false)
+      setLiveState('off')
+      setStatus('Live connection closed. Click Live to reconnect; up to 500 recent stored lines will reload.')
     }
     return () => {
+      active = false
       ws.close()
     }
   }, [wantLive])
