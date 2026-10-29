@@ -1,6 +1,6 @@
 import { useHostPolicySafety } from '@/lib/host-policy-safety'
 import { confirmsHostPolicy, isHostPolicy } from '@/lib/host-policy'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 import { DeviceTrafficCard, DeviceProtectionSummary } from '@/components/DeviceActivity'
@@ -131,6 +131,17 @@ export function DeviceDetail({
   )
   const [renaming, setRenaming] = useState(false)
   const [editingDNS, setEditingDNS] = useState(false)
+  const renameTrigger = useRef<HTMLButtonElement>(null)
+  const dnsTrigger = useRef<HTMLButtonElement>(null)
+  const pendingEditFocus = useRef<'rename' | 'dns' | null>(null)
+  useEffect(() => {
+    const pending = pendingEditFocus.current
+    if (!pending || (pending === 'rename' ? renaming : editingDNS)) return
+    pendingEditFocus.current = null
+    if (document.activeElement === document.body || document.activeElement === document.documentElement) {
+      (pending === 'rename' ? renameTrigger : dnsTrigger).current?.focus()
+    }
+  }, [renaming, editingDNS])
   const [draftName, setDraftName] = useState(device.name)
   const [draftDNS, setDraftDNS] = useState(() => dnsHostnameLabel(device.local_domain ?? '', suffix))
   const [pushUnifi, setPushUnifi] = useState(false)
@@ -224,6 +235,9 @@ export function DeviceDetail({
     setRenaming(true)
   }
 
+  function closeRename() { pendingEditFocus.current = 'rename'; setRenaming(false) }
+  function closeDNS() { pendingEditFocus.current = 'dns'; setEditingDNS(false) }
+
   function startDNS() {
     setRenaming(false)
     setDraftDNS(displayDomain)
@@ -282,7 +296,7 @@ export function DeviceDetail({
       }
       const next = body.name || name
       setDisplayName(next)
-      setRenaming(false)
+      closeRename()
       onRenamed?.(device.mac, next)
       setToast(body.unifi_warning ? `Renamed · ${body.unifi_warning}` : 'Renamed')
     } catch {
@@ -312,7 +326,7 @@ export function DeviceDetail({
       }
       const next = dnsHostnameLabel(body.hostname ?? hostname, suffix)
       setDisplayDomain(next)
-      setEditingDNS(false)
+      closeDNS()
       onDNSUpdated?.(device.mac, next)
       setToast('Saved')
     } catch {
@@ -438,7 +452,7 @@ export function DeviceDetail({
             </span>
             {controlReady ? (
               <>
-                <Button type="button" size="sm" variant="outline" disabled={renaming} onClick={startRename}>
+                <Button ref={renameTrigger} type="button" size="sm" variant="outline" disabled={renaming} onClick={startRename}>
                   Rename
                 </Button>
                 <Button type="button" size="sm" variant="outline" disabled={wakeBusy} onClick={wake}>
@@ -462,7 +476,7 @@ export function DeviceDetail({
               disabled={renameBusy}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') void saveRename()
-                if (e.key === 'Escape') setRenaming(false)
+                if (e.key === 'Escape') closeRename()
               }}
             />
             {unifiPushAvailable ? (
@@ -480,7 +494,7 @@ export function DeviceDetail({
                 size="sm"
                 variant="ghost"
                 disabled={renameBusy}
-                onClick={() => setRenaming(false)}
+                onClick={closeRename}
               >
                 Cancel
               </Button>
@@ -521,7 +535,7 @@ export function DeviceDetail({
                           disabled={dnsBusy}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') void saveDNS()
-                            if (e.key === 'Escape') setEditingDNS(false)
+                            if (e.key === 'Escape') closeDNS()
                           }}
                         />
                         {suffix ? (
@@ -536,13 +550,14 @@ export function DeviceDetail({
                         size="xs"
                         variant="ghost"
                         disabled={dnsBusy}
-                        onClick={() => setEditingDNS(false)}
+                        onClick={closeDNS}
                       >
                         Cancel
                       </Button>
                     </div>
                   ) : controlReady ? (
                     <button
+                      ref={dnsTrigger}
                       type="button"
                       className="[overflow-wrap:anywhere] text-left font-medium hover:text-[#027BFF]"
                       onClick={startDNS}
