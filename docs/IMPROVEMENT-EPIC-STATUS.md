@@ -62,6 +62,15 @@ checks also cover the selected read-only scenarios documented below.
 | 14 Protect | Protection input/catalog views, optional captured alarms and source-owned hypothetical ACL query. | No inferred MSP/AI/optimizer management or engine-wide outcome. |
 | 15 Scan | Passive results, reviewed single-host/global commands, stored task capture and reviewed schedule/scope controls; synthetic contract evidence. | Stored task identity is not job liveness or ownership; stop is global, not isolated cancellation. |
 
+A current-build intercepted editor run passed eight suites / 215 checks for Safe
+Search, Ad Block, Queue, DDNS, resolver selection, Usage plan/feature and DNS
+records. Tests cover their respective reviewed synthetic requests, readback,
+conflict/error recovery and retained drafts. Initial copied scripts had a text
+encoding error; corrected UTF-8 copies all passed. Original failures, corrected
+scripts, hashes and logs are preserved in the external review archive under
+`local-validation/editors-current-2026-10-29/`. Only declared synthetic writes
+were fulfilled; other writes were denied and external requests blocked.
+
 A subsequent current-build intercepted run passed 25 frozen-flow and 39 retained-event
 checks with the agent capture clock ahead of the server clock. The flow fixture uses
 server-relative leases and covers expiry, identity, paging, privacy and old-agent
