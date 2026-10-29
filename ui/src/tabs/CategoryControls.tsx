@@ -44,7 +44,8 @@ export function CategoryControls({ anon, onRule, onEdit, onCreate, returnRuleID,
     const frame = requestAnimationFrame(() => {
       const button = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-category-rule-trigger]')).find(button => button.dataset.categoryRuleTrigger === returnRuleID)
       const target = button ?? document.querySelector<HTMLElement>('[data-category-heading]')
-      target?.focus(); onReturnFocused?.()
+      if (document.activeElement === document.body || document.activeElement === document.documentElement) target?.focus()
+      onReturnFocused?.()
     })
     return () => cancelAnimationFrame(frame)
   }, [view, busy, returnRuleID, anonymous, onReturnFocused])
