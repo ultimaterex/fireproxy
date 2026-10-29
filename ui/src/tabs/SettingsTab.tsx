@@ -469,11 +469,8 @@ export function SettingsTab({
       {error && <p className="text-sm text-destructive">{anon ? 'Settings request failed' : error}</p>}
 
       <SettingsSection title="Firewalla">
-        <Card
-          className="cursor-pointer gap-0 py-0 hover:bg-accent/30"
-          onClick={() => setOpen('firewalla')}
-        >
-          <div className="flex items-center gap-2 px-6 py-5 text-base font-medium">
+        <Card className="gap-0 py-0">
+          <button type="button" className="flex w-full items-center gap-2 rounded-xl px-6 py-5 text-left text-base font-medium hover:bg-accent/30 focus-visible:outline-2 focus-visible:outline-ring" onClick={() => setOpen('firewalla')}>
             <span className="truncate">Agent</span>
             <span
               className={cn(
@@ -481,7 +478,8 @@ export function SettingsTab({
                 agentOnline ? 'bg-emerald-500' : 'bg-red-500',
               )}
             />
-          </div>
+            <span className="sr-only">{agentOnline ? 'Online' : 'Offline'}</span>
+          </button>
         </Card>
         {fwApp ? (
           <ModuleSettingsCard
@@ -492,13 +490,10 @@ export function SettingsTab({
           />
         ) : null}
         {fwApp?.enabled ? (
-          <Card
-            className="cursor-pointer gap-0 py-0 hover:bg-accent/30"
-            onClick={() => setOpen('features-dns')}
-          >
-            <div className="flex items-center gap-2 px-6 py-5 text-base font-medium">
+          <Card className="gap-0 py-0">
+            <button type="button" className="flex w-full items-center gap-2 rounded-xl px-6 py-5 text-left text-base font-medium hover:bg-accent/30 focus-visible:outline-2 focus-visible:outline-ring" onClick={() => setOpen('features-dns')}>
               <span className="truncate">Features &amp; DNS</span>
-            </div>
+            </button>
           </Card>
         ) : null}
       </SettingsSection>
@@ -524,13 +519,10 @@ export function SettingsTab({
       </SettingsSection>
 
       <SettingsSection title="Access">
-        <Card
-          className="cursor-pointer gap-0 py-0 hover:bg-accent/30"
-          onClick={() => setOpen('identity')}
-        >
-          <div className="flex items-center gap-2 px-6 py-5 text-base font-medium">
+        <Card className="gap-0 py-0">
+          <button type="button" className="flex w-full items-center gap-2 rounded-xl px-6 py-5 text-left text-base font-medium hover:bg-accent/30 focus-visible:outline-2 focus-visible:outline-ring" onClick={() => setOpen('identity')}>
             <span className="truncate">Identity & Access</span>
-          </div>
+          </button>
         </Card>
       </SettingsSection>
 
@@ -566,17 +558,10 @@ function ModuleSettingsCard({
   const locked = mod.id === 'ha-mqtt'
   const clickable = !!onOpen && !locked
   return (
-    <Card
-      className={cn(
-        'gap-0 py-0',
-        clickable && 'cursor-pointer hover:bg-accent/30',
-        locked && 'opacity-60',
-      )}
-      onClick={clickable ? onOpen : undefined}
-    >
+    <Card className={cn('gap-0 py-0', locked && 'opacity-60')}>
       <div className="flex items-center justify-between gap-3 px-6 py-5">
-        <div className="inline-flex min-w-0 items-center gap-2 text-base font-medium">
-          <span className="truncate">{label ?? mod.label}</span>
+        <div className="inline-flex min-w-0 flex-1 items-center gap-2 text-base font-medium">
+          {clickable ? <button type="button" className="min-w-0 flex-1 rounded text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={onOpen}>{label ?? mod.label}</button> : <span className="truncate">{label ?? mod.label}</span>}
           {locked ? (
             <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal uppercase tracking-wide text-muted-foreground">
               Coming soon
@@ -596,6 +581,7 @@ function ModuleSettingsCard({
           ) : null}
         </div>
         <Switch
+          aria-label={`Enable ${label ?? mod.label}`}
           checked={locked ? false : mod.enabled}
           disabled={locked}
           onClick={(e) => e.stopPropagation()}
