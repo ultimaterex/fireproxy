@@ -46,8 +46,9 @@ const rate = (value?: number) => value == null ? '—' : `${value.toLocaleString
 const mode = (value?: string) => value ? ({ adaptive: 'Adaptive', static: 'Static', fq_codel: 'FQ-CoDel', cake: 'CAKE', native: 'Native', cloud: 'Cloud', on: 'On', off: 'Off', strict: 'Strict', default: 'Default', moderate: 'Moderate', queued: 'Queued', scanning: 'Scanning', complete: 'Complete', stopped: 'Stopped' }[value] ?? 'Unknown') : 'Unknown'
 
 export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZone, onRules, onEditQueue, onCreateQueue, onEditSafeSearch, onEditAdBlock, onEditQueueRule, onScopes, onRegions, onCategories, onScanResult, devices = [], scanDevices, deviceCatalogAvailable = false, deviceCatalogStale = false, onDevice }: { section?: ProtectionSection; anon?: Anon | null; timeZone?: string; onRules?: () => void; onEditQueue?: () => void; onCreateQueue?: () => void; onEditSafeSearch?: () => void; onEditAdBlock?: () => void; onEditQueueRule?: (id: string) => void; onScopes?: (service: ProtectionService) => void; onRegions?: () => void; onCategories?: () => void; onScanResult?: (id: string) => void; devices?: Device[]; scanDevices?: Device[]; deviceCatalogAvailable?: boolean; deviceCatalogStale?: boolean; onDevice?: (mac: string, label: string) => void }) {
-  const { container, remember } = useRecordReturnFocus<HTMLDivElement>('queue.returnFocus', fixedSection === 'queue', true)
-  const heading = useRecordHeadingFocus(fixedSection === 'queue' ? 'queue' : undefined)
+  const [queueRulesReady, setQueueRulesReady] = useState(false)
+  const { container, remember, record } = useRecordReturnFocus<HTMLDivElement>('queue.returnFocus', fixedSection === 'queue', queueRulesReady)
+  const heading = useRecordHeadingFocus(fixedSection === 'queue' && !record ? 'queue' : undefined)
   const [storedSection, setSection] = useNavigationViewState<ProtectionSection>('protection.section', 'controls')
   const section = fixedSection ?? (SECTIONS.some(item => item.id === storedSection) ? storedSection : 'controls')
   const [view, setView] = useState<ProtectionEnvelope | null>(null)
@@ -90,7 +91,7 @@ export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZo
     {section === 'protect' ? <DAPCatalogSummary devices={devices} available={deviceCatalogAvailable} stale={deviceCatalogStale} anon={anon} timeZone={timeZone} onDevice={onDevice} /> : null}
     {section === 'scan' ? <><StoredScanTaskInventory anon={anon} devices={scanDevices ?? devices} timeZone={timeZone} /><ScanManagement anon={anon} timeZone={timeZone} /><ScanScheduleEditor anon={anon} />
           <ScanScopeEditor anon={anon} /><ScanPolicyControls anon={anon} /></> : null}
-    {section === 'queue' ? <QueueRulesPanel anon={anon} onEdit={onEditQueueRule} /> : null}
+    {section === 'queue' ? <QueueRulesPanel anon={anon} onReadyChange={setQueueRulesReady} onEdit={onEditQueueRule ? id => { remember(`rule:${id}`); onEditQueueRule(id) } : undefined} /> : null}
   </div>
 }
 
