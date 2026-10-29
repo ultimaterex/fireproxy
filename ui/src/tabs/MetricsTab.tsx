@@ -148,7 +148,7 @@ export function MetricsTab({
 
   const xfer = dashboard?.transfer_24h
   const blocked = dashboard?.blocked
-  const blockedAll = (blocked?.blocked ?? 0) + (blocked?.allowed ?? 0)
+  const blockedAll = blocked?.blocked != null && blocked.allowed != null ? blocked.blocked + blocked.allowed : null
   const monthly = dashboard?.monthly_wans ?? []
   const monthMax = Math.max(1, ...monthly.map((w) => w.upload + w.download))
   const speed = dashboard?.speedtest ?? []
@@ -162,7 +162,7 @@ export function MetricsTab({
   const speedEmptyHint = unavailable('speedtest results')
   const dns = dashboard?.dns
   const dnsHours = completeHourPoints(dns?.queries ?? [], dashboard?.ts || Math.floor(nowMs / 1000))
-  const dnsLookups = dnsHours.reduce((n, q) => n + q.count, 0)
+  const dnsLookups = dnsHours.length ? dnsHours.reduce((n, q) => n + q.count, 0) : null
 
   return (
     <div className="min-w-0 space-y-3 [&_[data-slot=card]]:min-w-0">
@@ -227,7 +227,7 @@ export function MetricsTab({
 
       <div className="grid gap-3 sm:grid-cols-3">
         <StatCard label="Devices" value={dashboard?.devices ?? deviceCount} onClick={onOpenDevices} />
-        <StatCard label="Alarms" value={dashboard?.alarm_count ?? 0} onClick={onOpenAlarms} />
+        <StatCard label="Alarms" value={dashboard?.alarm_count} onClick={onOpenAlarms} />
         <StatCard label="Rules" value={dashboard?.rules ?? ruleCount} onClick={onOpenRules} />
       </div>
 
@@ -256,7 +256,7 @@ export function MetricsTab({
                 </div>
                 <div>
                   <p className="font-mono text-2xl tabular-nums">
-                    {fmtBytes((xfer?.upload ?? 0) + (xfer?.download ?? 0))}
+                    {fmtBytes(xfer?.upload != null && xfer.download != null ? xfer.upload + xfer.download : null)}
                   </p>
                   <p className="text-[11px] text-muted-foreground">Total</p>
                 </div>
@@ -308,7 +308,7 @@ export function MetricsTab({
               <CardDescription>Last 24 hours</CardDescription>
             </CardHeader>
             <CardContent className="flex items-center gap-4 px-5">
-              <Donut value={blocked?.blocked ?? 0} total={blockedAll} size={96} />
+              {blockedAll != null && blockedAll > 0 && blocked?.blocked != null ? <Donut value={blocked.blocked} total={blockedAll} size={96} /> : <p className="w-24 shrink-0 text-xs text-muted-foreground">{blockedAll === 0 ? 'No flows reported' : 'Flow totals unavailable'}</p>}
               <div className="space-y-1 text-sm">
                 <p className="flex items-center gap-2">
                   <span className="size-1.5 rounded-full bg-destructive" />
@@ -1100,7 +1100,7 @@ function StatCard({
   onClick,
 }: {
   label: string
-  value: number
+  value: number | undefined
   onClick?: () => void
 }) {
   const inner = (
