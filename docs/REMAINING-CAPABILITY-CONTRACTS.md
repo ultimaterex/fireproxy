@@ -28,6 +28,12 @@ The same source still sends `StopWeakPasswordScanTask` without a target (`243–
 
 The same source-only recheck confirmed that installed `controllers/netbot.js:2427–2470` still waits for the shared `CloudReCheckinComplete` event for check-in and DDNS update. `sensor/BoneSensor.js:357–368` emits that event after a caught check-in error, with no request identifier or success receipt. This does not establish correlated DDNS publication. No DDNS operation or DNS query was performed.
 
+### Effective protection and MSP: contract recheck, 30 October 2026
+
+Installed `PolicyManager2.js:4144` still initializes cached ipsets and active-rule data for `checkACL`; installed `Ipset.js:36–52` still returns an empty array after a read error. This source-only check does not establish that an absent match means allowed traffic or that DNS, DAP and MSP engines enforced a decision. No matcher or ipset command was run.
+
+Firewalla's [MSP Active Protect product documentation](https://help.firewalla.com/hc/en-us/articles/37198930464019-Firewalla-MSP-MSP-Active-Protect) describes optimizer and AI review categories in its product UI. The inspected public [alarm data model](https://docs.firewalla.net/data-models/alarm/) and [search contract](https://docs.firewalla.net/api-reference/search/) do not specify corresponding AI assessment or review-status fields. Product UI descriptions are not a field-level integration contract. The implementation continues to expose bounded reported inputs and captures rather than infer those outcomes or offer unsupported MSP/AI management.
+
 ## Inspected contracts
 
 Installed source revision `23b41a30b` was previously inspected through source-only reads; excerpts remain in the external epic review directory. This audit independently reread the local source mirror at `1ff5fe524dfc1a8eadf73e078940ab27ad064768`; it does not relabel the mirror as freshly installed code:
