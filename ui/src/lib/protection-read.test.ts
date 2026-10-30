@@ -31,3 +31,9 @@ it('checks bounded retained block summaries', () => {
  expect(isProtectionEnvelope(envelope({ controls: [], recent_block_stats: { ...recent_block_stats, buckets: [{ ...recent_block_stats.buckets[0], duration: 0 }] } }))).toBe(false)
  expect(isProtectionEnvelope(envelope({ controls: [], recent_block_stats: { ...recent_block_stats, buckets: [{ ...recent_block_stats.buckets[0], entries: [{ kind: 'unknown', sample_records: 1 }] }] } }))).toBe(false)
 })
+
+it('rejects inconsistent reported DAP event label counts', () => {
+ const dap_state_events = { reported: 2, optimizing: 1, learning: 1, disabled: 0, not_applicable: 0, unknown: 0, omitted: 0 }
+ expect(isProtectionEnvelope(envelope({ controls: [], dap_state_events }))).toBe(true)
+ expect(isProtectionEnvelope(envelope({ controls: [], dap_state_events: { ...dap_state_events, reported: 3 } }))).toBe(false)
+})

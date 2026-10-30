@@ -98,3 +98,10 @@ it('presents router bridge STP without claiming complete topology and hides port
  expect(anonymous).not.toContain('private0')
  expect(anonymous).toContain('Port 1')
 })
+
+it('labels DAP state event counts as observations rather than outcomes', () => {
+ const html=renderToStaticMarkup(<ProtectionContent section="protect" view={{ ...view, dap_state_events: { reported: 2, optimizing: 1, learning: 1, disabled: 0, not_applicable: 0, unknown: 0, omitted: 0 } }} />)
+ expect(html).toContain('Latest reported DAP state labels')
+ expect(html).toContain('not a complete device population')
+ expect(html).toContain('successful optimization or effective protection')
+})
