@@ -34,6 +34,10 @@ Installed `PolicyManager2.js:4144` still initializes cached ipsets and active-ru
 
 Firewalla's [MSP Active Protect product documentation](https://help.firewalla.com/hc/en-us/articles/37198930464019-Firewalla-MSP-MSP-Active-Protect) describes optimizer and AI review categories in its product UI. The inspected public [alarm data model](https://docs.firewalla.net/data-models/alarm/) and [search contract](https://docs.firewalla.net/api-reference/search/) do not specify corresponding AI assessment or review-status fields. Product UI descriptions are not a field-level integration contract. The implementation continues to expose bounded reported inputs and captures rather than infer those outcomes or offer unsupported MSP/AI management.
 
+### External exposure scans: installed source recheck, 30 October 2026
+
+The clean installed `ExternalScanSensor.js` at revision `23b41a30bf4ae1d7ef08be01e47cc0238a9176a5` selects a requested WAN or all WANs, then sends eligible public addresses to a cloud scan service (`51–95`, `110–135`). A rejected scan returns the in-memory state to idle without recording a successful result (`87–91`); idle is therefore not a success receipt. Its `externalScanResults` getter calls `getScanResults`, which can remove stored entries for WANs no longer present (`105–107`, `137–153`). It is not a purely read-only getter. FireProxy's existing protection view uses passive init observations instead; this recheck did not invoke the getter or start a scan. A future active integration still needs explicit target ownership, correlation, authorization and outcome contracts.
+
 ## Inspected contracts
 
 Installed source revision `23b41a30b` was previously inspected through source-only reads; excerpts remain in the external epic review directory. This audit independently reread the local source mirror at `1ff5fe524dfc1a8eadf73e078940ab27ad064768`; it does not relabel the mirror as freshly installed code:
