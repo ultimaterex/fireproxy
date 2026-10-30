@@ -114,6 +114,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/fw-app/access", s.getFWAppAccess)
 	mux.HandleFunc("GET /v1/fw-app/events", s.getFWAppEvents)
 	mux.HandleFunc("GET /v1/fw-app/flows", s.getFWAppFlows)
+	mux.HandleFunc("GET /v1/fw-app/devices/{mac}/app-time-usage", s.getFWAppDeviceAppUsage)
 	mux.HandleFunc("GET /v1/fw-app/devices/{mac}/usage", s.getFWAppDeviceUsage)
 	mux.HandleFunc("GET /v1/fw-app/usage", s.getFWAppUsage)
 	mux.HandleFunc("GET /v1/fw-app/usage/history", s.getFWAppUsageHistory)

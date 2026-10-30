@@ -1,3 +1,4 @@
+import { DeviceAppUsage } from '@/components/DeviceAppUsage'
 import { DeviceBillingUsage } from '@/components/DeviceBillingUsage'
 import { useHostPolicySafety } from '@/lib/host-policy-safety'
 import { confirmsHostPolicy, hostPolicyGroup, isHostPolicy } from '@/lib/host-policy'
@@ -509,7 +510,8 @@ export function DeviceDetail({
         : null}
 
       <DeviceTrafficCard timeZone={timeZone} showHistory={section === 'activity'} history={device.traffic_24h} upload={device.upload} download={device.download} periodKnown={trafficSource === 'agent'} />
-      {section === 'activity' && writesAllowed ? <DeviceBillingUsage key={device.mac} mac={device.mac} timeZone={timeZone} /> : null}
+      {section === 'activity' && writesAllowed ? <DeviceAppUsage key={`app:${device.mac}`} mac={device.mac} timeZone={timeZone} /> : null}
+      {section === 'activity' && writesAllowed ? <DeviceBillingUsage key={`billing:${device.mac}`} mac={device.mac} timeZone={timeZone} /> : null}
       {section === 'activity' && onOpenFlows ? <div><Button size="sm" variant="secondary" onClick={onOpenFlows}>Explore device flows</Button></div> : null}
       <div className="grid grid-cols-3 gap-1 rounded-lg border p-1 sm:flex" role="group" aria-label="Device sections">
         {(['activity', 'protection', 'details'] as const).map((tab) => <Button key={tab} type="button" className="min-w-0 text-xs transition-colors sm:text-sm" variant={section === tab ? 'secondary' : 'ghost'} size="sm" aria-pressed={section === tab} onClick={() => setSection(tab)}>{tab[0].toUpperCase() + tab.slice(1)}</Button>)}
