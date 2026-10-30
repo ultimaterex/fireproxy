@@ -72,10 +72,8 @@ export function DebugTab({
       </div>
       <p className="text-sm text-muted-foreground">Dev-only tools. Not written to the server catalog.</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Card
-          className="cursor-pointer gap-0 py-0 hover:bg-accent/30"
-          onClick={() => setPage('vrack-sim')}
-        >
+        <Card className="gap-0 py-0">
+          <button type="button" className="w-full rounded-xl text-left hover:bg-accent/30 focus-visible:outline-2 focus-visible:outline-ring" onClick={() => setPage('vrack-sim')}>
           <CardHeader className="px-6 pt-5 pb-4">
             <CardTitle className="text-base font-medium">Simulate topology / VRACK</CardTitle>
           </CardHeader>
@@ -83,6 +81,7 @@ export function DebugTab({
             Demo rack, extra generic stubs ({sims.length}), preview Tree &amp; VRACK
             {demoOn ? ' · demo on' : ''}
           </CardContent>
+          </button>
         </Card>
         <Card className="gap-0 py-0">
           <CardHeader className="px-6 pt-5 pb-4">
