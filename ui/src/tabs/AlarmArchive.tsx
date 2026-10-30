@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ArchiveMembership } from '@/components/ArchiveMembership'
 import { AlarmBrowser, AlarmDetail } from '@/components/AlarmBrowser'
 import { AlarmSourcePicker, RetainedAlarmCapture } from '@/components/RetainedAlarmCapture'
 import type { RetainedAlarms } from '@/lib/retained-alarms'
@@ -56,6 +57,7 @@ export function AlarmArchive({ retainedCapture, onCaptured, anon, cidrs = [], ti
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">{selectedAid == null ? <h1 ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">Archived alarms</h1> : <h2 className="text-sm font-medium">Archived alarm summary</h2>}<Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reload archive</Button></div>
     <AlarmSourcePicker source={alarmSource} onChange={setAlarmSource} />
+    {selectedAid == null ? <ArchiveMembership anon={anon} timeZone={timeZone} /> : null}
     <p className="text-xs text-muted-foreground">Firewalla retained archive · read-only · up to 500 returned entries.</p>
     {busy && view ? <p role="status" className="text-sm text-muted-foreground">Refreshing archive; showing the previous response.</p> : null}
     {failed || unsupported ? <p role="status" className="text-sm text-muted-foreground">{unsupported ? 'Archived alarm reads are unavailable on this server.' : 'Archived alarms could not be refreshed.'}{view ? ' Showing the previous response.' : ' Archive coverage is unknown.'}</p> : null}

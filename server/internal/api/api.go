@@ -33,6 +33,7 @@ type Server struct {
 	EventSnapshots       *eventcache.Store
 	eventSnapshotMu      sync.Mutex
 	ScanTasksSource      ScanTasksSource
+	AlarmArchiveSource   AlarmArchiveSource
 	FlowSource           FlowSnapshotSource
 	FlowSnapshots        *flowcache.Store
 	flowSnapshotMu       sync.Mutex
@@ -145,6 +146,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/fw-app/protection/scopes", s.getFWAppProtectionScopes)
 	mux.HandleFunc("GET /v1/fw-app/protection/acl-match", s.getFWAppACLMatch)
 	mux.HandleFunc("GET /v1/fw-app/protection/scan-management", s.getFWAppScanManagement)
+	mux.HandleFunc("GET /v1/agent/alarm-archive/capabilities", s.getAlarmArchiveCapabilities)
+	mux.HandleFunc("GET /v1/agent/alarm-archive", s.getAgentAlarmArchive)
 	mux.HandleFunc("GET /v1/agent/scan-tasks/capabilities", s.getScanTasksCapabilities)
 	mux.HandleFunc("GET /v1/agent/scan-tasks", s.getAgentScanTasks)
 	mux.HandleFunc("POST /v1/fw-app/protection/scan-management", s.postFWAppScanManagement)
