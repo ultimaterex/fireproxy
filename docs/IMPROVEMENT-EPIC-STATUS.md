@@ -5,6 +5,17 @@ verification only; no push, deployment, live scan, router mutation or operationa
 command was performed. This supplements the original fifteen-reference design
 and review matrices; a permitted fallback is not full MSP feature parity.
 
+Visual review continuation, 2026-10-30: intercepted saved and synthetic data was
+used across the primary navigation, Settings, Debug and Legacy screens. Follow-up
+fixes include keyboard focus through detail and editor navigation, narrow-screen
+wrapping in scan reviews and Legacy tables, and validation of passive scan
+detail responses. On local commit `d4e6352`, the UI suite (90 files, 387 tests),
+production build and lint passed (existing warnings); full Go workspace tests,
+vet and store/loghub/agenthub race tests passed. The intercepted retained-event
+clock regression passed 39 checks. This is representative local coverage, not
+an exhaustive proof of every data-dependent state or a live production test.
+The private review inventory records the specific screens and restrictions.
+
 | Requirement | Implemented behavior | Acceptance evidence / remaining boundary |
 | --- | --- | --- |
 | Capped ACL log delivery | Reader returns the exact consumed byte offset, including CRLF and multibyte text; unread events remain for the next acknowledged collection. Stable native file identity/offset/record hashes deduplicate retries. Offset zero reads the available file from its beginning; each read is bounded to 1 MiB. The acknowledged cursor binds the offset to a supported file identity. | Reader and collector regressions cover caps, retries, append growth, boundary-split lines, truncated or replaced files, identity persistence and ACK gating. Initial catchup can deliver more existing data. Legacy cursors lack a prior identity; unsupported identities and same-inode copy-truncate remain limitations. |
