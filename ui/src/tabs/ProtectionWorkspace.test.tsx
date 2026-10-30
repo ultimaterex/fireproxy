@@ -87,3 +87,14 @@ it('describes retained block buckets as distinct bounded observations', () => {
  expect(html).toContain('example records 5')
  expect(html).toContain('1 malformed, unsupported or excess')
 })
+
+it('presents router bridge STP without claiming complete topology and hides port names in anonymity mode', () => {
+ const x: ProtectionView = { ...view, router_bridge_stp: { ports: [{ interface: 'private0', role: 'root', state: 'forwarding' }], omitted: 0 } }
+ const html = renderToStaticMarkup(<ProtectionContent view={x} section="protect" />)
+ expect(html).toContain('Router-reported bridge STP')
+ expect(html).toContain('absence does not establish healthy or disabled STP')
+ expect(html).toContain('private0')
+ const anonymous = renderToStaticMarkup(<ProtectionContent view={x} section="protect" anon={createAnon('anonymous-123456789')} />)
+ expect(anonymous).not.toContain('private0')
+ expect(anonymous).toContain('Port 1')
+})
