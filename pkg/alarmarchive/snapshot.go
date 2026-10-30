@@ -116,8 +116,8 @@ func (s Snapshot) Validate() error {
 }
 
 func ErrorCode(err error) string {
-	if errors.Is(err, ErrUnavailable) {
-		return "unavailable"
+	if errors.Is(err, ErrMalformed) {
+		return "malformed"
 	}
-	return "malformed"
+	return "unavailable"
 }
