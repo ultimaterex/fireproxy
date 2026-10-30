@@ -18,3 +18,16 @@ it('checks all nested queue, protection input, adblock and scan render contracts
   ]) expect(isProtectionEnvelope(envelope({ controls: [], ...patch }))).toBe(false)
   expect(isProtectionEnvelope(envelope({ controls: [], queue: { upload_mbps: 1.5 }, scan: { latest: { started: 1700000000.5, result_rows: [{ id: 'host', groups: [{ port: 22, protocol: 'tcp', records: 1 }] }] } } }))).toBe(true)
 })
+
+it('validates reported MSP fields without accepting identity or invalid states', () => {
+  const msp_reported = { create: 0, ignore: 162, review: 103, fire_ai: true, alarm_apply: [{ id: 'default', state: 'ready' }] }
+  expect(isProtectionEnvelope(envelope({ controls: [], msp_reported }))).toBe(true)
+  for (const patch of [{ review: -1 }, { fire_ai: 'true' }, { token: 'secret' }, { alarm_apply: [{ id: 'default', state: 'unknown' }] }, { alarm_apply: [{ id: 'default', state: 'ready' }, { id: 'default', state: 'pending' }] }]) expect(isProtectionEnvelope(envelope({ controls: [], msp_reported: { ...msp_reported, ...patch } }))).toBe(false)
+})
+
+it('checks bounded retained block summaries', () => {
+ const recent_block_stats = { omitted: 0, buckets: [{ timestamp: 1700000000, duration: 86400, entries: [{ kind: 'block::country', devices: 3, destinations: 0, sample_records: 5 }] }] }
+ expect(isProtectionEnvelope(envelope({ controls: [], recent_block_stats }))).toBe(true)
+ expect(isProtectionEnvelope(envelope({ controls: [], recent_block_stats: { ...recent_block_stats, buckets: [{ ...recent_block_stats.buckets[0], duration: 0 }] } }))).toBe(false)
+ expect(isProtectionEnvelope(envelope({ controls: [], recent_block_stats: { ...recent_block_stats, buckets: [{ ...recent_block_stats.buckets[0], entries: [{ kind: 'unknown', sample_records: 1 }] }] } }))).toBe(false)
+})

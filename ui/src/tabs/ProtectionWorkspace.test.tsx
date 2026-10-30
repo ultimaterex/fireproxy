@@ -70,3 +70,20 @@ describe('read-only queue and protection posture', () => {
     expect(html).toContain('Region hidden')
   })
 })
+
+it('labels MSP counts and flags as cached reports without claiming outcomes', () => {
+  const html = renderToStaticMarkup(<ProtectionContent view={{ ...view, msp_reported: { create: 0, ignore: 162, review: 103, fire_ai: true, alarm_apply: [{ id: 'default', state: 'ready' }] } }} section="protect" />)
+  expect(html).toContain('Cached MSP-reported fields')
+  expect(html).toContain('>103<')
+  expect(html).toContain('period, freshness and count definitions are unknown')
+  expect(html).toContain('does not establish entitlement or active processing')
+  expect(html).toContain('do not establish an applied configuration or review outcome')
+})
+
+it('describes retained block buckets as distinct bounded observations', () => {
+ const html = renderToStaticMarkup(<ProtectionContent view={{ ...view, recent_block_stats: { omitted: 1, buckets: [{ timestamp: 1700000000, duration: 86400, entries: [{ kind: 'block::country', devices: 2, sample_records: 5 }] }] } }} section="protect" />)
+ expect(html).toContain('Reported retained block buckets')
+ expect(html).toContain('not block totals and not additive across buckets')
+ expect(html).toContain('example records 5')
+ expect(html).toContain('1 malformed, unsupported or excess')
+})
