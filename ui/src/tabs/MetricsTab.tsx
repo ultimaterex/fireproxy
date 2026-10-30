@@ -1,3 +1,4 @@
+import { CPUBreakdown } from '@/components/CPUBreakdown'
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Dialog } from 'radix-ui'
@@ -121,7 +122,7 @@ export function MetricsTab({
     setSpeedClosing(false)
   }
 
-  const cpuPct = snap?.cpu ? cpuBusy(snap.cpu) : null
+  const cpuPct = snap?.cpu && Number.isFinite(snap.cpu.idle) && snap.cpu.idle >= 0 && snap.cpu.idle <= 100 ? cpuBusy(snap.cpu) : null
   const disks = snap?.disks ?? []
   const worstDisk = disks.reduce<(typeof disks)[number] | null>((best, d) => {
     if (!d.mount || d.mount.includes('root-ro') || d.mount.includes('home-ro')) return best
@@ -196,7 +197,7 @@ export function MetricsTab({
           ) : null}
           {cpuPct != null ? (
             <StatusGroup label="CPU">
-              <StatusChip tone={cpuTone(cpuPct)}>{cpuPct.toFixed(0)}%</StatusChip>
+              <StatusChip tone={cpuTone(cpuPct)}>{cpuPct.toFixed(0)}%</StatusChip><CPUBreakdown cpu={snap?.cpu} source={latest?.source} />
             </StatusGroup>
           ) : null}
           {worstDisk ? (

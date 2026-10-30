@@ -71,3 +71,9 @@ describe('Metrics missing data and time scope', () => {
     expect(markup).not.toContain('Hit · life')
   })
 })
+
+it('does not turn an invalid CPU idle measurement into a zero-busy status', () => {
+ const latest: LatestView = { source: 'agent', snapshot: { ts: 1700000000, host: 'test', load: { m1: 0, m5: 0, m15: 0 }, cpu: { user: 1, sys: 1, idle: NaN, softirq: 0 }, dns_restarts: 0, ifaces: {}, wan: {} }, rates: {}, have_prev: false }
+ const html = render(null, latest)
+ expect(html).not.toContain('CPU breakdown')
+})
