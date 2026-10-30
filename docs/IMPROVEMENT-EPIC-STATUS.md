@@ -16,6 +16,13 @@ clock regression passed 39 checks. This is representative local coverage, not
 an exhaustive proof of every data-dependent state or a live production test.
 The private review inventory records the specific screens and restrictions.
 
+Follow-up source rechecks on 30 October 2026 confirm distinct active-event and
+archive-insertion alarm scores, and retained scan start/completion action
+types. The existing event readers withhold raw scan task labels; targeted
+synthetic tests cover both readers. These bounded observations do not establish
+complete alarm or scan history, operation ownership, review outcomes, or
+target-specific cancellation. See `REMAINING-CAPABILITY-CONTRACTS.md`.
+
 | Requirement | Implemented behavior | Acceptance evidence / remaining boundary |
 | --- | --- | --- |
 | Capped ACL log delivery | Reader returns the exact consumed byte offset, including CRLF and multibyte text; unread events remain for the next acknowledged collection. Stable native file identity/offset/record hashes deduplicate retries. Offset zero reads the available file from its beginning; each read is bounded to 1 MiB. The acknowledged cursor binds the offset to a supported file identity. | Reader and collector regressions cover caps, retries, append growth, boundary-split lines, truncated or replaced files, identity persistence and ACK gating. Initial catchup can deliver more existing data. Legacy cursors lack a prior identity; unsupported identities and same-inode copy-truncate remain limitations. |

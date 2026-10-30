@@ -20,6 +20,14 @@ The installed source's default window begins at local midnight 29 days earlier (
 
 A possible future capability is an explicitly requested, bounded agent observation of retained archive scores with strict source-generation and pairing boundaries. It would need a separately reviewed fixed-key read contract, versioned agent/server transport, size and malformed-data handling, synthetic tests, and UI language identifying router archive-set score time. It must not be labeled as complete history, review time, optimizer attribution, or an event-time total. No such Redis read or implementation was performed in this recheck.
 
+### Scan-lifecycle follow-up: installed source recheck, 30 October 2026
+
+The clean installed `InternalScanSensor.js` at revision `23b41a30bf4ae1d7ef08be01e47cc0238a9176a5` emits `weak_password_scan_start` when a task starts and `weak_password_scan_complete` when its pending-host set becomes empty (`379`, `438`, `455–495`). The source labels include a task key, trigger and counts; those labels can contain target-related information. Both FireProxy's returned-event reader and retained-event normalizer preserve these action types while withholding the raw labels. Synthetic regressions verify this allowlist; observing an event does not establish a complete job history, a unique operation, process liveness, or a clean scan.
+
+The same source still sends `StopWeakPasswordScanTask` without a target (`243–249`), and its handler iterates all queued or scanning tasks (`97–112`). The internal per-key helper is not the public command (`279–299`). `submitTask` can return for a reused active key and `_cleanTasks` removes older task records (`319–332`, `505–525`). These observations do not authorize target-specific cancellation or correlation by task key. No scan getter, Redis query or command was run.
+
+The same source-only recheck confirmed that installed `controllers/netbot.js:2427–2470` still waits for the shared `CloudReCheckinComplete` event for check-in and DDNS update. `sensor/BoneSensor.js:357–368` emits that event after a caught check-in error, with no request identifier or success receipt. This does not establish correlated DDNS publication. No DDNS operation or DNS query was performed.
+
 ## Inspected contracts
 
 Installed source revision `23b41a30b` was previously inspected through source-only reads; excerpts remain in the external epic review directory. This audit independently reread the local source mirror at `1ff5fe524dfc1a8eadf73e078940ab27ad064768`; it does not relabel the mirror as freshly installed code:
