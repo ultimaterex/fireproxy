@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fireproxy/pkg/alarmarchive"
 	"fireproxy/pkg/eventread"
 	"fireproxy/pkg/scantasks"
 	"fireproxy/pkg/sourceidentity"
@@ -25,7 +26,7 @@ type captureIdentitySource struct {
 }
 
 func (f *captureIdentitySource) Info() agenthub.AgentInfo {
-	return agenthub.AgentInfo{Online: true, EventSnapshotV1: true, ScanTasksV1: true, EventSourceIdentityV1: f.capable, ScanSourceIdentityV1: f.capable}
+	return agenthub.AgentInfo{Online: true, AlarmArchiveV1: true, EventSnapshotV1: true, ScanTasksV1: true, EventSourceIdentityV1: f.capable, ScanSourceIdentityV1: f.capable}
 }
 func (f *captureIdentitySource) ConnectionGeneration() uint64 { return f.generation }
 func (f *captureIdentitySource) identity(ts int64) *sourceidentity.Snapshot {
@@ -140,5 +141,55 @@ func TestAtomicCaptureAPIComparisonPrivacyAndControllerLease(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func (f *captureIdentitySource) QueryAlarmArchive(context.Context) (alarmarchive.Snapshot, uint64, error) {
+	s, _ := alarmarchive.Normalize(alarmarchive.Raw{Exists: true, Count: 1, Records: []alarmarchive.RawRecord{{ID: "42", Score: 1700000000}}}, time.Now())
+	s.SourceIdentity = f.identity(s.CapturedAt)
+	generation := f.generation
+	if f.after != nil {
+		f.after()
+	}
+	return s, generation, nil
+}
+
+func TestArchiveCaptureAPIComparisonPrivacyAndControllerLease(t *testing.T) {
+	for _, mode := range []string{"match", "mismatch", "missing-identity", "pairing-change", "agent-change", "zero-generation"} {
+		t.Run(mode, func(t *testing.T) {
+			svc := mspAPIService(t)
+			gid := "00000000-0000-0000-0000-000000000001"
+			f := &captureIdentitySource{gid: gid, generation: 1}
+			expected, status := "match", 200
+			switch mode {
+			case "mismatch":
+				f.gid = "another-router"
+				expected = "mismatch"
+			case "missing-identity":
+				f.gid = "MISSING"
+				status = 502
+			case "pairing-change":
+				f.after = func() { svc.Unpair() }
+				expected = "unknown"
+			case "agent-change":
+				f.after = func() { f.generation++ }
+				status = 503
+			case "zero-generation":
+				f.generation = 0
+				status = 503
+			}
+			mux := http.NewServeMux()
+			(&api.Server{FWApp: svc, AlarmArchiveSource: f}).Routes(mux)
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest("GET", "/v1/agent/alarm-archive", nil))
+			body := w.Body.String()
+			digest, _ := sourceidentity.Digest(f.gid)
+			if w.Code != status || strings.Contains(body, "source_identity") || strings.Contains(body, gid) || (digest != "" && strings.Contains(body, digest)) {
+				t.Fatal(w.Code, body)
+			}
+			if status == 200 && !strings.Contains(body, `"state":"`+expected+`"`) {
+				t.Fatal(w.Code, body)
+			}
+		})
 	}
 }
