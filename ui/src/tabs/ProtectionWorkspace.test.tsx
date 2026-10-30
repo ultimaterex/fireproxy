@@ -105,3 +105,13 @@ it('labels DAP state event counts as observations rather than outcomes', () => {
  expect(html).toContain('not a complete device population')
  expect(html).toContain('successful optimization or effective protection')
 })
+
+it('hides reported block example identifiers in anonymity mode', () => {
+ const x: ProtectionView = { ...view, recent_block_stats: { omitted: 0, buckets: [{ timestamp: 1700000000, duration: 86400, entries: [{ kind: 'block::country', sample_records: 1, samples_omitted: 0, samples: [{ device: '02:00:00:00:00:01', destination: 'example.test' }] }] }] } }
+ const privateHTML=renderToStaticMarkup(<ProtectionContent view={x} section="protect" />)
+ expect(privateHTML).toContain('example.test')
+ const anonymous=renderToStaticMarkup(<ProtectionContent view={x} section="protect" anon={createAnon('anonymous-123456789')} />)
+ expect(anonymous).not.toContain('example.test')
+ expect(anonymous).not.toContain('02:00:00:00:00:01')
+ expect(anonymous).toContain('Example identifiers are hidden')
+})

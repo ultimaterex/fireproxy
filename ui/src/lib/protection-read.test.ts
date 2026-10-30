@@ -37,3 +37,12 @@ it('rejects inconsistent reported DAP event label counts', () => {
  expect(isProtectionEnvelope(envelope({ controls: [], dap_state_events }))).toBe(true)
  expect(isProtectionEnvelope(envelope({ controls: [], dap_state_events: { ...dap_state_events, reported: 3 } }))).toBe(false)
 })
+
+it('validates retained block examples and omission accounting', () => {
+ const entry = { kind: 'block::country', sample_records: 1, samples_omitted: 0, samples: [{ device: '02:00:00:00:00:01', destination: 'example.test', count: 1 }] }
+ const wrap = (e: unknown) => envelope({ controls: [], recent_block_stats: { omitted: 0, buckets: [{ timestamp: 1700000000, duration: 86400, entries: [e] }] } })
+ expect(isProtectionEnvelope(wrap(entry))).toBe(true)
+ expect(isProtectionEnvelope(wrap({ kind: 'block::country', sample_records: 1 }))).toBe(true)
+ expect(isProtectionEnvelope(wrap({ kind: 'block::country', sample_records: 1, samples_omitted: 1 }))).toBe(true)
+ for (const patch of [{ samples_omitted: 1 }, { samples: [{ device: 'SECRET', destination: 'example.test' }] }, { samples: [{ device: '02:00:00:00:00:01', destination: 'unsafe value' }] }]) expect(isProtectionEnvelope(wrap({ ...entry, ...patch }))).toBe(false)
+})
