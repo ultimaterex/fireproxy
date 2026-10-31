@@ -1,4 +1,5 @@
 import { DeviceNeighbors } from '@/components/DeviceNeighbors'
+import { DeviceRemoteNeighbors } from '@/components/DeviceRemoteNeighbors'
 import { DeviceAppUsage } from '@/components/DeviceAppUsage'
 import { DeviceBillingUsage } from '@/components/DeviceBillingUsage'
 import { useHostPolicySafety } from '@/lib/host-policy-safety'
@@ -512,6 +513,7 @@ export function DeviceDetail({
 
       <DeviceTrafficCard timeZone={timeZone} showHistory={section === 'activity'} history={device.traffic_24h} upload={device.upload} download={device.download} periodKnown={trafficSource === 'agent'} />
       {section === 'activity' && writesAllowed ? <DeviceNeighbors key={`neighbors:${device.mac}`} mac={device.mac} timeZone={timeZone} /> : null}
+      {section === 'activity' && writesAllowed ? <DeviceRemoteNeighbors key={`remote-neighbors:${device.mac}`} mac={device.mac} timeZone={timeZone} /> : null}
       {section === 'activity' && writesAllowed ? <DeviceAppUsage key={`app:${device.mac}`} mac={device.mac} timeZone={timeZone} /> : null}
       {section === 'activity' && writesAllowed ? <DeviceBillingUsage key={`billing:${device.mac}`} mac={device.mac} timeZone={timeZone} /> : null}
       {section === 'activity' && onOpenFlows ? <div><Button size="sm" variant="secondary" onClick={onOpenFlows}>Explore device flows</Button></div> : null}
