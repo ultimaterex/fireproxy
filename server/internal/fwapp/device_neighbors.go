@@ -17,11 +17,13 @@ type DeviceNeighbors struct {
 	Neighbors  []DeviceNeighbor `json:"neighbors"`
 }
 type DeviceNeighbor struct {
-	MAC      string   `json:"mac"`
-	Count    *float64 `json:"count,omitempty"`
-	First    *float64 `json:"first,omitempty"`
-	Last     *float64 `json:"last,omitempty"`
-	Duration *float64 `json:"duration,omitempty"`
+	MAC           string   `json:"mac"`
+	Count         *float64 `json:"count,omitempty"`
+	First         *float64 `json:"first,omitempty"`
+	Last          *float64 `json:"last,omitempty"`
+	Duration      *float64 `json:"duration,omitempty"`
+	SentBytes     *float64 `json:"sent_bytes,omitempty"`
+	ReceivedBytes *float64 `json:"received_bytes,omitempty"`
 }
 
 // Local neighbor summaries are pruned and retained observations, not live topology.
@@ -86,7 +88,7 @@ func parseDeviceNeighbors(data json.RawMessage) (DeviceNeighbors, error) {
 			continue
 		}
 		seen[mac] = true
-		out.Neighbors = append(out.Neighbors, DeviceNeighbor{MAC: mac, Count: adBlockCount(row["count"]), First: protectionTimestamp(row["cts"]), Last: protectionTimestamp(row["ts"]), Duration: usageNumber(row["du"])})
+		out.Neighbors = append(out.Neighbors, DeviceNeighbor{MAC: mac, Count: adBlockCount(row["count"]), First: protectionTimestamp(row["cts"]), Last: protectionTimestamp(row["ts"]), Duration: usageNumber(row["du"]), SentBytes: adBlockCount(row["ob"]), ReceivedBytes: adBlockCount(row["rb"])})
 	}
 	return out, nil
 }

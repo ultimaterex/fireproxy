@@ -16,11 +16,14 @@ func TestDeviceNeighborsReadAndPrivacy(t *testing.T) {
 		if mtype != MTypeGet || data["item"] != "neighborsLocal" || target != "02:00:00:00:00:01" {
 			t.Fatal("wrong request")
 		}
-		return json.RawMessage(`{"code":200,"data":{"02:00:00:00:00:02":{"count":3,"cts":1700000000.5,"ts":1700000100.25,"du":5.5,"dp":[42],"secret":"SECRET"},"invalid":{"count":1}}}`), nil
+		return json.RawMessage(`{"code":200,"data":{"02:00:00:00:00:02":{"count":3,"cts":1700000000.5,"ts":1700000100.25,"du":5.5,"ob":0,"rb":1024,"dp":[42],"secret":"SECRET"},"invalid":{"count":1}}}`), nil
 	})
 	v, err := svc.GetDeviceNeighbors(context.Background(), "02:00:00:00:00:01")
 	if err != nil || len(v.Neighbors) != 1 || v.SourceRows != 2 || v.Omitted != 1 || v.Neighbors[0].Count == nil || *v.Neighbors[0].Count != 3 {
 		t.Fatal(v, err)
+	}
+	if v.Neighbors[0].SentBytes == nil || *v.Neighbors[0].SentBytes != 0 || v.Neighbors[0].ReceivedBytes == nil || *v.Neighbors[0].ReceivedBytes != 1024 {
+		t.Fatal("reported byte directions lost")
 	}
 	b, _ := json.Marshal(v)
 	if strings.Contains(string(b), "SECRET") || strings.Contains(string(b), `"dp"`) {
@@ -57,6 +60,13 @@ func TestDeviceNeighborsCapPreservesOmissions(t *testing.T) {
 	raw, _ := json.Marshal(rows)
 	v, err := parseDeviceNeighbors(raw)
 	if err != nil || len(v.Neighbors) != 100 || v.SourceRows != 101 || v.Omitted != 1 {
+		t.Fatal(v, err)
+	}
+}
+
+func TestDeviceNeighborByteCountsRejectMalformed(t *testing.T) {
+	v, err := parseDeviceNeighbors(json.RawMessage(`{"02:00:00:00:00:02":{"ob":-1,"rb":1.5}}`))
+	if err != nil || len(v.Neighbors) != 1 || v.Neighbors[0].SentBytes != nil || v.Neighbors[0].ReceivedBytes != nil {
 		t.Fatal(v, err)
 	}
 }
