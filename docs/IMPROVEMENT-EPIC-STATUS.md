@@ -1,8 +1,10 @@
 # Improvement epic implementation matrix
 
-Updated 2026-10-29 on `feat/ui-improvements`. Local implementation and synthetic
-verification only; no push, deployment, live scan, router mutation or operational
-command was performed. This supplements the original fifteen-reference design
+Updated 2026-10-31 on `feat/ui-improvements`. The implementation is local;
+verification includes synthetic tests and intercepted browser checks, plus
+the explicitly identified user-authorized control reads below. No push,
+deployment, live scan, router mutation or operational command was performed.
+This supplements the original fifteen-reference design
 and review matrices; a permitted fallback is not full MSP feature parity.
 
 Visual review continuation, 2026-10-30: intercepted saved and synthetic data was
