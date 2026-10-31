@@ -13,6 +13,7 @@ import (
 // ProtectionView contains allowlisted configuration and passive scan metadata from init.
 // It does not assert effective protection, enforcement, MSP entitlement or scan coverage.
 type ProtectionView struct {
+	BootComplete       *bool             `json:"boot_complete,omitempty"`
 	DAPStateEvents     *DAPStateEvents   `json:"dap_state_events,omitempty"`
 	RouterBridgeSTP    *RouterBridgeSTP  `json:"router_bridge_stp,omitempty"`
 	RecentBlockStats   *RecentBlockStats `json:"recent_block_stats,omitempty"`
@@ -127,7 +128,8 @@ func parseProtectionInit(data []byte) *ProtectionView {
 	blockStats := parseRecentBlockStats(root["recentBlockStats"])
 	stp := parseRouterBridgeSTP(root["stpStatus"])
 	dapEvents := parseDAPStateEvents(root["latestAllStateEvents"])
-	if !havePolicy && !haveRuntime && !haveDynamic && !haveSearch && !haveScan && !haveExternalScan && !haveRules && stats == nil && !haveGuardian && msp == nil && blockStats == nil && stp == nil && dapEvents == nil {
+	bootComplete := protectionBool(root["bootingComplete"])
+	if !havePolicy && !haveRuntime && !haveDynamic && !haveSearch && !haveScan && !haveExternalScan && !haveRules && stats == nil && !haveGuardian && msp == nil && blockStats == nil && stp == nil && dapEvents == nil && bootComplete == nil {
 		return nil
 	}
 	policy := protectionObject(root["policy"])
@@ -139,6 +141,7 @@ func parseProtectionInit(data []byte) *ProtectionView {
 	out.RecentBlockStats = blockStats
 	out.RouterBridgeSTP = stp
 	out.DAPStateEvents = dapEvents
+	out.BootComplete = bootComplete
 	out.ProtectInputs = parseProtectInputs(root, policy, runtime, dynamic)
 	for _, meta := range []struct{ id, label, policy string }{{"adblock", "Ad block", "adblock"}, {"safe_search", "Safe search", "safeSearch"}, {"family_protect", "Family protect", "family"}} {
 		enabled := protectionRuntimeFeature(runtime, dynamic, meta.id)

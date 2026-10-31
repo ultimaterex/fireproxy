@@ -115,3 +115,5 @@ it('hides reported block example identifiers in anonymity mode', () => {
  expect(anonymous).not.toContain('02:00:00:00:00:01')
  expect(anonymous).toContain('Example identifiers are hidden')
 })
+
+it('labels a false boot marker without claiming a live health check',()=>{const html=renderToStaticMarkup(<ProtectionContent section="protect" view={{...view,boot_complete:false}} />);expect(html).toContain('Not reported complete');expect(html).toContain('not a current health check')})

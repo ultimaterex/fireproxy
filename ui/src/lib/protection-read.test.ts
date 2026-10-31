@@ -46,3 +46,5 @@ it('validates retained block examples and omission accounting', () => {
  expect(isProtectionEnvelope(wrap({ kind: 'block::country', sample_records: 1, samples_omitted: 1 }))).toBe(true)
  for (const patch of [{ samples_omitted: 1 }, { samples: [{ device: 'SECRET', destination: 'example.test' }] }, { samples: [{ device: '02:00:00:00:00:01', destination: 'unsafe value' }] }]) expect(isProtectionEnvelope(wrap({ ...entry, ...patch }))).toBe(false)
 })
+
+it('keeps a reported false boot marker distinct from invalid strings',()=>{expect(isProtectionEnvelope(envelope({controls:[],boot_complete:false}))).toBe(true);expect(isProtectionEnvelope(envelope({controls:[],boot_complete:'false'}))).toBe(false)})
