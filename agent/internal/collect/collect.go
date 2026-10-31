@@ -2,9 +2,11 @@ package collect
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,6 +38,7 @@ type ZMember struct {
 type ACLTracker struct {
 	Path   string
 	offset int64
+	file   os.FileInfo
 }
 
 // Collector gathers one Snapshot using cheap sources only.
@@ -622,32 +625,40 @@ func udpPortOpen(procRoot string, port int) bool {
 
 // DeltaBlocked reads new bytes from the ACL log and counts blocked lines.
 func (t *ACLTracker) DeltaBlocked() (int64, error) {
-	fi, err := os.Stat(t.Path)
-	if err != nil {
-		return 0, err
-	}
-	size := fi.Size()
-	if size < t.offset {
-		// Log rotated.
-		t.offset = 0
-	}
-	if size == t.offset {
-		return 0, nil
-	}
 	f, err := os.Open(t.Path)
 	if err != nil {
 		return 0, err
 	}
 	defer f.Close()
-	if _, err := f.Seek(t.offset, 0); err != nil {
+	fi, err := f.Stat()
+	if err != nil {
 		return 0, err
 	}
+	size := fi.Size()
+	offset := t.offset
+	if (t.file != nil && !os.SameFile(t.file, fi)) || size < offset {
+		offset = 0
+	}
+	if size == offset {
+		t.file = fi
+		t.offset = offset
+		return 0, nil
+	}
 	var n int64
-	sc := bufio.NewScanner(f)
+	var consumed int64
+	sc := bufio.NewScanner(io.NewSectionReader(f, offset, size-offset))
 	// Raise token size for long log lines.
 	buf := make([]byte, 0, 64*1024)
 	sc.Buffer(buf, 1024*1024)
+	// Leave an incomplete final line for the next collection.
+	sc.Split(func(data []byte, _ bool) (int, []byte, error) {
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			return i + 1, data[:i+1], nil
+		}
+		return 0, nil, nil
+	})
 	for sc.Scan() {
+		consumed += int64(len(sc.Bytes()))
 		if strings.Contains(sc.Text(), "[ACL][Blocked]") {
 			n++
 		}
@@ -655,6 +666,7 @@ func (t *ACLTracker) DeltaBlocked() (int64, error) {
 	if err := sc.Err(); err != nil {
 		return n, err
 	}
-	t.offset = size
+	t.offset = offset + consumed
+	t.file = fi
 	return n, nil
 }
