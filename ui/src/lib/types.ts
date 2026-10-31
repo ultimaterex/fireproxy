@@ -17,6 +17,7 @@ export type Snapshot = {
   load: Load
   cpu?: CPU
   dns_restarts: number
+  dns_restarts_observed?: number | null
   dns_svcs?: DNSSvc[]
   dns_blocks_delta?: number | null
   unbound?: Unbound

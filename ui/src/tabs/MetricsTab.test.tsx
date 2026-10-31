@@ -77,3 +77,12 @@ it('does not turn an invalid CPU idle measurement into a zero-busy status', () =
  const html = render(null, latest)
  expect(html).not.toContain('CPU breakdown')
 })
+
+it('distinguishes a reported zero DNS restart counter from unavailable legacy data', () => {
+ const latest: LatestView = { source:'agent', snapshot:{ts:1700000000,host:'test',load:{m1:0,m5:0,m15:0},dns_restarts:0,ifaces:{},wan:{}},rates:{},have_prev:false }
+ expect(render(null,latest)).toContain('restart counter: Unknown')
+ latest.snapshot.dns_restarts_observed=0
+ expect(render(null,latest)).toContain('restart counter: 0')
+ latest.snapshot.dns_restarts_observed=-1
+ expect(render(null,latest)).toContain('restart counter: Unknown')
+})

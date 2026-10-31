@@ -402,6 +402,7 @@ export function MetricsTab({
           </CardHeader>
           <CardContent className="flex min-h-0 flex-1 flex-col px-5">
             <DnsChart points={dnsHours} color={DOWN} className="h-full min-h-[140px] w-full" />
+            <p className="pt-2 text-xs text-muted-foreground">Reported FireRouter DNS restart counter: {Number.isSafeInteger(snap?.dns_restarts_observed) && (snap?.dns_restarts_observed ?? -1) >= 0 ? fmtCount(snap?.dns_restarts_observed) : 'Unknown'}. The counter period and reset history are unknown.</p>
           </CardContent>
         </Card>
       </div>

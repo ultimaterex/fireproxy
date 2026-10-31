@@ -97,8 +97,9 @@ func (c *Collector) Collect(now time.Time) (snapshot.Snapshot, error) {
 
 	if c.Redis != nil {
 		if v, err := c.Redis.HGet("stats:systemd:restart", "firerouter_dns"); err == nil && v != "" {
-			if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
 				snap.DNSRestarts = n
+				snap.DNSRestartsObserved = &n
 			}
 		}
 		if all, err := c.Redis.HGetAll("event:state:cache"); err == nil {

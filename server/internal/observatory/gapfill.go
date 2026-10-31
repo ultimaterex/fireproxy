@@ -84,6 +84,10 @@ func gapFillMetrics(view store.LatestView, deps Deps) (store.LatestView, bool) {
 		view.Snapshot.DNSRestarts = as.DNSRestarts
 		filled = true
 	}
+	if view.Snapshot.DNSRestartsObserved == nil && as.DNSRestartsObserved != nil {
+		view.Snapshot.DNSRestartsObserved = as.DNSRestartsObserved
+		filled = true
+	}
 	// Merge iface byte counters from agent onto init carrier/speed rows.
 	if view.Snapshot.Ifaces == nil {
 		view.Snapshot.Ifaces = map[string]snapshot.IfaceStats{}
