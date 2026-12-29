@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.5.0](https://github.com/ultimaterex/fireproxy/compare/v0.4.0...v0.5.0) (2026-12-29)
+
+
+### Features
+
+* scan controls, retained captures & hardened log delivery ([#75](https://github.com/ultimaterex/fireproxy/issues/75)) ([a6e1620](https://github.com/ultimaterex/fireproxy/commit/a6e1620bb6543c5565d13564804d51e8a19827b0))
+* **ui,api:** branding, responsive layouts, alarms & live throughput ([#72](https://github.com/ultimaterex/fireproxy/issues/72)) ([113612f](https://github.com/ultimaterex/fireproxy/commit/113612fead94485d13455f741e973e9d694b18fc))
+* **ui:** responsive navigation bar and brand identity ([e86bea8](https://github.com/ultimaterex/fireproxy/commit/e86bea8cb0d6780f029d6ae9a4b7cd6f757612e8))
+* workspaces, reviewed config editors & frozen flow snapshots ([#73](https://github.com/ultimaterex/fireproxy/issues/73)) ([482a785](https://github.com/ultimaterex/fireproxy/commit/482a78522097d582b8fa0853ff48bd23f9248bce))
+
+
+### Bug Fixes
+
+* **agent,ui:** restore speedtest and monthly usage for default WAN interface ([cfb395a](https://github.com/ultimaterex/fireproxy/commit/cfb395a7feb349c0cdea40c0fcfdf2e2c8e7dbc4))
+* read validation, observation preservation & accessibility ([#74](https://github.com/ultimaterex/fireproxy/issues/74)) ([81202b2](https://github.com/ultimaterex/fireproxy/commit/81202b2644216671801244b0572ac941a9fc07c8))
+* replace implicit state machines with explicit lifecycles ([#71](https://github.com/ultimaterex/fireproxy/issues/71)) ([3885098](https://github.com/ultimaterex/fireproxy/commit/3885098f28d46614fc3d8bc992d5249b9d1e12af))
+* **ui,agent:** mobile/focus polish & extended observation summaries ([#76](https://github.com/ultimaterex/fireproxy/issues/76)) ([79b4276](https://github.com/ultimaterex/fireproxy/commit/79b4276e3b3a0633e7289d887d0b340ac6d18ecd))
+
 ## [0.4.0](https://github.com/ultimaterex/fireproxy/compare/v0.3.0...v0.4.0) (2026-10-20)
 
 
