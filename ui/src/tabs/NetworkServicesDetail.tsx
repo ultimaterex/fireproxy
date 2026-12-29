@@ -5,18 +5,21 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { useRecordHeadingFocus, useRecordReturnFocus } from '@/lib/record-navigation-focus'
 import type { Anon } from '@/lib/anonymity'
 import { isServicesResponse, globalServicePolicy, serviceState, useNetworkServiceRead, type NetworkServicesView, type ServiceObservation, type ServicesResponse } from '@/lib/network-service-read'
 
 export function NetworkServicesDetail({ anon, timeZone, onFeatures, onResolvers, onRecords }: { anon: Anon | null; timeZone?: string; onFeatures?: () => void; onResolvers?: () => void; onRecords?: () => void }) {
+  const { container, remember } = useRecordReturnFocus<HTMLDivElement>('services.returnFocus', true, true)
+  const heading = useRecordHeadingFocus('services')
   const { view, loading, failed, unsupported, reload } = useNetworkServiceRead<ServicesResponse>('/v1/fw-app/services', isServicesResponse)
-  return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Services</h1><div className="flex flex-wrap gap-2">{onFeatures ? <Button size="sm" variant="ghost" onClick={onFeatures}>Features &amp; DNS</Button> : null}<Button size="sm" variant="secondary" disabled={loading} onClick={reload}>Reload status</Button></div></div>
+  return <div ref={container} className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={-1} className="text-lg font-semibold">Services</h1><div className="flex flex-wrap gap-2">{onFeatures ? <Button size="sm" variant="ghost" onClick={onFeatures}>Features &amp; DNS</Button> : null}<Button size="sm" variant="secondary" disabled={loading} onClick={reload}>Reload status</Button></div></div>
     {loading && view ? <p role="status" className="text-sm text-muted-foreground">Refreshing services; showing the previous response.</p> : null}
     {unsupported && view ? <p role="status" className="text-sm text-muted-foreground">Services reads are unavailable on this server; showing the previous response.</p> : null}
     {failed ? <p role="status" className="text-sm text-destructive">Services could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
-    {onResolvers ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onResolvers}>Select DoH resolvers</Button> : null}
-    {onRecords ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onRecords}>Custom DNS records</Button> : null}
+    {onResolvers ? <Button size="sm" variant="secondary" disabled={!!anon} data-record-focus="resolvers" onClick={() => { remember('resolvers'); onResolvers() }}>Select DoH resolvers</Button> : null}
+    {onRecords ? <Button size="sm" variant="secondary" disabled={!!anon} data-record-focus="records" onClick={() => { remember('records'); onRecords() }}>Custom DNS records</Button> : null}
     {loading && !view ? <ContentSkeleton label="Loading services" variant="cards" rows={2} /> : view?.services ? <NetworkServicesSnapshot services={view.services} anon={anon} /> : !failed ? <p className="text-sm text-muted-foreground">{unsupported ? 'Service reads are unavailable on this server.' : 'Service settings are unavailable in this snapshot.'}</p> : null}
     <p className="text-xs text-muted-foreground">Reported settings and NTP network overrides. Effective scope is unavailable.</p>
     {view?.refreshed_at ? <SnapshotTime at={view.refreshed_at} timeZone={timeZone} anonymous={!!anon} /> : null}

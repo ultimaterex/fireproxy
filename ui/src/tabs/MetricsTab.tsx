@@ -1,3 +1,4 @@
+import { CPUBreakdown } from '@/components/CPUBreakdown'
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Dialog } from 'radix-ui'
@@ -38,6 +39,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { api } from '@/lib/api'
+import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { DOWN, UP } from '@/lib/brand'
 import { cpuBusy, cpuTone, fmtBytes, fmtCount, fmtMbps, fmtPlan, fmtRelative, fmtTime } from '@/lib/format'
 import {
@@ -82,6 +84,15 @@ export function MetricsTab({
   onDashboard?: (dash: Dashboard) => void
 }) {
   const [mountedAt] = useState(Date.now)
+  const [rankReturnFocus, setRankReturnFocus] = useNavigationViewState('metrics.rankReturnFocus', '')
+  const rankContainer = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!rankReturnFocus || (!dashboard && rankReturnFocus !== 'usage')) return
+    const target = [...(rankContainer.current?.querySelectorAll<HTMLButtonElement>('button[data-rank-focus]') ?? [])]
+      .find(button => button.dataset.rankFocus === rankReturnFocus && button.getClientRects().length > 0)
+    if (target && (document.activeElement === document.body || document.activeElement === document.documentElement)) target.focus({ preventScroll: true })
+    setRankReturnFocus('')
+  }, [rankReturnFocus, dashboard, setRankReturnFocus])
   const nowMs = suppliedNowMs ?? mountedAt
   const [detail, setDetail] = useState<'speed' | null>(null)
   const [heroFrom, setHeroFrom] = useState<HeroRect | null>(null)
@@ -111,7 +122,7 @@ export function MetricsTab({
     setSpeedClosing(false)
   }
 
-  const cpuPct = snap?.cpu ? cpuBusy(snap.cpu) : null
+  const cpuPct = snap?.cpu && Number.isFinite(snap.cpu.idle) && snap.cpu.idle >= 0 && snap.cpu.idle <= 100 ? cpuBusy(snap.cpu) : null
   const disks = snap?.disks ?? []
   const worstDisk = disks.reduce<(typeof disks)[number] | null>((best, d) => {
     if (!d.mount || d.mount.includes('root-ro') || d.mount.includes('home-ro')) return best
@@ -148,7 +159,7 @@ export function MetricsTab({
 
   const xfer = dashboard?.transfer_24h
   const blocked = dashboard?.blocked
-  const blockedAll = (blocked?.blocked ?? 0) + (blocked?.allowed ?? 0)
+  const blockedAll = blocked?.blocked != null && blocked.allowed != null ? blocked.blocked + blocked.allowed : null
   const monthly = dashboard?.monthly_wans ?? []
   const monthMax = Math.max(1, ...monthly.map((w) => w.upload + w.download))
   const speed = dashboard?.speedtest ?? []
@@ -162,10 +173,10 @@ export function MetricsTab({
   const speedEmptyHint = unavailable('speedtest results')
   const dns = dashboard?.dns
   const dnsHours = completeHourPoints(dns?.queries ?? [], dashboard?.ts || Math.floor(nowMs / 1000))
-  const dnsLookups = dnsHours.reduce((n, q) => n + q.count, 0)
+  const dnsLookups = dnsHours.length ? dnsHours.reduce((n, q) => n + q.count, 0) : null
 
   return (
-    <div className="min-w-0 space-y-3 [&_[data-slot=card]]:min-w-0">
+    <div ref={rankContainer} className="min-w-0 space-y-3 [&_[data-slot=card]]:min-w-0">
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
         {meta}
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
@@ -186,7 +197,7 @@ export function MetricsTab({
           ) : null}
           {cpuPct != null ? (
             <StatusGroup label="CPU">
-              <StatusChip tone={cpuTone(cpuPct)}>{cpuPct.toFixed(0)}%</StatusChip>
+              <StatusChip tone={cpuTone(cpuPct)}>{cpuPct.toFixed(0)}%</StatusChip><CPUBreakdown cpu={snap?.cpu} source={latest?.source} />
             </StatusGroup>
           ) : null}
           {worstDisk ? (
@@ -227,7 +238,7 @@ export function MetricsTab({
 
       <div className="grid gap-3 sm:grid-cols-3">
         <StatCard label="Devices" value={dashboard?.devices ?? deviceCount} onClick={onOpenDevices} />
-        <StatCard label="Alarms" value={dashboard?.alarm_count ?? 0} onClick={onOpenAlarms} />
+        <StatCard label="Alarms" value={dashboard?.alarm_count} onClick={onOpenAlarms} />
         <StatCard label="Rules" value={dashboard?.rules ?? ruleCount} onClick={onOpenRules} />
       </div>
 
@@ -256,7 +267,7 @@ export function MetricsTab({
                 </div>
                 <div>
                   <p className="font-mono text-2xl tabular-nums">
-                    {fmtBytes((xfer?.upload ?? 0) + (xfer?.download ?? 0))}
+                    {fmtBytes(xfer?.upload != null && xfer.download != null ? xfer.upload + xfer.download : null)}
                   </p>
                   <p className="text-[11px] text-muted-foreground">Total</p>
                 </div>
@@ -271,7 +282,7 @@ export function MetricsTab({
         <div className={cn('grid gap-3', monthly.length ? 'lg:grid-rows-2' : 'lg:grid-rows-[auto_1fr]')}>
           <Card className="gap-2 py-4">
             <CardHeader className="px-5">
-              <div className="flex items-center justify-between gap-2"><CardTitle className="text-sm">Monthly data usage</CardTitle>{onOpenUsage ? <Button size="sm" variant="ghost" onClick={onOpenUsage}>Details</Button> : null}</div>
+              <div className="flex items-center justify-between gap-2"><CardTitle className="text-sm">Monthly data usage</CardTitle>{onOpenUsage ? <Button size="sm" variant="ghost" data-rank-focus="usage" onClick={() => { setRankReturnFocus('usage'); onOpenUsage() }}>Details</Button> : null}</div>
               {monthlyCycle ? (
                 <CardDescription>{monthlyCycle}</CardDescription>
               ) : null}
@@ -308,7 +319,7 @@ export function MetricsTab({
               <CardDescription>Last 24 hours</CardDescription>
             </CardHeader>
             <CardContent className="flex items-center gap-4 px-5">
-              <Donut value={blocked?.blocked ?? 0} total={blockedAll} size={96} />
+              {blockedAll != null && blockedAll > 0 && blocked?.blocked != null ? <Donut value={blocked.blocked} total={blockedAll} size={96} /> : <p className="w-24 shrink-0 text-xs text-muted-foreground">{blockedAll === 0 ? 'No flows reported' : 'Flow totals unavailable'}</p>}
               <div className="space-y-1 text-sm">
                 <p className="flex items-center gap-2">
                   <span className="size-1.5 rounded-full bg-destructive" />
@@ -391,6 +402,7 @@ export function MetricsTab({
           </CardHeader>
           <CardContent className="flex min-h-0 flex-1 flex-col px-5">
             <DnsChart points={dnsHours} color={DOWN} className="h-full min-h-[140px] w-full" />
+            <p className="pt-2 text-xs text-muted-foreground">Reported FireRouter DNS restart counter: {Number.isSafeInteger(snap?.dns_restarts_observed) && (snap?.dns_restarts_observed ?? -1) >= 0 ? fmtCount(snap?.dns_restarts_observed) : 'Unknown'}. The counter period and reset history are unknown.</p>
           </CardContent>
         </Card>
       </div>
@@ -422,7 +434,7 @@ export function MetricsTab({
                 <div className="w-full max-w-md">
                   <RegionMap
                     regions={dashboard.top_regions}
-                    onSelectRegion={onSelectRegion}
+                    onSelectRegion={onSelectRegion ? (cc, label) => { setRankReturnFocus(`region:${cc}`); onSelectRegion(cc, label) } : undefined}
                   />
                 </div>
               </div>
@@ -430,8 +442,8 @@ export function MetricsTab({
                 <TableHeader>
                   <TableRow>
                     <TableHead className="h-8">Region</TableHead>
-                    <TableHead className="h-8 w-[5.5rem] text-right text-xs sm:w-24 sm:text-sm">Upload</TableHead>
-                    <TableHead className="h-8 w-[5.5rem] text-right text-xs sm:w-24 sm:text-sm">Download</TableHead>
+                    <TableHead className="h-8 w-[4.5rem] text-right text-xs sm:w-24 sm:text-sm">Upload</TableHead>
+                    <TableHead className="h-8 w-[4.5rem] text-right text-xs sm:w-24 sm:text-sm">Download</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -443,19 +455,19 @@ export function MetricsTab({
                         key={r.id || r.name}
                         className={clickable ? 'cursor-pointer hover:bg-accent/40' : undefined}
                         onClick={
-                          clickable ? () => onSelectRegion?.(cc, r.name) : undefined
+                          clickable ? () => { setRankReturnFocus(`region:${cc}`); onSelectRegion?.(cc, r.name) } : undefined
                         }
                       >
                         <TableCell className="whitespace-normal py-2 font-medium [overflow-wrap:anywhere]">
                           <span className="flex min-w-0 items-center gap-2 [&>svg]:shrink-0">
                             <Flag cc={r.country || r.id} />
-                            {r.name}
+                            {clickable ? <button type="button" data-rank-focus={`region:${cc}`} className="min-w-0 text-left [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={(event) => { event.stopPropagation(); setRankReturnFocus(`region:${cc}`); onSelectRegion?.(cc, r.name) }}>{r.name}</button> : r.name}
                           </span>
                         </TableCell>
-                        <TableCell className="py-2 text-right font-mono text-xs tabular-nums sm:text-sm text-chart-5">
+                        <TableCell className="py-2 text-right font-mono text-[10px] tabular-nums sm:text-sm text-chart-5">
                           {fmtBytes(r.upload)}
                         </TableCell>
-                        <TableCell className="py-2 text-right font-mono text-xs tabular-nums sm:text-sm text-chart-2">
+                        <TableCell className="py-2 text-right font-mono text-[10px] tabular-nums sm:text-sm text-chart-2">
                           {fmtBytes(r.download)}
                         </TableCell>
                       </TableRow>
@@ -476,6 +488,7 @@ export function MetricsTab({
           metric="upload"
           emptyHint={emptyHint}
           onSelectDevice={onSelectDevice}
+          rememberFocus={setRankReturnFocus}
         />
         <RankTable
           title="Top devices by download"
@@ -484,6 +497,7 @@ export function MetricsTab({
           metric="download"
           emptyHint={emptyHint}
           onSelectDevice={onSelectDevice}
+          rememberFocus={setRankReturnFocus}
         />
         <RankTable
           title="Top destinations by upload"
@@ -1100,7 +1114,7 @@ function StatCard({
   onClick,
 }: {
   label: string
-  value: number
+  value: number | undefined
   onClick?: () => void
 }) {
   const inner = (
@@ -1124,6 +1138,7 @@ function RankTable({
   metric,
   emptyHint = 'Waiting on catalog',
   onSelectDevice,
+  rememberFocus,
 }: {
   title: string
   rows?: RankedFlow[]
@@ -1131,6 +1146,7 @@ function RankTable({
   metric: 'upload' | 'download'
   emptyHint?: string
   onSelectDevice?: (mac: string, label: string) => void
+  rememberFocus?: (key: string) => void
 }) {
   const singleMetric = kind === 'dest'
   const metricLabel = metric === 'upload' ? 'Upload' : 'Download'
@@ -1162,7 +1178,8 @@ function RankTable({
                   </span>
                 </>
                 const rowClass = 'flex w-full min-w-0 items-center justify-between gap-3 px-4 py-3 text-left text-sm'
-                return clickable ? <button key={r.id || r.name} type="button" className={`${rowClass} hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring`} onClick={() => onSelectDevice?.(r.id!.toUpperCase(), r.name)}>{contents}</button> : <div key={r.id || r.name} className={rowClass}>{contents}</div>
+                const focusKey = `${metric}:${r.id?.toUpperCase()}`
+                return clickable ? <button key={r.id || r.name} type="button" data-rank-focus={focusKey} className={`${rowClass} hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring`} onClick={() => { rememberFocus?.(focusKey); onSelectDevice?.(r.id!.toUpperCase(), r.name) }}>{contents}</button> : <div key={r.id || r.name} className={rowClass}>{contents}</div>
               })}
             </div>
             <div className="hidden @min-[28rem]:block">
@@ -1190,7 +1207,7 @@ function RankTable({
                     className={clickable ? 'cursor-pointer hover:bg-accent/40' : undefined}
                     onClick={
                       clickable
-                        ? () => onSelectDevice?.(r.id!.toUpperCase(), r.name)
+                        ? () => { rememberFocus?.(`${metric}:${r.id!.toUpperCase()}`); onSelectDevice?.(r.id!.toUpperCase(), r.name) }
                         : undefined
                     }
                   >
@@ -1201,7 +1218,7 @@ function RankTable({
                         ) : (
                           <DeviceIcon type={r.type} className="size-4" />
                         )}
-                        {r.name}
+                        {clickable ? <button type="button" data-rank-focus={`${metric}:${r.id!.toUpperCase()}`} className="min-w-0 text-left [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={(event) => { event.stopPropagation(); rememberFocus?.(`${metric}:${r.id!.toUpperCase()}`); onSelectDevice?.(r.id!.toUpperCase(), r.name) }}>{r.name}</button> : r.name}
                       </span>
                     </TableCell>
                     {kind === 'dest' ? (

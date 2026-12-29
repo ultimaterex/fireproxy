@@ -37,6 +37,14 @@ describe('flow observations', () => {
     expect(shown[0]!.upload).toBe(0)
     expect(rows[0]!.peer_name).toBe('private.example')
   })
+  it('hides malformed endpoint identifiers in anonymous rows and details', () => {
+    const input = { ...rows[0]!, device: 'private-device', device_ip: 'internal.example', peer: 'private-peer', peer_device: 'private-mac' }
+    const shown = displayedFlows([input], createAnon('synthetic-flow-test'))[0]!
+    expect([shown.device, shown.device_ip, shown.peer, shown.peer_device]).toEqual(['Hidden', 'Hidden', 'Hidden', 'Hidden'])
+    const html = renderToStaticMarkup(<FlowDetails scope="network" record={shown} timeZone="UTC" />)
+    for (const secret of [input.device, input.device_ip, input.peer, input.peer_device]) expect(html).not.toContain(secret)
+    expect(displayedFlows([input], null)[0]).toEqual(input)
+  })
   it('keeps audit bytes unavailable and direction explicitly reported', () => {
     const html = renderToStaticMarkup(<FlowDetails scope="local" record={rows[1]!} timeZone="UTC" />)
     expect(html).toContain('Router-observed local')

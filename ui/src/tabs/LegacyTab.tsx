@@ -200,7 +200,7 @@ function LegacyMetrics({
           ? ` · ${persist.retention_days ?? 90}d · ${persist.points ?? 0}`
           : ' · memory'}
       </p>
-      <Card className="gap-0 py-0">
+      <Card className="min-w-0 gap-0 py-0">
         <CardHeader className="border-b py-4">
           <CardTitle className="text-sm">Throughput</CardTitle>
           <CardDescription>Mbps · {chartRange}</CardDescription>
@@ -257,7 +257,7 @@ function LegacyMetrics({
         </CardContent>
       </Card>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="gap-0 py-0">
+        <Card className="min-w-0 gap-0 py-0">
           <CardHeader className="border-b py-4">
             <CardTitle className="text-sm">WAN</CardTitle>
           </CardHeader>
@@ -292,7 +292,7 @@ function LegacyMetrics({
             </Table>
           </CardContent>
         </Card>
-        <Card className="gap-0 py-0">
+        <Card className="min-w-0 gap-0 py-0">
           <CardHeader className="border-b py-4">
             <CardTitle className="text-sm">Interfaces</CardTitle>
           </CardHeader>

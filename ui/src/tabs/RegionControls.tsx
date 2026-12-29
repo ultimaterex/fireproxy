@@ -11,6 +11,7 @@ import type { Anon } from '@/lib/anonymity'
 import { api } from '@/lib/api'
 import { countryLabel } from '@/lib/countries'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import { ruleScheduleLabel } from '@/lib/rule-metadata'
 import { regionDirectionLabel, regionDraftChanges, regionScopeKey, type RegionsView } from '@/lib/regions'
 
@@ -29,6 +30,7 @@ export function RegionControls({ anon, onRules }: { anon: Anon | null; onRules: 
   const [ruleQuery, setRuleQuery] = useNavigationViewState('regions.ruleQuery', '')
   const [page, setPage] = useNavigationViewState('regions.page', 0)
   const reviewFocus = useInlineReviewFocus(review)
+  const heading = useRecordHeadingFocus('region-controls')
   const applying = useRef(false), anonymous = !!anon
   useEffect(() => {
     const controller = new AbortController()
@@ -69,7 +71,7 @@ export function RegionControls({ anon, onRules }: { anon: Anon | null; onRules: 
   }
   if (anonymous) return <p className="text-sm text-muted-foreground">Region controls are unavailable in anonymity mode.</p>
   return <div {...reviewFocus} className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Region rules</h1><Button size="sm" variant="secondary" disabled={busy || saving} title="Reload source state; keep draft selections" onClick={() => { acknowledgeReload.current = true; setRevision(value => value + 1) }}>Reload region rules</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={-1} className="text-lg font-semibold">Region rules</h1><Button size="sm" variant="secondary" disabled={busy || saving} title="Reload source state; keep draft selections" onClick={() => { acknowledgeReload.current = true; setRevision(value => value + 1) }}>Reload region rules</Button></div>
     <p className="text-xs text-muted-foreground">Configured country rules, including paused and scoped rules. A reported rule does not establish global or effective blocking. Existing allow rules, schedules and overlaps can change behavior.</p>
     <div className="flex flex-wrap gap-2"><Button size="sm" variant={mode === 'rules' ? 'secondary' : 'ghost'} disabled={saving} onClick={() => { setMode('rules'); setReview(false) }}>Reported rules</Button><Button data-review-return size="sm" variant={mode === 'add' ? 'secondary' : 'ghost'} disabled={saving} onClick={() => { setMode('add'); setReview(false) }}>Add region block</Button><Button size="sm" variant="ghost" disabled={saving} onClick={onRules}>Open Rules</Button></div>
     {failed ? <p role="status" className="text-sm text-destructive">Region configuration could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}

@@ -12,11 +12,18 @@ export type FlowView = {
 export type FlowSelection = { provider?: 'agent-snapshot'; snapshotID?: string; id: string; scope: 'network' | 'local'; outcome: 'all' | 'observed' | 'blocked'; device: string; begin: number; end: number }
 
 export function displayedFlows(records: FlowRecord[], anon: Anon | null): FlowRecord[] {
+  // The generic anonymizers preserve unrecognized input; source fields can
+  // contain arbitrary strings, so never display an unchanged identifier here.
+  const mask = (value: string | undefined, rewrite: (value: string) => string) => {
+    if (!value) return undefined
+    const result = rewrite(value)
+    return result.trim().toLowerCase() === value.trim().toLowerCase() ? 'Hidden' : result
+  }
   return anon ? records.map(row => ({
-    ...row, timestamp: anon.shiftTS(row.timestamp), device: row.device ? anon.fakeMAC(row.device) : undefined,
-    device_ip: row.device_ip ? anon.fakeIP(row.device_ip) : undefined,
-    peer: row.peer ? anon.fakeIP(row.peer) : undefined, peer_name: row.peer_name ? 'Peer hidden' : undefined,
-    peer_device: row.peer_device ? anon.fakeMAC(row.peer_device) : undefined,
+    ...row, timestamp: anon.shiftTS(row.timestamp), device: mask(row.device, anon.fakeMAC),
+    device_ip: mask(row.device_ip, anon.fakeIP),
+    peer: mask(row.peer, anon.fakeIP), peer_name: row.peer_name ? 'Peer hidden' : undefined,
+    peer_device: mask(row.peer_device, anon.fakeMAC),
     protocol: row.protocol && ['tcp', 'udp', 'icmp', 'icmp6'].includes(row.protocol) ? row.protocol : row.protocol ? 'Hidden' : undefined,
     direction: row.direction && ['in', 'out', 'lo'].includes(row.direction) ? row.direction : row.direction ? 'Hidden' : undefined,
     rule: row.rule ? 'Rule hidden' : undefined, reason: row.reason ? 'Reason hidden' : undefined,

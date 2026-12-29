@@ -44,6 +44,20 @@ func TestUpstreamEventAllowlistAndIdentity(t *testing.T) {
 	}
 }
 
+func TestUpstreamScanActionsWithholdTaskLabels(t *testing.T) {
+	for _, kind := range []string{"weak_password_scan_start", "weak_password_scan_complete"} {
+		raw := json.RawMessage(fmt.Sprintf(`{"ts":1700000000000,"event_type":"action","action_type":%q,"action_value":1,"labels":{"key":"PRIVATE-TARGET","numOfWeakPasswords":3}}`, kind))
+		event, ok := parseUpstreamEvent("system", raw)
+		if !ok || event.Kind != kind || event.Value == nil || *event.Value != 1 {
+			t.Fatalf("unexpected scan action: %+v", event)
+		}
+		encoded, err := json.Marshal(event)
+		if err != nil || strings.Contains(string(encoded), "PRIVATE-TARGET") || strings.Contains(string(encoded), "numOfWeakPasswords") || strings.Contains(string(encoded), "labels") {
+			t.Fatalf("raw scan labels exposed: %s, %v", encoded, err)
+		}
+	}
+}
+
 func TestUpstreamEventReadBoundsAndSourceQueries(t *testing.T) {
 	svc, _ := pairedMutateService(t)
 	const begin, end int64 = 1699999999000, 1700000001000

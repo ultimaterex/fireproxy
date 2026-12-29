@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { ArrowLeft } from 'lucide-react'
 
@@ -91,23 +91,6 @@ function UplinkPortPicker({
     return product ? resolveFaceplate(product) : resolveGenericShelf(sw, 'tplink')
   }, [modelName, sw])
   const lit = useMemo(() => (value ? new Set([value]) : undefined), [value])
-  const boxRef = useRef<HTMLDivElement>(null)
-  const [boxW, setBoxW] = useState(0)
-
-  useEffect(() => {
-    const el = boxRef.current
-    if (!el) return
-    const ro = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width ?? 0
-      setBoxW(w)
-    })
-    ro.observe(el)
-    setBoxW(el.clientWidth)
-    return () => ro.disconnect()
-  }, [])
-
-  const scale = boxW > 0 ? Math.min(1, boxW / layout.width) : 1
-
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
@@ -127,19 +110,10 @@ function UplinkPortPicker({
           </Button>
         </div>
       </div>
-      <div
-        ref={boxRef}
-        className={cn('w-full overflow-hidden rounded-md border bg-background/40 p-2', busy && 'opacity-60')}
-        style={{ height: layout.height * scale + 16 }}
-      >
-        <div
-          style={{
-            width: layout.width,
-            height: layout.height,
-            transform: `scale(${scale})`,
-            transformOrigin: 'top left',
-          }}
-        >
+      <p className="text-xs text-muted-foreground">Scroll horizontally to view the ports.</p>
+      <div role="region" aria-label="Uplink port diagram" tabIndex={0}
+        className={cn('w-full overflow-x-auto rounded-md border bg-background/40 p-2 focus-visible:outline-2 focus-visible:outline-ring', busy && 'opacity-60')}>
+        <div style={{ width: layout.width, height: layout.height }}>
           <Faceplate
             layout={layout}
             sw={sw}

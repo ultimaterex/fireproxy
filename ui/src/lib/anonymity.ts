@@ -856,10 +856,12 @@ export function anonymizeVPN(anon: Anon, vpn: VPNInventory): VPNInventory {
 
 export function anonymizeBox(anon: Anon, box: BoxInfo): BoxInfo {
   const g = anon.fakeGeo(box.country)
+  const publicIP = (value: string) => { const fake = anon.fakeIP(value); return fake === value ? 'Hidden' : fake }
   return {
     ...box,
     name: anon.fakeName('box', box.name),
-    public_ip: box.public_ip ? anon.fakeIP(box.public_ip) : box.public_ip,
+    public_ip: box.public_ip ? publicIP(box.public_ip) : box.public_ip,
+    public_ips: box.public_ips ? Object.fromEntries(Object.values(box.public_ips).map((ip, index) => [`WAN ${index + 1}`, publicIP(ip)])) : box.public_ips,
     ddns: box.ddns ? anon.fakeDest(box.ddns).domain : box.ddns,
     eid: box.eid ? anon.fakeEID(box.eid) : box.eid,
     timezone: g.tz,

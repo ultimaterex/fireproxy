@@ -233,7 +233,9 @@ export function VRack({
   }, [])
 
   const inner = Math.max(0, vw - RACK_PAD * 2)
-  const scale = inner > 0 && nativeW > 0 ? inner / nativeW : 1
+  // Preserve the faceplate's native size on narrow screens; otherwise the
+  // jacks shrink to a few pixels and cannot be read or selected reliably.
+  const scale = inner > 0 && nativeW > 0 ? Math.max(1, inner / nativeW) : 1
   const empty = units.length === 0 && aps.length === 0
 
   return (
@@ -242,7 +244,7 @@ export function VRack({
         className="rounded-lg border border-border/80 bg-background/40"
         style={{
           padding: RACK_PAD,
-          width: vw > 0 ? inner + RACK_PAD * 2 : undefined,
+          width: vw > 0 ? (empty ? inner : Math.max(inner, nativeW * scale)) + RACK_PAD * 2 : undefined,
           height: vw > 0 && nativeH > 0 ? nativeH * scale + RACK_PAD * 2 : undefined,
         }}
       >

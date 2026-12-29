@@ -1,4 +1,5 @@
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -17,6 +18,7 @@ export function AdBlockConfigEditor({ anon }: { anon: Anon | null }) {
  const [message, setMessage] = useState('')
  const [revision, setRevision] = useState(0)
  const reviewFocus = useInlineReviewFocus(review)
+ const heading = useRecordHeadingFocus('adblock')
  const applying = useRef(false)
  const anonymous = !!anon
  useEffect(() => {
@@ -55,7 +57,7 @@ export function AdBlockConfigEditor({ anon }: { anon: Anon | null }) {
  }
  if (anonymous) return <p className="text-sm text-muted-foreground">Ad Block editing is unavailable in anonymity mode.</p>
  return <div {...reviewFocus} className="space-y-3">
-  <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Edit Ad Block filter mode</h1><Button size="sm" variant="secondary" disabled={busy || saving} title="Reload discards the current draft" onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
+  <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={-1} className="text-lg font-semibold">Edit Ad Block filter mode</h1><Button size="sm" variant="secondary" disabled={busy || saving} title="Reload discards the current draft" onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
   <p className="text-xs text-muted-foreground">Shared configured filter preference only. Service enablement and system, device, group and network policies are unchanged. Stored readback does not verify filter availability or DNS enforcement.</p>
   {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
   {busy && !view ? <ContentSkeleton label="Loading Ad Block configuration" rows={3} /> : view ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">

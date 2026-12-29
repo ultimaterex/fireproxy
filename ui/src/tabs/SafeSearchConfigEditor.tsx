@@ -1,4 +1,5 @@
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -19,6 +20,7 @@ export function SafeSearchConfigEditor({ anon }: { anon: Anon | null }) {
   const [revision, setRevision] = useState(0)
   const applying = useRef(false)
  const reviewFocus = useInlineReviewFocus(review)
+  const heading = useRecordHeadingFocus('safe-search')
   const anonymous = !!anon
   useEffect(() => {
     const controller = new AbortController()
@@ -56,7 +58,7 @@ export function SafeSearchConfigEditor({ anon }: { anon: Anon | null }) {
   }
   if (anonymous) return <p className="text-sm text-muted-foreground">Safe Search editing is unavailable in anonymity mode.</p>
   return <div {...reviewFocus} className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Safe Search platform preferences</h1><Button size="sm" variant="secondary" title="Reload discards the current draft" disabled={loading || saving} onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={-1} className="text-lg font-semibold">Safe Search platform preferences</h1><Button size="sm" variant="secondary" title="Reload discards the current draft" disabled={loading || saving} onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
     <p className="text-xs text-muted-foreground">Shared platform preferences apply where Safe Search is enabled. Global service and system, network, group or device policies are separate. Readback verifies stored preferences; DNS enforcement is not verified.</p>
     {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
     {loading && !view ? <ContentSkeleton label="Loading Safe Search preferences" rows={3} /> : view ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">

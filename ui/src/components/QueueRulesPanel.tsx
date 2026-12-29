@@ -9,7 +9,7 @@ import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { qosRuleFacts, ruleScheduleLabel } from '@/lib/rule-metadata'
 import type { FwAppRulesView } from '@/lib/types'
 
-export function QueueRulesPanel({ anon, onEdit }: { anon: Anon | null; onEdit?: (id: string) => void }) {
+export function QueueRulesPanel({ anon, onEdit, onReadyChange }: { anon: Anon | null; onEdit?: (id: string) => void; onReadyChange?: (ready: boolean) => void }) {
   const [data, setData] = useState<FwAppRulesView | null>(null)
   const [failed, setFailed] = useState(false)
   const [revision, setRevision] = useState(0)
@@ -18,6 +18,7 @@ export function QueueRulesPanel({ anon, onEdit }: { anon: Anon | null; onEdit?: 
   const [page, setPage] = useNavigationViewState('queueRules.page', 0)
   const query = anon ? anonymousQuery : privateQuery
   const setQuery = anon ? setAnonymousQuery : setPrivateQuery
+  useEffect(() => { onReadyChange?.(!!data || failed) }, [data, failed, onReadyChange])
   useEffect(() => {
     const controller = new AbortController()
     void (async () => {
@@ -40,7 +41,7 @@ export function QueueRulesPanel({ anon, onEdit }: { anon: Anon | null; onEdit?: 
     <div className="px-4 py-2"><Input aria-label="Search queue rules" placeholder="Search queue rules" value={query} onChange={event => { setQuery(event.target.value); setPage(0) }} /></div>
     {failed ? <p role="status" className="px-4 py-2 text-xs text-destructive">Queue rules could not be refreshed{data ? '; showing the previous response.' : '.'}</p> : null}
     {!data ? failed ? <p className="px-4 py-3 text-sm text-muted-foreground">Queue rules unavailable.</p> : <ContentSkeleton label="Loading queue rules" rows={3} /> : <ul className="divide-y">{filtered.slice(activePage * 25, (activePage + 1) * 25).map(rule => <li key={rule.id} className="space-y-2 px-4 py-3 text-sm">
-      <div className="flex flex-wrap justify-between gap-2"><div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><p className="font-medium">{anon ? 'QoS rule' : rule.name || rule.target || `Rule ${rule.id}`}</p><p className="text-xs text-muted-foreground">{anon ? 'Scope hidden' : rule.scopeLabel || 'Scope not reported'} · {rule.disabled ? 'Paused' : 'Not paused'}</p></div>{onEdit ? <Button size="sm" variant="secondary" disabled={!!anon || rule.readOnly} onClick={() => onEdit(rule.id)}>Edit rule</Button> : null}</div>
+      <div className="flex flex-wrap justify-between gap-2"><div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><p className="font-medium">{anon ? 'QoS rule' : rule.name || rule.target || `Rule ${rule.id}`}</p><p className="text-xs text-muted-foreground">{anon ? 'Scope hidden' : rule.scopeLabel || 'Scope not reported'} · {rule.disabled ? 'Paused' : 'Not paused'}</p></div>{onEdit ? <Button size="sm" variant="secondary" disabled={!!anon || rule.readOnly} data-record-focus={`rule:${rule.id}`} onClick={() => onEdit(rule.id)}>Edit rule</Button> : null}</div>
       <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs">{qosRuleFacts(rule).slice(0, 3).map(([label, value]) => <div key={label}><dt className="text-muted-foreground">{label}</dt><dd>{value}</dd></div>)}</dl><p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{ruleScheduleLabel(rule)}</p>
     </li>)}{!filtered.length ? <li className="px-4 py-3 text-sm text-muted-foreground">No matching reported queue rules.</li> : null}</ul>}
     {pages > 1 ? <div className="flex flex-wrap justify-between gap-2 border-t px-4 py-2 text-xs"><Button size="sm" variant="ghost" disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>Previous rules</Button><span>Page {activePage + 1} of {pages}</span><Button size="sm" variant="ghost" disabled={activePage + 1 >= pages} onClick={() => setPage(activePage + 1)}>Next rules</Button></div> : null}

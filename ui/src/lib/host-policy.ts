@@ -2,6 +2,11 @@ import type { FwAppHostPolicy } from './types'
 
 export type HostPolicyPatch = { monitor?: boolean; isolation?: boolean; emergency?: boolean; adblock?: boolean; family?: boolean; note?: string; tags?: string[] }
 
+// The API omits empty tag arrays; known.tags distinguishes empty from unknown.
+export function hostPolicyGroup(policy: FwAppHostPolicy | null, catalogTags?: string[]): string {
+  return policy?.known?.tags === true ? policy.tags?.[0] ?? '' : catalogTags?.[0] ?? ''
+}
+
 export function isHostPolicy(value: unknown, mac: string): value is FwAppHostPolicy {
   if (!value || typeof value !== 'object') return false
   const p = value as FwAppHostPolicy

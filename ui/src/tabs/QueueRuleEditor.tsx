@@ -1,5 +1,6 @@
 import { isRuleConfigView, ruleConfigConfirmed } from '@/lib/rule-config-read'
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -20,6 +21,7 @@ export function QueueRuleEditor({ id, anon, timeZone }: { id: string; anon: Anon
  const [needsReload, setNeedsReload] = useState(false)
  const [revision, setRevision] = useState(0)
  const reviewFocus = useInlineReviewFocus(review)
+ const heading = useRecordHeadingFocus(id)
  const applying = useRef(false)
  const anonymous = !!anon
  const path = `/v1/fw-app/queue/rules/${encodeURIComponent(id)}/config`
@@ -59,7 +61,7 @@ export function QueueRuleEditor({ id, anon, timeZone }: { id: string; anon: Anon
  }
  if (anonymous) return <p className="text-sm text-muted-foreground">Queue rule editing is unavailable in anonymity mode.</p>
  return <div {...reviewFocus} className="space-y-3">
-  <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Edit queue rule</h1><Button size="sm" variant="secondary" title="Reload discards the current draft" disabled={loading || saving} onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
+  <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={-1} className="text-lg font-semibold">Edit queue rule</h1><Button size="sm" variant="secondary" title="Reload discards the current draft" disabled={loading || saving} onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
   <p className="text-xs text-muted-foreground">Priority, positive rate cap, discipline and recurring schedule for this existing rule. Matching, scope, shaping direction, expiry and pause state are retained. Stored readback does not verify shaping or effective throughput.</p>
   {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
   {loading && !view ? <ContentSkeleton label="Loading queue rule" rows={3} /> : view ? <>
@@ -71,7 +73,7 @@ export function QueueRuleEditor({ id, anon, timeZone }: { id: string; anon: Anon
      <label className="space-y-1 text-sm"><span>Queue discipline</span><select aria-label="Rule queue discipline" className="block w-full rounded-md border bg-background px-2 py-1.5" value={draft.discipline} onChange={event => setDraft(current => ({ ...current, discipline: event.target.value }))}><option value="" disabled>Unknown</option>{draft.discipline && !['fq_codel', 'cake'].includes(draft.discipline) ? <option value={draft.discipline} disabled>Reported: {draft.discipline}</option> : null}<option value="fq_codel">FQ-CoDel</option><option value="cake">CAKE</option></select></label>
      <label className="space-y-1 text-sm"><span>Configured cap (Mbps)</span><Input aria-label="Rule cap Mbps" type="number" step="any" min="0" max="10240" placeholder="Unknown" value={draft.rate} onChange={event => setDraft(current => ({ ...current, rate: event.target.value }))} /></label><p className="text-xs text-muted-foreground">Changed caps must be greater than zero and at most 10240 Mbps. Removing a cap is unavailable here. Missing values stay unspecified.</p>
      <label className="min-w-0 space-y-1 text-sm sm:col-span-2"><span>Recurring schedule</span><select aria-label="Queue schedule change" className="block w-full rounded-md border bg-background px-2 py-1.5" value={draft.scheduleMode || 'keep'} onChange={event => setDraft(current => ({ ...current, scheduleMode: event.target.value }))}><option value="keep">Keep reported schedule</option><option value="set">Set daily / weekly schedule</option><option value="remove">Remove recurring schedule</option></select></label>
-     {draft.scheduleMode === 'set' ? <><label className="min-w-0 space-y-1 text-sm"><span>Start expression</span><Input aria-label="Queue schedule expression" maxLength={80} placeholder="0 9 * * 1-5" value={draft.cron || ''} onChange={event => setDraft(current => ({ ...current, cron: event.target.value }))} /></label><label className="min-w-0 space-y-1 text-sm"><span>Duration per start (seconds)</span><Input aria-label="Queue schedule duration seconds" type="number" min="60" max="604800" step="1" value={draft.duration || ''} onChange={event => setDraft(current => ({ ...current, duration: event.target.value }))} /></label><p className="text-xs text-muted-foreground sm:col-span-2">Five fields: minute (0–59), hour (0–23), * *, weekday (* for daily, 0–6 for Sunday–Saturday; lists/ranges allowed). Example: 0 9 * * 1-5 starts at09:00 weekdays. Duration60–604800 seconds. Router timezone: {timeZone || view.rule.scheduleTimezone || 'unavailable'}; timezone changes and daylight saving affect starts.</p></> : null}
+     {draft.scheduleMode === 'set' ? <><label className="min-w-0 space-y-1 text-sm"><span>Start expression</span><Input aria-label="Queue schedule expression" maxLength={80} placeholder="0 9 * * 1-5" value={draft.cron || ''} onChange={event => setDraft(current => ({ ...current, cron: event.target.value }))} /></label><label className="min-w-0 space-y-1 text-sm"><span>Duration per start (seconds)</span><Input aria-label="Queue schedule duration seconds" type="number" min="60" max="604800" step="1" value={draft.duration || ''} onChange={event => setDraft(current => ({ ...current, duration: event.target.value }))} /></label><p className="text-xs text-muted-foreground sm:col-span-2">Five fields: minute (0–59), hour (0–23), * *, weekday (* for daily, 0–6 for Sunday–Saturday; lists/ranges allowed). Example: 0 9 * * 1-5 starts at 09:00 weekdays. Duration 60–604800 seconds. Router timezone: {timeZone || view.rule.scheduleTimezone || 'unavailable'}; timezone changes and daylight saving affect starts.</p></> : null}
      {draft.scheduleMode && draft.scheduleMode !== 'keep' ? <p className="text-xs text-muted-foreground sm:col-span-2">Changing recurrence can immediately change when the rule is applied. Existing expiry and pause are retained. Removing recurrence does not remove expiry, resume a paused rule or prove continuous shaping. Readback verifies stored settings only.</p> : null}
     </fieldset>}
     {changes?.changed && !changes.valid ? <p className="px-4 py-2 text-xs text-destructive">Check changed priority, discipline, cap and daily/weekly schedule values.</p> : null}

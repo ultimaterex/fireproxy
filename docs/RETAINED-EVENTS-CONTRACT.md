@@ -32,6 +32,8 @@ The server validates again, deep-copies the snapshot and provides fixed filtered
 
 Event and flow cache responses also report `expires_in_ms`, sampled against the server cache clock. The UI anchors that remaining duration to its monotonic request start, conservatively counting the whole request transit and processing time against the lease; browser wall-clock skew therefore cannot independently expire a valid view. A response whose conservative deadline has already passed is not displayed. Each displayed result has its own guarded timer, so an older timer cannot clear a newer read. Browser throttling or suspension can delay timer execution, and the sampled deadline is not proof that a snapshot remains available: cache eviction, agent replacement, pairing changes or server restart can invalidate it sooner. Subsequent reads remain authoritative. Older servers omit the duration; the UI explicitly discloses that it cannot determine local expiry and relies on the server to check later reads rather than guessing from browser wall time.
 
+Capture timestamps come from the agent, while cache expiry timestamps come from the server. The reader validates each independently and does not infer ordering between clocks on different hosts.
+
 Authenticated no-store GET routes:
 
 - `/v1/event-snapshots/capabilities`

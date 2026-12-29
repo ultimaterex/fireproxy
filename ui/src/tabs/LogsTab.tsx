@@ -351,6 +351,9 @@ export function LogsTab() {
 
       <div
         ref={listRef}
+        role="region"
+        aria-label="Log lines"
+        tabIndex={0}
         className="max-h-[70vh] overflow-auto rounded-md border border-border bg-[#121214] p-3 font-mono text-xs leading-5 text-zinc-200"
         onScroll={() => {
           const el = listRef.current
@@ -388,6 +391,7 @@ function Chip({
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={cn(
         'rounded-md px-2 py-0.5 text-xs',

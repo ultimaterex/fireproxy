@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { ArrowLeft, ChevronDown, RefreshCw } from 'lucide-react'
 
@@ -469,11 +469,8 @@ export function SettingsTab({
       {error && <p className="text-sm text-destructive">{anon ? 'Settings request failed' : error}</p>}
 
       <SettingsSection title="Firewalla">
-        <Card
-          className="cursor-pointer gap-0 py-0 hover:bg-accent/30"
-          onClick={() => setOpen('firewalla')}
-        >
-          <div className="flex items-center gap-2 px-6 py-5 text-base font-medium">
+        <Card className="gap-0 py-0">
+          <button type="button" className="flex w-full items-center gap-2 rounded-xl px-6 py-5 text-left text-base font-medium hover:bg-accent/30 focus-visible:outline-2 focus-visible:outline-ring" onClick={() => setOpen('firewalla')}>
             <span className="truncate">Agent</span>
             <span
               className={cn(
@@ -481,7 +478,8 @@ export function SettingsTab({
                 agentOnline ? 'bg-emerald-500' : 'bg-red-500',
               )}
             />
-          </div>
+            <span className="sr-only">{agentOnline ? 'Online' : 'Offline'}</span>
+          </button>
         </Card>
         {fwApp ? (
           <ModuleSettingsCard
@@ -492,13 +490,10 @@ export function SettingsTab({
           />
         ) : null}
         {fwApp?.enabled ? (
-          <Card
-            className="cursor-pointer gap-0 py-0 hover:bg-accent/30"
-            onClick={() => setOpen('features-dns')}
-          >
-            <div className="flex items-center gap-2 px-6 py-5 text-base font-medium">
+          <Card className="gap-0 py-0">
+            <button type="button" className="flex w-full items-center gap-2 rounded-xl px-6 py-5 text-left text-base font-medium hover:bg-accent/30 focus-visible:outline-2 focus-visible:outline-ring" onClick={() => setOpen('features-dns')}>
               <span className="truncate">Features &amp; DNS</span>
-            </div>
+            </button>
           </Card>
         ) : null}
       </SettingsSection>
@@ -524,13 +519,10 @@ export function SettingsTab({
       </SettingsSection>
 
       <SettingsSection title="Access">
-        <Card
-          className="cursor-pointer gap-0 py-0 hover:bg-accent/30"
-          onClick={() => setOpen('identity')}
-        >
-          <div className="flex items-center gap-2 px-6 py-5 text-base font-medium">
+        <Card className="gap-0 py-0">
+          <button type="button" className="flex w-full items-center gap-2 rounded-xl px-6 py-5 text-left text-base font-medium hover:bg-accent/30 focus-visible:outline-2 focus-visible:outline-ring" onClick={() => setOpen('identity')}>
             <span className="truncate">Identity & Access</span>
-          </div>
+          </button>
         </Card>
       </SettingsSection>
 
@@ -566,17 +558,10 @@ function ModuleSettingsCard({
   const locked = mod.id === 'ha-mqtt'
   const clickable = !!onOpen && !locked
   return (
-    <Card
-      className={cn(
-        'gap-0 py-0',
-        clickable && 'cursor-pointer hover:bg-accent/30',
-        locked && 'opacity-60',
-      )}
-      onClick={clickable ? onOpen : undefined}
-    >
+    <Card className={cn('gap-0 py-0', locked && 'opacity-60')}>
       <div className="flex items-center justify-between gap-3 px-6 py-5">
-        <div className="inline-flex min-w-0 items-center gap-2 text-base font-medium">
-          <span className="truncate">{label ?? mod.label}</span>
+        <div className="inline-flex min-w-0 flex-1 items-center gap-2 text-base font-medium">
+          {clickable ? <button type="button" className="min-w-0 flex-1 rounded text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={onOpen}>{label ?? mod.label}</button> : <span className="truncate">{label ?? mod.label}</span>}
           {locked ? (
             <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal uppercase tracking-wide text-muted-foreground">
               Coming soon
@@ -596,6 +581,7 @@ function ModuleSettingsCard({
           ) : null}
         </div>
         <Switch
+          aria-label={`Enable ${label ?? mod.label}`}
           checked={locked ? false : mod.enabled}
           disabled={locked}
           onClick={(e) => e.stopPropagation()}
@@ -925,7 +911,15 @@ function GeneralSettingsCard() {
   const [anonOn, setAnonOn] = useState(isAnonymityOn)
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
   const [publicURL, setPublicURL] = useState(() => window.location.origin)
-  const [urlDirty, setUrlDirty] = useState(false)
+  const urlDirty = useRef(false)
+  const logsDirty = useRef(false)
+  const historyDirty = useRef(false)
+  const urlInFlight = useRef(false)
+  const logsInFlight = useRef(false)
+  const historyInFlight = useRef(false)
+  const [savingURL, setSavingURL] = useState(false)
+  const [savingLogs, setSavingLogs] = useState(false)
+  const [savingHistory, setSavingHistory] = useState(false)
   const [days, setDays] = useState(7)
   const [historyDays, setHistoryDays] = useState(365)
   const [err, setErr] = useState<string | null>(null)
@@ -941,7 +935,7 @@ function GeneralSettingsCard() {
         ])
         if (agentR.ok) {
           const body = (await agentR.json()) as { public_base_url?: string }
-          if (!cancelled && body.public_base_url && !urlDirty) {
+          if (!cancelled && body.public_base_url && !urlDirty.current) {
             setPublicURL(body.public_base_url)
           }
         }
@@ -962,9 +956,12 @@ function GeneralSettingsCard() {
     return () => {
       cancelled = true
     }
-  }, [urlDirty])
+  }, [])
 
   async function saveURL() {
+    if (!urlDirty.current || urlInFlight.current) return
+    urlInFlight.current = true
+    setSavingURL(true)
     setErr(null)
     const next = publicURL.trim().replace(/\/$/, '')
     try {
@@ -975,13 +972,19 @@ function GeneralSettingsCard() {
       })
       if (!r.ok) throw new Error(`save ${r.status}`)
       setPublicURL(next)
-      setUrlDirty(false)
+      urlDirty.current = false
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'save failed')
+    } finally {
+      urlInFlight.current = false
+      setSavingURL(false)
     }
   }
 
   async function saveDays(n: number) {
+    if (!logsDirty.current || logsInFlight.current) return
+    logsInFlight.current = true
+    setSavingLogs(true)
     setErr(null)
     setDays(n)
     try {
@@ -991,12 +994,19 @@ function GeneralSettingsCard() {
         body: JSON.stringify({ retention_days: n }),
       })
       if (!r.ok) throw new Error(`save ${r.status}`)
+      logsDirty.current = false
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'save failed')
+    } finally {
+      logsInFlight.current = false
+      setSavingLogs(false)
     }
   }
 
   async function saveHistoryDays(n: number) {
+    if (!historyDirty.current || historyInFlight.current) return
+    historyInFlight.current = true
+    setSavingHistory(true)
     const clamped = clampHistoryDays(n)
     setErr(null)
     setHistoryDays(clamped)
@@ -1009,8 +1019,12 @@ function GeneralSettingsCard() {
       if (!r.ok) throw new Error(`save ${r.status}`)
       const body = (await r.json()) as { retention_days?: number }
       if (typeof body.retention_days === 'number') setHistoryDays(body.retention_days)
+      historyDirty.current = false
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'save failed')
+    } finally {
+      historyInFlight.current = false
+      setSavingHistory(false)
     }
   }
 
@@ -1020,51 +1034,57 @@ function GeneralSettingsCard() {
         <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
           <div className="text-muted-foreground">Anonymity mode</div>
           <div className="flex justify-end">
-            <Switch checked={anonOn} onCheckedChange={setAnonymityOn} />
+            <Switch aria-label="Anonymity mode" checked={anonOn} onCheckedChange={setAnonymityOn} />
           </div>
         </div>
-        <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
-          <div className="text-muted-foreground">Public URL</div>
-          <div className="flex min-w-0 items-center justify-end gap-2">
+        <div className="grid grid-cols-1 items-center gap-2 px-6 py-3 text-sm sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
+          <label htmlFor="settings-public-url" className="text-muted-foreground">Public URL</label>
+          <div className="flex min-w-0 items-center gap-2 sm:justify-end">
             <input
+              id="settings-public-url"
+              disabled={savingURL}
               className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm"
               value={publicURL}
               onChange={(e) => {
-                setUrlDirty(true)
+                urlDirty.current = true
                 setPublicURL(e.target.value)
               }}
               onBlur={() => void saveURL()}
             />
-            <Button type="button" size="xs" variant="outline" onClick={() => void saveURL()}>
+            <Button type="button" size="xs" variant="outline" disabled={savingURL} onClick={() => void saveURL()}>
               Save
             </Button>
           </div>
         </div>
-        <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
-          <div className="text-muted-foreground">Log retention</div>
-          <div className="flex items-center justify-end gap-2">
+        <div className="grid grid-cols-1 items-center gap-2 px-6 py-3 text-sm sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
+          <label htmlFor="settings-log-retention" className="text-muted-foreground">Log retention</label>
+          <div className="flex items-center gap-2 sm:justify-end">
             <input
+              id="settings-log-retention"
+              disabled={savingLogs}
               type="number"
               min={1}
               max={90}
               className="w-20 rounded-md border border-border bg-background px-2 py-1 text-sm"
               value={days}
-              onChange={(e) => setDays(Number(e.target.value) || 7)}
+              onChange={(e) => { logsDirty.current = true; setDays(Number(e.target.value) || 7) }}
               onBlur={() => void saveDays(days)}
             />
             <span className="text-muted-foreground">days</span>
           </div>
         </div>
-        <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4 px-6 py-3 text-sm">
-          <div className="text-muted-foreground">History retention</div>
-          <div className="flex items-center justify-end gap-2">
+        <div className="grid grid-cols-1 items-center gap-2 px-6 py-3 text-sm sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
+          <label htmlFor="settings-history-retention" className="text-muted-foreground">History retention</label>
+          <div className="flex items-center gap-2 sm:justify-end">
             <input
+              id="settings-history-retention"
+              disabled={savingHistory}
               type="number"
               min={1}
               max={3650}
               className="w-20 rounded-md border border-border bg-background px-2 py-1 text-sm"
               value={historyDays}
-              onChange={(e) => setHistoryDays(clampHistoryDays(Number(e.target.value)))}
+              onChange={(e) => { historyDirty.current = true; setHistoryDays(clampHistoryDays(Number(e.target.value))) }}
               onBlur={() => void saveHistoryDays(historyDays)}
             />
             <span className="text-muted-foreground">days</span>

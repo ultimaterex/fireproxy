@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"fireproxy/agent/internal/agentevents"
+	agentalarm "fireproxy/agent/internal/alarmarchive"
 	"fireproxy/agent/internal/collect"
 	"fireproxy/agent/internal/config"
 	agentevent "fireproxy/agent/internal/eventread"
@@ -25,6 +26,7 @@ import (
 	"fireproxy/agent/internal/update"
 	"fireproxy/agent/internal/wsclient"
 	"fireproxy/pkg/agentws"
+	"fireproxy/pkg/alarmarchive"
 	"fireproxy/pkg/eventread"
 	"fireproxy/pkg/flowread"
 	"fireproxy/pkg/scantasks"
@@ -138,6 +140,9 @@ func main() {
 		},
 		ReadEvents: func(ctx context.Context, q eventread.Query) (eventread.Snapshot, error) {
 			return eventread.Capture(ctx, &agentevent.Redis{Client: gr.Client}, q, time.Now())
+		},
+		ReadAlarmArchive: func(ctx context.Context) (alarmarchive.Snapshot, error) {
+			return alarmarchive.Capture(ctx, &agentalarm.Redis{Client: gr.Client}, time.Now())
 		},
 		ReadScanTasks: func(ctx context.Context) (scantasks.Snapshot, error) {
 			return scantasks.Capture(ctx, &agentscan.Redis{Client: gr.Client}, time.Now())

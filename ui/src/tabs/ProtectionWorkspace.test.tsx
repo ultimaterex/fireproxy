@@ -70,3 +70,50 @@ describe('read-only queue and protection posture', () => {
     expect(html).toContain('Region hidden')
   })
 })
+
+it('labels MSP counts and flags as cached reports without claiming outcomes', () => {
+  const html = renderToStaticMarkup(<ProtectionContent view={{ ...view, msp_reported: { create: 0, ignore: 162, review: 103, fire_ai: true, alarm_apply: [{ id: 'default', state: 'ready' }] } }} section="protect" />)
+  expect(html).toContain('Cached MSP-reported fields')
+  expect(html).toContain('>103<')
+  expect(html).toContain('period, freshness and count definitions are unknown')
+  expect(html).toContain('does not establish entitlement or active processing')
+  expect(html).toContain('do not establish an applied configuration or review outcome')
+})
+
+it('describes retained block buckets as distinct bounded observations', () => {
+ const html = renderToStaticMarkup(<ProtectionContent view={{ ...view, recent_block_stats: { omitted: 1, buckets: [{ timestamp: 1700000000, duration: 86400, entries: [{ kind: 'block::country', devices: 2, sample_records: 5 }] }] } }} section="protect" />)
+ expect(html).toContain('Reported retained block buckets')
+ expect(html).toContain('not block totals and not additive across buckets')
+ expect(html).toContain('example records 5')
+ expect(html).toContain('1 malformed, unsupported or excess')
+})
+
+it('presents router bridge STP without claiming complete topology and hides port names in anonymity mode', () => {
+ const x: ProtectionView = { ...view, router_bridge_stp: { ports: [{ interface: 'private0', role: 'root', state: 'forwarding' }], omitted: 0 } }
+ const html = renderToStaticMarkup(<ProtectionContent view={x} section="protect" />)
+ expect(html).toContain('Router-reported bridge STP')
+ expect(html).toContain('absence does not establish healthy or disabled STP')
+ expect(html).toContain('private0')
+ const anonymous = renderToStaticMarkup(<ProtectionContent view={x} section="protect" anon={createAnon('anonymous-123456789')} />)
+ expect(anonymous).not.toContain('private0')
+ expect(anonymous).toContain('Port 1')
+})
+
+it('labels DAP state event counts as observations rather than outcomes', () => {
+ const html=renderToStaticMarkup(<ProtectionContent section="protect" view={{ ...view, dap_state_events: { reported: 2, optimizing: 1, learning: 1, disabled: 0, not_applicable: 0, unknown: 0, omitted: 0 } }} />)
+ expect(html).toContain('Latest reported DAP state labels')
+ expect(html).toContain('not a complete device population')
+ expect(html).toContain('successful optimization or effective protection')
+})
+
+it('hides reported block example identifiers in anonymity mode', () => {
+ const x: ProtectionView = { ...view, recent_block_stats: { omitted: 0, buckets: [{ timestamp: 1700000000, duration: 86400, entries: [{ kind: 'block::country', sample_records: 1, samples_omitted: 0, samples: [{ device: '02:00:00:00:00:01', destination: 'example.test' }] }] }] } }
+ const privateHTML=renderToStaticMarkup(<ProtectionContent view={x} section="protect" />)
+ expect(privateHTML).toContain('example.test')
+ const anonymous=renderToStaticMarkup(<ProtectionContent view={x} section="protect" anon={createAnon('anonymous-123456789')} />)
+ expect(anonymous).not.toContain('example.test')
+ expect(anonymous).not.toContain('02:00:00:00:00:01')
+ expect(anonymous).toContain('Example identifiers are hidden')
+})
+
+it('labels a false boot marker without claiming a live health check',()=>{const html=renderToStaticMarkup(<ProtectionContent section="protect" view={{...view,boot_complete:false}} />);expect(html).toContain('Not reported complete');expect(html).toContain('not a current health check')})

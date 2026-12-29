@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import {
   ChevronDown,
   ChevronLeft,
@@ -303,6 +304,13 @@ export function RulesTab({
   const query = anon ? anonymousQuery : privateQuery
   const setQuery = anon ? setAnonymousQuery : setPrivateQuery
   const [sheet, setSheet] = useState<Sheet>(null)
+  const addRuleTrigger = useRef<HTMLButtonElement>(null)
+  const returnToAddRule = useRef(false)
+  useEffect(() => {
+    if (sheet || !returnToAddRule.current) return
+    returnToAddRule.current = false
+    if (document.activeElement === document.body || document.activeElement === document.documentElement) addRuleTrigger.current?.focus()
+  }, [sheet])
   const [storedRuleId, setSelectedRuleId] = useNavigationViewState('rules.selectedRuleId', '')
   const selectedRuleId = focusedRuleId ?? storedRuleId
   const setSelectedRule = (rule: FwAppRule | null) => { if (focusedRuleId && !rule) onCloseFocusedRule?.(); else setSelectedRuleId(rule?.id || '') }
@@ -578,6 +586,7 @@ export function RulesTab({
 
   const actions = (
     <ActionsMenu
+      addRuleTrigger={addRuleTrigger}
       caps={caps}
       exceptionCount={exceptions.length}
       dapCount={dapRules.length}
@@ -684,7 +693,7 @@ export function RulesTab({
                 : '__all__'
           }
           busy={busy}
-          onClose={() => setSheet(null)}
+          onClose={() => { returnToAddRule.current = true; setSheet(null) }}
           onCreated={async (scopeId) => {
             setSheet(null)
             await load()
@@ -770,13 +779,14 @@ export function RulesTab({
             <Badge variant="secondary">{hub.allowCount} allow</Badge>
             <Badge variant="destructive">{hub.blockCount} block</Badge>
             <span className="font-mono tabular-nums text-muted-foreground">
-              {fmtHits(hub.allowHits)} ({allowPct}%) / {fmtHits(hub.blockHits)} ({blockPct}%)
+              {fmtHits(hub.allowHits)} ({hitDenom > 0 ? `${allowPct}%` : '—'}) / {fmtHits(hub.blockHits)} ({hitDenom > 0 ? `${blockPct}%` : '—'})
             </span>
           </div>
           <div className="flex h-2 overflow-hidden rounded-full bg-muted">
             <div className="h-full bg-foreground/60" style={{ width: `${allowBar}%` }} />
             <div className="h-full bg-destructive/80" style={{ width: `${blockBar}%` }} />
           </div>
+          <p className="text-xs text-muted-foreground">Percentages compare allow and block hits only; the total includes other rule types.</p>
         </CardContent>
       </Card>
 
@@ -857,6 +867,7 @@ export function RulesTab({
 }
 
 function ActionsMenu({
+  addRuleTrigger,
   caps,
   exceptionCount,
   dapCount,
@@ -865,6 +876,7 @@ function ActionsMenu({
   onActiveProtect,
   onEmergency,
 }: {
+  addRuleTrigger: RefObject<HTMLButtonElement | null>
   caps: Record<string, boolean>
   exceptionCount: number
   dapCount: number
@@ -875,7 +887,7 @@ function ActionsMenu({
 }) {
   return (
     <div className="flex items-center">
-      <Button type="button" size="sm" className="rounded-r-none" onClick={onAdd}>
+      <Button ref={addRuleTrigger} type="button" size="sm" className="rounded-r-none" onClick={onAdd}>
         <Plus className="size-3.5" />
         Add Rule
       </Button>
@@ -1047,7 +1059,7 @@ function RulesCompact({
                     type="button"
                     onClick={() => onSelect(r)}
                     className={cn(
-                      'flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm hover:bg-muted/40',
+                      'grid w-full grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-left text-sm hover:bg-muted/40 sm:flex sm:items-center',
                       r.disabled && 'opacity-50',
                     )}
                   >
@@ -1059,7 +1071,7 @@ function RulesCompact({
                     <span className="hidden text-xs text-muted-foreground md:inline">
                       {metaLine(r)}
                     </span>
-                    <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                    <span className="col-start-2 min-w-0 font-mono text-xs tabular-nums text-muted-foreground [overflow-wrap:anywhere]">
                       {fmtHitBadge(r)}
                     </span>
                   </button>
@@ -1214,6 +1226,7 @@ function AddRuleFrame({
   onForm: () => void
   children: ReactNode
 }) {
+  const heading = useRecordHeadingFocus(screen)
   const extra =
     screen === 'match'
       ? 'Matching'
@@ -1226,6 +1239,7 @@ function AddRuleFrame({
             : null
   return (
     <div className="space-y-4">
+      <h1 ref={heading} tabIndex={-1} className="sr-only">{extra ? `Add rule: ${extra}` : 'Add rule'}</h1>
       <Breadcrumb
         items={[
           { label: 'Rules', onClick: onClose },
@@ -1542,6 +1556,10 @@ function AddRuleSheet({
     if (!next) return
     setMatchId(next.id)
     setPickerQuery('')
+    if (next.id === matchId) {
+      setScreen(next.id === 'country' ? 'country' : next.id === 'device' ? 'deviceTarget' : 'form')
+      return
+    }
     if (next.id === 'category') {
       setTarget(SYSTEM_CATEGORIES[0].id)
       setScreen('form')
@@ -1730,6 +1748,7 @@ function AddRuleSheet({
                   <button
                     key={m.id}
                     type="button"
+                    aria-pressed={selected}
                     className={cn(
                       'flex h-[4.5rem] flex-col items-start justify-between rounded-md border p-3 text-left text-sm',
                       selected ? 'border-primary bg-muted' : 'hover:bg-muted/60',
@@ -1763,6 +1782,7 @@ function AddRuleSheet({
           {showAllOn ? (
             <button
               type="button"
+              aria-pressed={on === '__all__'}
               className={cn(
                 'rounded-md border p-3 text-left text-sm',
                 on === '__all__' ? 'border-primary bg-muted' : 'hover:bg-muted/60',
@@ -1775,6 +1795,7 @@ function AddRuleSheet({
           {showCustomOn ? (
             <button
               type="button"
+              aria-pressed={on === '__custom__'}
               className={cn(
                 'rounded-md border p-3 text-left text-sm',
                 on === '__custom__' ? 'border-primary bg-muted' : 'hover:bg-muted/60',
@@ -1830,6 +1851,7 @@ function AddRuleSheet({
             })}
           </OnSection>
         ) : null}
+        {!showAllOn && !showCustomOn && !filteredUsers.length && !filteredGroups.length && !filteredDevices.length ? <p className="text-sm text-muted-foreground">No matching options.</p> : null}
       </div>,
     )
   }
@@ -1850,6 +1872,7 @@ function AddRuleSheet({
             <button
               key={c.id}
               type="button"
+              aria-pressed={target === c.id}
               className={cn(
                 'flex w-full items-center gap-2 border-b px-3 py-2 text-left text-sm last:border-b-0',
                 target === c.id ? 'bg-muted' : 'hover:bg-muted/60',
@@ -1865,6 +1888,7 @@ function AddRuleSheet({
             </button>
           ))}
         </div>
+        {!filteredCountries.length ? <p className="text-sm text-muted-foreground">No matching regions.</p> : null}
       </div>,
     )
   }
@@ -1880,7 +1904,7 @@ function AddRuleSheet({
           onChange={(e) => setPickerQuery(e.target.value)}
           autoFocus
         />
-        <OnSection label="Devices">
+        {targetDevices.length ? <OnSection label="Devices">
           {targetDevices.map((d) => {
             const value = d.mac.toUpperCase()
             return (
@@ -1895,7 +1919,7 @@ function AddRuleSheet({
               />
             )
           })}
-        </OnSection>
+        </OnSection> : <p className="text-sm text-muted-foreground">No matching devices.</p>}
       </div>,
     )
   }
@@ -1912,6 +1936,7 @@ function AddRuleSheet({
               type="button"
               size="sm"
               variant={action === a.id ? 'default' : 'outline'}
+              aria-pressed={action === a.id}
               disabled={!caps[a.cap]}
               title={!caps[a.cap] ? `${a.label} creation is unavailable` : undefined}
               onClick={() => onAction(a.id)}
@@ -2038,6 +2063,7 @@ function OnRow({
   return (
     <button
       type="button"
+      aria-pressed={selected}
       className={cn(
         'flex w-full items-center justify-between border-b px-3 py-2 text-left text-sm last:border-b-0',
         selected ? 'bg-muted' : 'hover:bg-muted/60',

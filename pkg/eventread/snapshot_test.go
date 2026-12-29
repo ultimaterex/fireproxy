@@ -80,6 +80,32 @@ func TestCaptureActivityAppliesSourceHiddenRuleAfterFullAcquisition(t *testing.T
 	}
 }
 
+func TestScanActionEventsRemainBoundedAndDoNotExposeTaskLabels(t *testing.T) {
+	raw := rawEvents("system", 2)
+	raw.Rows = []Member{
+		{Score: 1500000, Value: `{"ts":1500000,"event_type":"action","action_type":"weak_password_scan_start","action_value":1,"labels":{"key":"PRIVATE-TARGET","trigger":"manual","numOfHosts":1}}`},
+		{Score: 1500000, Value: `{"ts":1500000,"event_type":"action","action_type":"weak_password_scan_complete","action_value":1,"labels":{"key":"PRIVATE-TARGET","numOfWeakPasswords":3,"duration":10}}`},
+	}
+	snapshot, err := Capture(context.Background(), &fakeReader{raw: raw}, retainedQuery("system"), time.Unix(2001, 0))
+	if err != nil || len(snapshot.Records) != 2 || snapshot.Coverage != "retained-members" {
+		t.Fatalf("capture failed: %+v, %v", snapshot, err)
+	}
+	kinds := map[string]bool{}
+	for _, row := range snapshot.Records {
+		if row.Category != "action" || row.Value == nil || *row.Value != 1 {
+			t.Fatalf("unexpected action: %+v", row)
+		}
+		kinds[row.Kind] = true
+	}
+	if !kinds["weak_password_scan_start"] || !kinds["weak_password_scan_complete"] {
+		t.Fatalf("scan actions not preserved: %v", kinds)
+	}
+	encoded, err := json.Marshal(snapshot)
+	if err != nil || strings.Contains(string(encoded), "PRIVATE-TARGET") || strings.Contains(string(encoded), "numOfWeakPasswords") || strings.Contains(string(encoded), "labels") {
+		t.Fatalf("raw scan labels exposed: %s, %v", encoded, err)
+	}
+}
+
 func TestCaptureWindowCompletenessDoesNotInferHistoricalCoverage(t *testing.T) {
 	for _, source := range []string{"system", "activity"} {
 		raw := rawEvents(source, 1)

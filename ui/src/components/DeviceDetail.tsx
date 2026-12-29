@@ -1,6 +1,10 @@
+import { DeviceNeighbors } from '@/components/DeviceNeighbors'
+import { DeviceRemoteNeighbors } from '@/components/DeviceRemoteNeighbors'
+import { DeviceAppUsage } from '@/components/DeviceAppUsage'
+import { DeviceBillingUsage } from '@/components/DeviceBillingUsage'
 import { useHostPolicySafety } from '@/lib/host-policy-safety'
-import { confirmsHostPolicy, isHostPolicy } from '@/lib/host-policy'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { confirmsHostPolicy, hostPolicyGroup, isHostPolicy } from '@/lib/host-policy'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 import { DeviceTrafficCard, DeviceProtectionSummary } from '@/components/DeviceActivity'
@@ -8,6 +12,7 @@ import { DeviceDestinationsCard } from '@/components/DeviceDestinations'
 import { ReportedDevicePorts } from '@/components/ReportedDevicePorts'
 import { protectionOverrideLabel, type ProtectionService } from '@/lib/protection-scopes'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import { DeviceIcon } from '@/components/DeviceIcon'
 import { Flag } from '@/components/Flag'
 import { ContentSkeleton } from '@/components/Skeleton'
@@ -111,6 +116,7 @@ export function DeviceDetail({
   onOpenProtectionScope?: (service: ProtectionService) => void
   policyInputs?: ReactNode
 }) {
+  const heading = useRecordHeadingFocus(device.mac)
   const [sectionValue, setSection] = useNavigationViewState('device.section', 'activity')
   const section = ['protection', 'details'].includes(sectionValue) ? sectionValue : 'activity'
   const online = deviceOnline(
@@ -129,6 +135,17 @@ export function DeviceDetail({
   )
   const [renaming, setRenaming] = useState(false)
   const [editingDNS, setEditingDNS] = useState(false)
+  const renameTrigger = useRef<HTMLButtonElement>(null)
+  const dnsTrigger = useRef<HTMLButtonElement>(null)
+  const pendingEditFocus = useRef<'rename' | 'dns' | null>(null)
+  useEffect(() => {
+    const pending = pendingEditFocus.current
+    if (!pending || (pending === 'rename' ? renaming : editingDNS)) return
+    pendingEditFocus.current = null
+    if (document.activeElement === document.body || document.activeElement === document.documentElement) {
+      (pending === 'rename' ? renameTrigger : dnsTrigger).current?.focus()
+    }
+  }, [renaming, editingDNS])
   const [draftName, setDraftName] = useState(device.name)
   const [draftDNS, setDraftDNS] = useState(() => dnsHostnameLabel(device.local_domain ?? '', suffix))
   const [pushUnifi, setPushUnifi] = useState(false)
@@ -157,7 +174,7 @@ export function DeviceDetail({
     if (fromApp && fromApp !== t.id) return fromApp
     return t.name || id
   }
-  const selectedGroupId = hostPol?.tags?.[0] ?? device.tag_ids?.[0] ?? ''
+  const selectedGroupId = hostPolicyGroup(hostPol, device.tag_ids)
 
   const unifiPushAvailable =
     !!unifi?.enabled && unifi.status === 'ok' && !!unifi.name_sync_enabled
@@ -222,6 +239,9 @@ export function DeviceDetail({
     setRenaming(true)
   }
 
+  function closeRename() { pendingEditFocus.current = 'rename'; setRenaming(false) }
+  function closeDNS() { pendingEditFocus.current = 'dns'; setEditingDNS(false) }
+
   function startDNS() {
     setRenaming(false)
     setDraftDNS(displayDomain)
@@ -280,7 +300,7 @@ export function DeviceDetail({
       }
       const next = body.name || name
       setDisplayName(next)
-      setRenaming(false)
+      closeRename()
       onRenamed?.(device.mac, next)
       setToast(body.unifi_warning ? `Renamed · ${body.unifi_warning}` : 'Renamed')
     } catch {
@@ -310,7 +330,7 @@ export function DeviceDetail({
       }
       const next = dnsHostnameLabel(body.hostname ?? hostname, suffix)
       setDisplayDomain(next)
-      setEditingDNS(false)
+      closeDNS()
       onDNSUpdated?.(device.mac, next)
       setToast('Saved')
     } catch {
@@ -423,7 +443,7 @@ export function DeviceDetail({
             <DeviceIcon type={device.type || (wireless ? 'phone' : undefined)} className="size-6 text-[#027BFF]" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{displayName}</div>
+            <h1 ref={heading} tabIndex={-1} className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{displayName}</h1>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
               <span className="min-w-0 font-mono [overflow-wrap:anywhere]">{device.mac}</span>
               {device.ip ? <span className="min-w-0 font-mono [overflow-wrap:anywhere]">{device.ip}</span> : null}
@@ -436,7 +456,7 @@ export function DeviceDetail({
             </span>
             {controlReady ? (
               <>
-                <Button type="button" size="sm" variant="outline" disabled={renaming} onClick={startRename}>
+                <Button ref={renameTrigger} type="button" size="sm" variant="outline" disabled={renaming} onClick={startRename}>
                   Rename
                 </Button>
                 <Button type="button" size="sm" variant="outline" disabled={wakeBusy} onClick={wake}>
@@ -460,7 +480,7 @@ export function DeviceDetail({
               disabled={renameBusy}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') void saveRename()
-                if (e.key === 'Escape') setRenaming(false)
+                if (e.key === 'Escape') closeRename()
               }}
             />
             {unifiPushAvailable ? (
@@ -478,7 +498,7 @@ export function DeviceDetail({
                 size="sm"
                 variant="ghost"
                 disabled={renameBusy}
-                onClick={() => setRenaming(false)}
+                onClick={closeRename}
               >
                 Cancel
               </Button>
@@ -492,6 +512,10 @@ export function DeviceDetail({
         : null}
 
       <DeviceTrafficCard timeZone={timeZone} showHistory={section === 'activity'} history={device.traffic_24h} upload={device.upload} download={device.download} periodKnown={trafficSource === 'agent'} />
+      {section === 'activity' && writesAllowed ? <DeviceNeighbors key={`neighbors:${device.mac}`} mac={device.mac} timeZone={timeZone} /> : null}
+      {section === 'activity' && writesAllowed ? <DeviceRemoteNeighbors key={`remote-neighbors:${device.mac}`} mac={device.mac} timeZone={timeZone} /> : null}
+      {section === 'activity' && writesAllowed ? <DeviceAppUsage key={`app:${device.mac}`} mac={device.mac} timeZone={timeZone} /> : null}
+      {section === 'activity' && writesAllowed ? <DeviceBillingUsage key={`billing:${device.mac}`} mac={device.mac} timeZone={timeZone} /> : null}
       {section === 'activity' && onOpenFlows ? <div><Button size="sm" variant="secondary" onClick={onOpenFlows}>Explore device flows</Button></div> : null}
       <div className="grid grid-cols-3 gap-1 rounded-lg border p-1 sm:flex" role="group" aria-label="Device sections">
         {(['activity', 'protection', 'details'] as const).map((tab) => <Button key={tab} type="button" className="min-w-0 text-xs transition-colors sm:text-sm" variant={section === tab ? 'secondary' : 'ghost'} size="sm" aria-pressed={section === tab} onClick={() => setSection(tab)}>{tab[0].toUpperCase() + tab.slice(1)}</Button>)}
@@ -519,7 +543,7 @@ export function DeviceDetail({
                           disabled={dnsBusy}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') void saveDNS()
-                            if (e.key === 'Escape') setEditingDNS(false)
+                            if (e.key === 'Escape') closeDNS()
                           }}
                         />
                         {suffix ? (
@@ -534,13 +558,14 @@ export function DeviceDetail({
                         size="xs"
                         variant="ghost"
                         disabled={dnsBusy}
-                        onClick={() => setEditingDNS(false)}
+                        onClick={closeDNS}
                       >
                         Cancel
                       </Button>
                     </div>
                   ) : controlReady ? (
                     <button
+                      ref={dnsTrigger}
                       type="button"
                       className="[overflow-wrap:anywhere] text-left font-medium hover:text-[#027BFF]"
                       onClick={startDNS}

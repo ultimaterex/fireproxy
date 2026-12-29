@@ -1,0 +1,3 @@
+import { expect,it } from 'vitest'
+import { isLinkedDomains, plausibleIP } from './linked-domains'
+it('validates a bounded response tied to the requested IP',()=>{const v={target:'192.0.2.1',source_rows:2,omitted:1,captured_at:1700000000,domains:['example.test']};expect(isLinkedDomains(v,v.target)).toBe(true);expect(isLinkedDomains(v,'192.0.2.2')).toBe(false);expect(isLinkedDomains({...v,source_rows:1},v.target)).toBe(false);expect(isLinkedDomains({...v,domains:['invalid name']},v.target)).toBe(false);expect(plausibleIP('192.0.2.1')).toBe(true);expect(plausibleIP('example.test')).toBe(false)})

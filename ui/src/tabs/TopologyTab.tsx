@@ -214,8 +214,8 @@ function TopologyContent({
   }
 
   return (
-    <div className={cn('space-y-4', mode === 'vrack' ? 'w-full min-w-0' : 'w-max min-w-full')}>
-      <div className="flex items-center gap-3">
+    <div className="w-full min-w-0 space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-lg font-semibold tracking-tight">Topology</h1>
         <div className="inline-flex rounded-md border p-0.5">
           <button
@@ -241,8 +241,9 @@ function TopologyContent({
         ) : null}
       </div>
 
-      <Card className="gap-0 py-0">
-        <CardContent className="overflow-x-auto px-6 py-6">
+      <Card className="min-w-0 gap-0 py-0">
+        <p className="px-6 pt-4 text-xs text-muted-foreground sm:hidden">Scroll horizontally to see the full diagram.</p>
+        <CardContent className="min-w-0 overflow-x-auto px-6 py-6" role="region" aria-label="Topology diagram" tabIndex={0}>
           {mode === 'vrack' ? (
             <VRack
               box={view.box}

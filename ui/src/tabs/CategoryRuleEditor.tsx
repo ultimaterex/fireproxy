@@ -1,5 +1,6 @@
 import { isRuleConfigView, ruleConfigConfirmed } from '@/lib/rule-config-read'
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -20,6 +21,7 @@ export function CategoryRuleEditor({ id, anon, timeZone }: { id: string; anon: A
  const [needsReload, setNeedsReload] = useState(false)
  const [revision, setRevision] = useState(0)
  const reviewFocus = useInlineReviewFocus(review)
+ const heading = useRecordHeadingFocus(id)
  const applying = useRef(false)
  const anonymous = !!anon
  const path = `/v1/fw-app/protection/categories/rules/${encodeURIComponent(id)}/config`
@@ -59,7 +61,7 @@ export function CategoryRuleEditor({ id, anon, timeZone }: { id: string; anon: A
  }
  if (anonymous) return <p className="text-sm text-muted-foreground">Category rule editing is unavailable in anonymity mode.</p>
  return <div {...reviewFocus} className="space-y-3">
-  <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Edit category rule</h1><Button size="sm" variant="secondary" title="Reload discards the current draft" disabled={loading || saving} onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
+  <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={-1} className="text-lg font-semibold">Edit category rule</h1><Button size="sm" variant="secondary" title="Reload discards the current draft" disabled={loading || saving} onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
   <p className="text-xs text-muted-foreground">Notes and recurring schedule for this existing category block rule. Category, matching, scope, expiry and pause state are retained. Stored readback does not verify effective filtering.</p>
   {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
   {loading && !view ? <ContentSkeleton label="Loading category rule" rows={3} /> : view ? <>

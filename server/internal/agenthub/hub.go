@@ -25,6 +25,7 @@ const catalogWait = 90 * time.Second
 
 // AgentInfo is last-known agent presence.
 type AgentInfo struct {
+	AlarmArchiveV1        bool   `json:"alarm_archive_v1,omitempty"`
 	CatalogCorrelationV1  bool   `json:"catalog_correlation_v1,omitempty"`
 	LogFetchCorrelationV1 bool   `json:"log_fetch_correlation_v1,omitempty"`
 	EventSourceIdentityV1 bool   `json:"event_source_identity_v1,omitempty"`
@@ -44,9 +45,11 @@ type AgentInfo struct {
 
 // Hub manages one agent WebSocket and log ingest.
 type Hub struct {
-	Auth    auth.AgentVerifier
-	Persist *store.Persist
-	Package *agentpkg.Package
+	alarmArchiveMu      sync.Mutex
+	alarmArchivePending *alarmArchivePending
+	Auth                auth.AgentVerifier
+	Persist             *store.Persist
+	Package             *agentpkg.Package
 	// PublicOrigin is AUTH_PUBLIC_ORIGIN for WebSocket CheckOrigin.
 	PublicOrigin string
 	// PublicBase resolves the URL prefix for agent.update downloads.
@@ -143,6 +146,7 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	h.info.SourceIdentityV1 = false
 	h.info.EventSnapshotV1 = false
 	h.info.ScanTasksV1 = false
+	h.info.AlarmArchiveV1 = false
 	c.SetReadLimit(flowread.MaxTransportBytes)
 	h.online = true
 	h.info.Online = true
@@ -171,6 +175,7 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		h.failFlow(c)
 		h.failEvent(c)
 		h.failScanTasks(c)
+		h.failAlarmArchive(c)
 		h.failSourceIdentity(c)
 		h.failFetch(c, "agent_offline")
 		h.failCatalog(c, "agent_offline")
@@ -193,6 +198,10 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		case agentws.TypeEventResult:
 			if env.EventResult != nil {
 				h.acceptEvent(c, env.EventResult)
+			}
+		case agentws.TypeAlarmArchiveResult:
+			if env.AlarmArchiveResult != nil {
+				h.acceptAlarmArchive(c, env.AlarmArchiveResult)
 			}
 		case agentws.TypeScanTasksResult:
 			if env.ScanTasksResult != nil {
@@ -287,6 +296,7 @@ func (h *Hub) onHello(c *websocket.Conn, hello *agentws.Hello) {
 	h.info.SourceIdentityV1 = hello != nil && hello.SourceIdentityV1
 	h.info.EventSnapshotV1 = hello != nil && hello.EventSnapshotV1
 	h.info.ScanTasksV1 = hello != nil && hello.ScanTasksV1
+	h.info.AlarmArchiveV1 = hello != nil && hello.AlarmArchiveV1
 	h.info.LastSeen = time.Now().Unix()
 	if hello != nil {
 		h.info.Host = hello.Host

@@ -1,4 +1,5 @@
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -8,6 +9,7 @@ import { api } from '@/lib/api'
 import { DDNS_FIELDS, isDDNSConfigView, ddnsPatchConfirmed, ddnsDraftChanges, initialDDNSDraft, type DDNSConfigView, type DDNSDraft, type DDNSField } from '@/lib/ddns-config'
 
 export function DDNSConfigEditor({ anon }: { anon: Anon | null }) {
+  const heading = useRecordHeadingFocus('ddns-editor')
   const [view, setView] = useState<DDNSConfigView | null>(null)
   const [draft, setDraft] = useState<DDNSDraft>({ enabled: '', v4_enabled: '', v6_enabled: '', wan: 'keep', clearAddressOverride: false })
   const [busy, setBusy] = useState(true)
@@ -57,7 +59,7 @@ export function DDNSConfigEditor({ anon }: { anon: Anon | null }) {
   }
   if (anonymous) return <p className="text-sm text-muted-foreground">DDNS editing is unavailable in anonymity mode.</p>
   return <div {...reviewFocus} className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Edit DDNS publication policy</h1><Button size="sm" variant="secondary" disabled={busy || saving} title="Reload discards the current draft" onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={-1} className="text-lg font-semibold">Edit DDNS publication policy</h1><Button size="sm" variant="secondary" disabled={busy || saving} title="Reload discards the current draft" onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
     <p className="text-xs text-muted-foreground">Global publication policy. WAN selection stays unchanged unless explicitly selected. Hostname and other settings are retained. Unspecified states stay unspecified until explicitly changed.</p>
     {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
     {busy && !view ? <ContentSkeleton label="Loading DDNS policy" rows={3} /> : view ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">

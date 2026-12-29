@@ -1,4 +1,5 @@
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -25,6 +26,7 @@ export function resolverDraftChanges(view: DoHResolverView, chosen: Set<string>)
 }
 
 export function DoHResolverEditor({ anon }: { anon: Anon | null }) {
+  const heading = useRecordHeadingFocus('doh-resolvers')
   const [view, setView] = useState<DoHResolverView | null>(null)
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
@@ -80,7 +82,7 @@ export function DoHResolverEditor({ anon }: { anon: Anon | null }) {
   }
   if (anon) return <p className="text-sm text-muted-foreground">Resolver editing is unavailable in anonymity mode.</p>
   return <div {...reviewFocus} className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">DoH resolver selection</h1><Button size="sm" variant="secondary" disabled={loading || saving} onClick={() => { setRevision(value => value + 1); setReview(false) }}>Reload configuration</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={-1} className="text-lg font-semibold">DoH resolver selection</h1><Button size="sm" variant="secondary" disabled={loading || saving} onClick={() => { setRevision(value => value + 1); setReview(false) }}>Reload configuration</Button></div>
     <p className="text-xs text-muted-foreground">Global resolver selection only. This does not enable DoH or change device/network policies, custom resolver definitions or the kill switch.</p>
     {failed ? <p role="status" className="text-sm text-destructive">Resolver configuration could not be loaded{view ? '; showing the previous response.' : '.'}</p> : null}
     {unsupported && view ? <p role="status" className="text-sm text-muted-foreground">Resolver reads are unavailable on this server; showing the previous response. Your draft is retained.</p> : null}

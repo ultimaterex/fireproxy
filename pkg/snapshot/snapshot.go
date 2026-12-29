@@ -3,18 +3,19 @@ package snapshot
 
 // Snapshot is one collection tick from fireproxy-agent.
 type Snapshot struct {
-	TS             int64                 `json:"ts"`
-	Host           string                `json:"host"`
-	Load           Load                  `json:"load"`
-	CPU            *CPU                  `json:"cpu,omitempty"`
-	DNSRestarts    int64                 `json:"dns_restarts"`
-	DNSSvcs        []DNSSvc              `json:"dns_svcs,omitempty"`
-	DNSBlocksDelta *int64                `json:"dns_blocks_delta,omitempty"`
-	Unbound        *Unbound              `json:"unbound,omitempty"`
-	Ifaces         map[string]IfaceStats `json:"ifaces"`
-	WAN            map[string]WANLink    `json:"wan"`
-	Disks          []Disk                `json:"disks,omitempty"`
-	NICMetrics     []NICMetric           `json:"nic_metrics,omitempty"`
+	TS                  int64                 `json:"ts"`
+	Host                string                `json:"host"`
+	Load                Load                  `json:"load"`
+	CPU                 *CPU                  `json:"cpu,omitempty"`
+	DNSRestarts         int64                 `json:"dns_restarts"`
+	DNSRestartsObserved *int64                `json:"dns_restarts_observed,omitempty"`
+	DNSSvcs             []DNSSvc              `json:"dns_svcs,omitempty"`
+	DNSBlocksDelta      *int64                `json:"dns_blocks_delta,omitempty"`
+	Unbound             *Unbound              `json:"unbound,omitempty"`
+	Ifaces              map[string]IfaceStats `json:"ifaces"`
+	WAN                 map[string]WANLink    `json:"wan"`
+	Disks               []Disk                `json:"disks,omitempty"`
+	NICMetrics          []NICMetric           `json:"nic_metrics,omitempty"`
 }
 
 // Disk is one filesystem mount (init fallback / optional agent).

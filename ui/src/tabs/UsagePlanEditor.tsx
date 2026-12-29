@@ -1,4 +1,5 @@
 import { useInlineReviewFocus } from '@/lib/inline-review-focus'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -10,6 +11,7 @@ import { UsageFeatureEditor } from '@/tabs/UsageFeatureEditor'
 import { isUsagePlanView, usagePlanConfirmed, initialUsagePlanDraft, usagePlanChanges, type PlanDraftScope, type UsagePlanDraft, type UsagePlanView } from '@/lib/usage-plan'
 
 export function UsagePlanEditor({ anon }: { anon: Anon | null }) {
+  const heading = useRecordHeadingFocus('usage-plan')
   const [view, setView] = useState<UsagePlanView | null>(null)
   const [draft, setDraft] = useState<UsagePlanDraft>({ total: '', day: '', wans: [] })
   const [busy, setBusy] = useState(true)
@@ -61,7 +63,7 @@ export function UsagePlanEditor({ anon }: { anon: Anon | null }) {
   if (anonymous) return <p className="text-sm text-muted-foreground">Billing plan editing is unavailable in anonymity mode.</p>
   const scopeFields = (name: string, values: PlanDraftScope, id: string | null, allowInheritance=true) => <div className="grid min-w-0 gap-3 sm:grid-cols-2"><h2 className="min-w-0 text-sm font-medium [overflow-wrap:anywhere] sm:col-span-2">{name}</h2><label className="space-y-1 text-sm"><span>Plan limit (bytes)</span><Input aria-label={`${name} limit bytes`} type="text" inputMode="numeric" placeholder="Unspecified" disabled={!!values.inheritTotal} value={values.total} onChange={event => update(id, 'total', event.target.value)} /></label><label className="space-y-1 text-sm"><span>Billing reset day</span><Input aria-label={`${name} reset day`} type="number" min={1} max={31} step={1} placeholder="Unspecified" disabled={!!values.inheritDay} value={values.day} onChange={event => update(id, 'day', event.target.value)} /></label>{id!=null&&allowInheritance?<><label className="flex items-start gap-2 text-sm"><input type="checkbox" aria-label={`${name} use global limit`} checked={!!values.inheritTotal} onChange={event=>setDraft(current=>({...current,wans:current.wans.map(wan=>wan.id===id?{...wan,inheritTotal:event.target.checked}:wan)}))}/><span>Use global plan limit</span></label><label className="flex items-start gap-2 text-sm"><input type="checkbox" aria-label={`${name} use global reset day`} checked={!!values.inheritDay} onChange={event=>setDraft(current=>({...current,wans:current.wans.map(wan=>wan.id===id?{...wan,inheritDay:event.target.checked}:wan)}))}/><span>Use global reset day</span></label></>:null}</div>
   return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Edit WAN billing plan</h1><Button size="sm" variant="secondary" disabled={busy || saving} title="Reload discards the current draft" onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={-1} className="text-lg font-semibold">Edit WAN billing plan</h1><Button size="sm" variant="secondary" disabled={busy || saving} title="Reload discards the current draft" onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
     <p className="text-xs text-muted-foreground">Global defaults and WAN overrides. Limits use exact bytes: 1 GB = 1,000,000,000 bytes. Reset days use the box timezone. Unspecified settings and unrelated WAN fields are retained; The global plan feature is unchanged. Existing WAN alarm settings are retained unless explicitly edited. Newly added WAN entries keep alarms off. Use global removes only that WAN’s selected limit or reset-day override; other WAN settings are retained.</p>
     {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
     {view ? <p className="text-xs text-muted-foreground">Reported plan feature: {view.feature_enabled == null ? 'Unknown' : view.feature_enabled ? 'On' : 'Off'} · separate from configured limits</p> : null}

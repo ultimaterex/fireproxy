@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { api } from '@/lib/api'
+import { useRecordReturnFocus } from '@/lib/record-navigation-focus'
 import { anonymizeVPN, type Anon } from '@/lib/anonymity'
 import { fmtBytes, fmtRelative, netLabel } from '@/lib/format'
 import { managerKind, portChips, wanTypeLabel, type PortChip, type RouterPort } from '@/lib/ports'
@@ -80,6 +81,7 @@ export function NetworkTab({
   routerPorts = [],
   onOpenSettings,
 }: NetworkTabProps) {
+  const { container, remember } = useRecordReturnFocus<HTMLDivElement>('network.settingsReturnFocus', true, true)
   const lans = network.filter((n) => managerKind(n) === 'lan').sort(lanOrder)
   const wans = network.filter((n) => managerKind(n) === 'wan')
   const [vpn, setVpn] = useState<VPNInventory | null>(null)
@@ -124,8 +126,8 @@ export function NetworkTab({
   }, [refreshKey, vpnRetry])
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold tracking-tight">Network</h1>{onOpenSettings ? <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => onOpenSettings('queue')}>Smart Queue</Button><Button size="sm" variant="secondary" onClick={() => onOpenSettings('services')}>Services</Button><Button size="sm" variant="secondary" onClick={() => onOpenSettings('ddns')}>DDNS</Button></div> : null}</div>
+    <div ref={container} className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold tracking-tight">Network</h1>{onOpenSettings ? <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" data-record-focus="queue" onClick={() => { remember('queue'); onOpenSettings('queue') }}>Smart Queue</Button><Button size="sm" variant="secondary" data-record-focus="services" onClick={() => { remember('services'); onOpenSettings('services') }}>Services</Button><Button size="sm" variant="secondary" data-record-focus="ddns" onClick={() => { remember('ddns'); onOpenSettings('ddns') }}>DDNS</Button></div> : null}</div>
       {networkState === 'error' && network.length > 0 ? <p role="status" className="text-sm text-muted-foreground">Network data could not be refreshed. Showing the last received interfaces.</p> : null}
 
       <Card className="gap-0 py-0">

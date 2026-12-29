@@ -401,3 +401,12 @@ describe('alarm privacy', () => {
     expect(anonymizeAlarms(A(), original)).toEqual(shown)
   })
 })
+
+it('hides public address maps and unsafe source interface labels in anonymity mode', () => {
+  const anon = A()
+  const box = anonymizeBox(anon, { name: 'router', public_ip: 'not-an-ip-private', public_ips: { 'private-interface-name': '8.8.4.4', 'private-hostname': 'not-an-ip-private' } })
+  expect(box.public_ip).toBe('Hidden')
+  expect(box.public_ips).toEqual({ 'WAN 1': anon.fakeIP('8.8.4.4'), 'WAN 2': 'Hidden' })
+  expect(JSON.stringify(box)).not.toContain('private-interface-name')
+  expect(JSON.stringify(box)).not.toContain('not-an-ip-private')
+})

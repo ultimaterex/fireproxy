@@ -160,7 +160,14 @@ func (c *LANClient) SendTo(ctx context.Context, creds Creds, mtype string, data 
 		return nil, fmt.Errorf("%w: %v", ErrLocalUnreach, err)
 	}
 	defer res.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 2<<20))
+	const maxControlResponse = 2 << 20
+	raw, readErr := io.ReadAll(io.LimitReader(res.Body, maxControlResponse+1))
+	if readErr != nil {
+		return nil, fmt.Errorf("local encipher response read failed: %w", readErr)
+	}
+	if len(raw) > maxControlResponse {
+		return nil, fmt.Errorf("local encipher response exceeds %d bytes", maxControlResponse)
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return nil, fmt.Errorf("local encipher HTTP %d: %s", res.StatusCode, formatEncipherErr(raw))
 	}

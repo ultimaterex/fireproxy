@@ -9,9 +9,11 @@ import { Card, CardContent } from '@/components/ui/card'
 import { api } from '@/lib/api'
 import type { Anon } from '@/lib/anonymity'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { useRecordHeadingFocus } from '@/lib/record-navigation-focus'
 import { regionScopeKey } from '@/lib/regions'
 import { queueCreationChanges, type QueueCreationView } from '@/lib/queue-create'
 export function QueueRuleCreate({ anon, onCreated }: { anon: Anon | null; onCreated: (id: string) => void }) {
+ const heading = useRecordHeadingFocus('queue-create')
  const [view,setView]=useState<QueueCreationView|null>(null),[busy,setBusy]=useState(true),[saving,setSaving]=useState(false),[review,setReview]=useState(false),[revision,setRevision]=useState(0),[message,setMessage]=useState('')
  const [needsReload,setNeedsReload]=useNavigationViewState('queueCreate.needsReload',false)
  const acknowledgeReload=useRef(false)
@@ -24,7 +26,7 @@ export function QueueRuleCreate({ anon, onCreated }: { anon: Anon | null; onCrea
  const apply=async()=>{if(!view||!review||!change?.valid||needsReload||busy||applying.current||anonymous)return;applying.current=true;setSaving(true);setNeedsReload(true);setMessage('');try{const response=await api('/v1/fw-app/queue/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(change.patch)});if(!response.ok){setMessage(response.status===409?'Inventory changed or a matching rule exists. Reload and inspect rules; draft retained.':response.status===400?'Check the match, exact scope and shaping values; draft retained.':'Creation outcome could not be confirmed. Reload and inspect rules before any further action.');return}const result=await response.json() as {rule?:{rule:{id:string}}};if(!creationConfirmed('queue',result,change.patch,view.rules.map(row=>row.rule.id)) || !result.rule?.rule?.id || !/^[0-9]{1,20}$/.test(result.rule.rule.id)){setNeedsReload(true);setMessage('Creation outcome could not be confirmed. Reload and inspect rules.');return}setTarget('');setReview(false);onCreated(result.rule.rule.id)}catch{setNeedsReload(true);setMessage('Creation outcome could not be confirmed. Reload and inspect rules before any further action.')}finally{applying.current=false;setSaving(false)}}
  if(anonymous)return <p className="text-sm text-muted-foreground">Queue creation is unavailable in anonymity mode.</p>
  return <div {...reviewFocus} className="space-y-3">
-  <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Create queue rule</h1><Button size="sm" variant="secondary" disabled={busy||saving} onClick={()=>{acknowledgeReload.current=true;setRevision(value=>value+1)}}>Reload creation inventory</Button></div>
+  <div className="flex flex-wrap items-center justify-between gap-2"><h1 ref={heading} tabIndex={-1} className="text-lg font-semibold">Create queue rule</h1><Button size="sm" variant="secondary" disabled={busy||saving} onClick={()=>{acknowledgeReload.current=true;setRevision(value=>value+1)}}>Reload creation inventory</Button></div>
   <p className="text-xs text-muted-foreground">Create one enabled QoS rule with a positive rate cap. Both connection directions are matched; upload/download selects the shaping direction. Smart Queue global settings are unchanged. Platform support, allocation limits and effective shaping are not verified by stored readback.</p>
   {needsReload?<p className="text-xs text-muted-foreground">Reload creation inventory explicitly and inspect existing rules before another creation. Returning here or changing match type does not clear this requirement.</p>:null}
   {message?<p role="status" className="text-sm text-muted-foreground">{message}</p>:null}

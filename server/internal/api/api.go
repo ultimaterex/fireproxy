@@ -33,6 +33,7 @@ type Server struct {
 	EventSnapshots       *eventcache.Store
 	eventSnapshotMu      sync.Mutex
 	ScanTasksSource      ScanTasksSource
+	AlarmArchiveSource   AlarmArchiveSource
 	FlowSource           FlowSnapshotSource
 	FlowSnapshots        *flowcache.Store
 	flowSnapshotMu       sync.Mutex
@@ -113,6 +114,10 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/fw-app/access", s.getFWAppAccess)
 	mux.HandleFunc("GET /v1/fw-app/events", s.getFWAppEvents)
 	mux.HandleFunc("GET /v1/fw-app/flows", s.getFWAppFlows)
+	mux.HandleFunc("GET /v1/fw-app/devices/{mac}/neighbors", s.getFWAppDeviceNeighbors)
+	mux.HandleFunc("GET /v1/fw-app/devices/{mac}/remote-neighbors", s.getFWAppDeviceRemoteNeighbors)
+	mux.HandleFunc("GET /v1/fw-app/devices/{mac}/app-time-usage", s.getFWAppDeviceAppUsage)
+	mux.HandleFunc("GET /v1/fw-app/devices/{mac}/usage", s.getFWAppDeviceUsage)
 	mux.HandleFunc("GET /v1/fw-app/usage", s.getFWAppUsage)
 	mux.HandleFunc("GET /v1/fw-app/usage/history", s.getFWAppUsageHistory)
 	mux.HandleFunc("GET /v1/fw-app/services", s.getFWAppNetworkServices)
@@ -122,6 +127,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/fw-app/ddns/dns-observation", s.getFWAppDDNSDNSObservation)
 	mux.HandleFunc("GET /v1/fw-app/ddns/authoritative-observation", s.getFWAppDDNSAuthority)
 	mux.HandleFunc("GET /v1/fw-app/alarms/msp", s.getFWAppMSPAlarms)
+	mux.HandleFunc("GET /v1/fw-app/protection/linked-domains", s.getFWAppLinkedDomains)
+	mux.HandleFunc("GET /v1/fw-app/protection/block-capture", s.getFWAppBlockCapture)
 	mux.HandleFunc("GET /v1/fw-app/protection", s.getFWAppProtection)
 	mux.HandleFunc("GET /v1/fw-app/queue/config", s.getFWAppQueueConfig)
 	mux.HandleFunc("PATCH /v1/fw-app/queue/config", s.patchFWAppQueueConfig)
@@ -145,6 +152,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/fw-app/protection/scopes", s.getFWAppProtectionScopes)
 	mux.HandleFunc("GET /v1/fw-app/protection/acl-match", s.getFWAppACLMatch)
 	mux.HandleFunc("GET /v1/fw-app/protection/scan-management", s.getFWAppScanManagement)
+	mux.HandleFunc("GET /v1/agent/alarm-archive/capabilities", s.getAlarmArchiveCapabilities)
+	mux.HandleFunc("GET /v1/agent/alarm-archive", s.getAgentAlarmArchive)
 	mux.HandleFunc("GET /v1/agent/scan-tasks/capabilities", s.getScanTasksCapabilities)
 	mux.HandleFunc("GET /v1/agent/scan-tasks", s.getAgentScanTasks)
 	mux.HandleFunc("POST /v1/fw-app/protection/scan-management", s.postFWAppScanManagement)

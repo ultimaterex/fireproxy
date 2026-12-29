@@ -1,6 +1,7 @@
 package agentws
 
 import (
+	"fireproxy/pkg/alarmarchive"
 	"fireproxy/pkg/eventread"
 	"fireproxy/pkg/flowread"
 	"fireproxy/pkg/scantasks"
@@ -12,6 +13,8 @@ const (
 	TypeSourceIdentityResult = "source_identity.result"
 	TypeEventRead            = "events.read"
 	TypeEventResult          = "events.result"
+	TypeAlarmArchiveRead     = "alarm_archive.read"
+	TypeAlarmArchiveResult   = "alarm_archive.result"
 	TypeScanTasksRead        = "scan_tasks.read"
 	TypeScanTasksResult      = "scan_tasks.result"
 	TypeFlowRead             = "flows.read"
@@ -33,6 +36,8 @@ const (
 )
 
 type Envelope struct {
+	AlarmArchiveRead     *AlarmArchiveRead     `json:"alarm_archive_read,omitempty"`
+	AlarmArchiveResult   *AlarmArchiveResult   `json:"alarm_archive_result,omitempty"`
 	SourceIdentityRead   *SourceIdentityRead   `json:"source_identity_read,omitempty"`
 	SourceIdentityResult *SourceIdentityResult `json:"source_identity_result,omitempty"`
 	EventRead            *EventRead            `json:"event_read,omitempty"`
@@ -56,6 +61,7 @@ type Envelope struct {
 }
 
 type Hello struct {
+	AlarmArchiveV1        bool   `json:"alarm_archive_v1,omitempty"`
 	CatalogCorrelationV1  bool   `json:"catalog_correlation_v1,omitempty"`
 	LogFetchCorrelationV1 bool   `json:"log_fetch_correlation_v1,omitempty"`
 	EventSourceIdentityV1 bool   `json:"event_source_identity_v1,omitempty"`
@@ -89,6 +95,15 @@ type EventResult struct {
 	Snapshot *eventread.Snapshot `json:"snapshot,omitempty"`
 	Error    string              `json:"error,omitempty"`
 }
+type AlarmArchiveRead struct {
+	ID string `json:"id"`
+}
+type AlarmArchiveResult struct {
+	ID       string                 `json:"id"`
+	Snapshot *alarmarchive.Snapshot `json:"snapshot,omitempty"`
+	Error    string                 `json:"error,omitempty"`
+}
+
 type ScanTasksRead struct {
 	ID string `json:"id"`
 }

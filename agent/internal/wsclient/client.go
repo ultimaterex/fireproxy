@@ -20,6 +20,7 @@ import (
 	"fireproxy/agent/internal/svclogs"
 	"fireproxy/agent/internal/update"
 	"fireproxy/pkg/agentws"
+	"fireproxy/pkg/alarmarchive"
 	"fireproxy/pkg/eventread"
 	"fireproxy/pkg/flowread"
 	"fireproxy/pkg/scantasks"
@@ -30,6 +31,9 @@ import (
 
 // Client maintains the agent WebSocket session.
 type Client struct {
+	ReadAlarmArchive      func(context.Context) (alarmarchive.Snapshot, error)
+	alarmArchiveMu        sync.Mutex
+	alarmArchiveBusy      bool
 	EventSourceIdentityV1 bool
 	ScanSourceIdentityV1  bool
 	ReadSourceIdentity    func(context.Context) (sourceidentity.Snapshot, error)
@@ -231,6 +235,7 @@ func (c *Client) session(ctx context.Context) error {
 			FlowSnapshotV1:        c.ReadFlows != nil,
 			EventSnapshotV1:       c.ReadEvents != nil,
 			ScanTasksV1:           c.ReadScanTasks != nil,
+			AlarmArchiveV1:        c.ReadAlarmArchive != nil,
 			Host:                  c.Host,
 			Version:               ver,
 			SelfUpdate:            c.SelfUpdate,
@@ -263,6 +268,10 @@ func (c *Client) session(ctx context.Context) error {
 			case agentws.TypeEventRead:
 				if env.EventRead != nil {
 					go c.readEvents(ctx, conn, *env.EventRead)
+				}
+			case agentws.TypeAlarmArchiveRead:
+				if env.AlarmArchiveRead != nil {
+					go c.readAlarmArchive(ctx, conn, *env.AlarmArchiveRead)
 				}
 			case agentws.TypeScanTasksRead:
 				if env.ScanTasksRead != nil {
@@ -500,6 +509,8 @@ func (c *Client) writeEnv(conn *websocket.Conn, env agentws.Envelope) error {
 		frameLimit = flowread.MaxTransportBytes
 	case agentws.TypeEventResult:
 		frameLimit = eventread.MaxTransportBytes + 4096
+	case agentws.TypeAlarmArchiveResult:
+		frameLimit = 256 * 1024
 	case agentws.TypeScanTasksResult:
 		frameLimit = scantasks.MaxTransportBytes
 	}

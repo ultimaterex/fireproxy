@@ -1,7 +1,13 @@
 import { expect, it } from 'vitest'
-import { confirmsHostPolicy, isHostPolicy } from './host-policy'
+import { confirmsHostPolicy, hostPolicyGroup, isHostPolicy } from './host-policy'
 const mac = '02:00:00:00:00:01'
 const policy = { mac, monitor: false, isolated: false, emergency: true, family: false, tags: ['20', '10'], known: { monitor: true, isolation: true, emergency: true, family: true, tags: true } }
+it('treats omitted known tags as an empty reported set rather than stale catalog membership', () => {
+  expect(hostPolicyGroup({ ...policy, tags: undefined }, ['stale'])).toBe('')
+  expect(hostPolicyGroup({ ...policy, tags: [] }, ['stale'])).toBe('')
+  expect(hostPolicyGroup(policy, ['stale'])).toBe('20')
+  expect(hostPolicyGroup({ ...policy, tags: undefined, known: {} }, ['stale'])).toBe('stale')
+})
 it('requires exact identity, field presence, value and implied emergency changes', () => {
   expect(confirmsHostPolicy(policy, mac, { emergency: true })).toBe(true)
   expect(confirmsHostPolicy({ ...policy, monitor: true }, mac, { emergency: true })).toBe(false)

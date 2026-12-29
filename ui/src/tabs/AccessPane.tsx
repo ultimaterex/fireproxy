@@ -1,6 +1,6 @@
 import { isAccessStatus, isAccessView, type AccessClient, type AccessView } from '@/lib/access'
 export type { AccessClient } from '@/lib/access'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { ContentSkeleton } from '@/components/Skeleton'
@@ -17,15 +17,22 @@ export function AccessPane({ timeZone }: { timeZone?: string }) {
   const [busy, setBusy] = useState(true)
   const [failed, setFailed] = useState(false)
   const [unsupported, setUnsupported] = useState(false)
+  const request = useRef<AbortController | null>(null)
   const [anonymous, setAnonymous] = useState(isAnonymityOn)
   useEffect(() => subscribeAnonymity(() => setAnonymous(isAnonymityOn())), [])
   const load = useCallback(async () => {
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
     setBusy(true)
     setFailed(false)
+    setUnsupported(false)
     try {
-      const inventory = await api('/v1/fw-app/access')
+      const inventory = await api('/v1/fw-app/access', { signal: controller.signal })
+      if (controller.signal.aborted) return
       if (inventory.ok) {
         const result: unknown = await inventory.json()
+        if (controller.signal.aborted) return
         if (!isAccessView(result)) throw new Error('invalid inventory')
         setUnsupported(false)
         setView(result)
@@ -33,28 +40,36 @@ export function AccessPane({ timeZone }: { timeZone?: string }) {
         return
       }
       if (inventory.status !== 404) throw new Error('inventory unavailable')
-      const response = await api('/v1/fw-app/status')
+      // The fallback has no inventory identity or pairing generation. An older
+      // inventory cannot safely be attributed to the independently read status.
+      setView(null)
+      setUnsupported(true)
+      const response = await api('/v1/fw-app/status', { signal: controller.signal })
+      if (controller.signal.aborted) return
       if (!response.ok) throw new Error('status unavailable')
       const result: unknown = await response.json()
+      if (controller.signal.aborted) return
       if (!isAccessStatus(result)) throw new Error('invalid status')
       setStatus(result)
-      setUnsupported(true)
-      if (!result.paired) setView(null)
     } catch {
+      if (controller.signal.aborted) return
+      // A failed refresh cannot establish that prior principals still belong
+      // to the current pairing, even when a previous status said paired.
+      setView(null)
       setFailed(true)
     } finally {
-      setBusy(false)
+      if (!controller.signal.aborted) setBusy(false)
     }
   }, [])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load(); return () => request.current?.abort() }, [load])
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-sm text-muted-foreground">{busy && !status ? 'Reading paired app inventory.' : view?.inventory ? 'Paired apps reported by the router. Membership may be cached.' : 'Other paired apps and phones are unavailable from this source.'}</p>
       <Button size="sm" variant="secondary" disabled={busy} onClick={() => void load()}>Refresh</Button>
     </div>
     {busy && view?.inventory ? <p role="status" className="text-sm text-muted-foreground">Refreshing access; showing the previous inventory.</p> : null}
-    {failed ? <p role="status" className="text-sm text-destructive">Access could not be refreshed{status ? '; showing previous observations.' : '. Connector and paired app status are unknown.'}</p> : null}
-    {unsupported ? <p role="status" className="text-sm text-muted-foreground">Paired app inventory is unavailable on this server.{view?.inventory ? ' Showing the previous inventory; connector status was read separately.' : ''}</p> : null}
+    {failed ? <p role="status" className="text-sm text-destructive">Access could not be refreshed{status ? '; showing previous connector status. Paired app inventory is unavailable.' : '. Connector and paired app status are unknown.'}</p> : null}
+    {unsupported ? <p role="status" className="text-sm text-muted-foreground">Paired app inventory is unavailable on this server. Connector status is read separately.</p> : null}
     {status ? <ConnectorStatus status={status} anonymous={anonymous} /> : busy ? <ContentSkeleton label="Loading connector access" rows={2} /> : <p className="text-sm text-muted-foreground">Connector status unavailable</p>}
     {view?.inventory ? <PairedClients clients={view.inventory.clients} anonymous={anonymous} refreshedAt={view.refreshed_at} omitted={view.inventory.omitted} timeZone={timeZone} /> : null}
   </div>

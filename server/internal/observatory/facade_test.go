@@ -940,6 +940,7 @@ func TestMetricsPreferInitGapFillsRates(t *testing.T) {
 	now := time.Date(2026, 8, 21, 12, 0, 0, 0, time.UTC)
 	initAt := now.Add(-20 * time.Second)
 	rx, tx := 1.5, 0.5
+	zero := int64(0)
 	deps := Deps{
 		Now:         now,
 		AgentOnline: true,
@@ -947,8 +948,9 @@ func TestMetricsPreferInitGapFillsRates(t *testing.T) {
 		Latest: func() (store.LatestView, bool) {
 			return store.LatestView{
 				Snapshot: snapshot.Snapshot{
-					TS:      now.Add(-30 * time.Second).Unix(),
-					DNSSvcs: []snapshot.DNSSvc{{Name: "unbound", OK: true}},
+					TS:                  now.Add(-30 * time.Second).Unix(),
+					DNSRestartsObserved: &zero,
+					DNSSvcs:             []snapshot.DNSSvc{{Name: "unbound", OK: true}},
 					Ifaces: map[string]snapshot.IfaceStats{
 						"eth0": {RxBytes: 100, TxBytes: 50, Carrier: true},
 					},
@@ -979,6 +981,9 @@ func TestMetricsPreferInitGapFillsRates(t *testing.T) {
 	}
 	if len(view.Snapshot.DNSSvcs) != 1 || view.Snapshot.DNSSvcs[0].Name != "unbound" {
 		t.Fatalf("want agent dns_svcs: %+v", view.Snapshot.DNSSvcs)
+	}
+	if view.Snapshot.DNSRestartsObserved == nil || *view.Snapshot.DNSRestartsObserved != 0 {
+		t.Fatal("reported zero DNS restarts lost")
 	}
 	if view.Snapshot.Ifaces["eth0"].RxBytes != 100 {
 		t.Fatalf("want agent iface bytes: %+v", view.Snapshot.Ifaces["eth0"])
