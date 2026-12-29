@@ -2,6 +2,7 @@ package agenthub
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -135,7 +136,7 @@ func TestFetchRoundTrip(t *testing.T) {
 	}
 
 	status, dropped := h.RequestFetch(context.Background())
-	if status != "ok" {
+	if status != "uncertain" {
 		t.Fatalf("status %s dropped %d", status, dropped)
 	}
 	lines, err := p.QueryLogs(time.Now().Unix()-60, time.Now().Unix()+60, "", "", 10)
@@ -436,5 +437,96 @@ func TestAutoUpdateSkipsMatchingSHA(t *testing.T) {
 	case <-updates:
 		t.Fatal("should not auto-update when sha matches")
 	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+func TestLogPersistenceFailureRetryAndDedup(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "logs.db")
+	p, err := store.OpenPersist(path, 90)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// Fail the second row: insertion of the first must roll back as well.
+	if _, err := db.Exec(`CREATE TRIGGER reject_logs BEFORE INSERT ON service_logs WHEN NEW.line = 'fail' BEGIN SELECT RAISE(ABORT, 'test persistence failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	h := &Hub{Auth: auth.StaticToken("secret"), Persist: p}
+	srv := httptest.NewServer(http.HandlerFunc(h.ServeWS))
+	defer srv.Close()
+	dial := func() *websocket.Conn {
+		t.Helper()
+		hdr := http.Header{"Authorization": []string{"Bearer secret"}}
+		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), hdr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conn
+	}
+	now := time.Now().Unix()
+	batch := agentws.Envelope{Type: agentws.TypeLogsBatch, LogsBatch: &agentws.LogsBatch{ID: "retry", Done: true, Lines: []agentws.LogLine{
+		{EventID: "journal:one", TS: now, Source: "unbound", Line: "first"},
+		{EventID: "acl:two", TS: now, Source: "dnsmasq", Line: "fail"},
+	}}}
+	conn := dial()
+	waiter := make(chan fetchResult, 1)
+	deadline := time.Now().Add(time.Second)
+	for !h.Online() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	h.mu.Lock()
+	serverConn := h.conn
+	h.mu.Unlock()
+	h.fetchMu.Lock()
+	h.fetchWait = &fetchPending{conn: serverConn, reply: waiter}
+	h.fetchMu.Unlock()
+	if err := conn.WriteJSON(batch); err != nil {
+		t.Fatal(err)
+	}
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var ack agentws.Envelope
+	if err := conn.ReadJSON(&ack); err == nil {
+		t.Fatalf("failed batch acknowledged: %+v", ack)
+	}
+	conn.Close()
+	select {
+	case result := <-waiter:
+		if result.status != "persistence_error" {
+			t.Fatalf("fetch completed as %+v", result)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("fetch did not fail")
+	}
+	rows, err := p.QueryLogs(now-1, now+1, "", "", 10)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("partial failed transaction rows %+v %v", rows, err)
+	}
+	if _, err := db.Exec(`DROP TRIGGER reject_logs`); err != nil {
+		t.Fatal(err)
+	}
+	conn = dial()
+	defer conn.Close()
+	// Replaying after failure succeeds; repeating after a lost ACK remains one row
+	// per source event, regardless of the reused transport batch ID.
+	for i := 0; i < 2; i++ {
+		if err := conn.WriteJSON(batch); err != nil {
+			t.Fatal(err)
+		}
+		conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if err := conn.ReadJSON(&ack); err != nil {
+			t.Fatal(err)
+		}
+		if ack.Type != agentws.TypeLogsAck || ack.LogsAck == nil || ack.LogsAck.ID != "retry" {
+			t.Fatalf("ack %+v", ack)
+		}
+	}
+	rows, err = p.QueryLogs(now-1, now+1, "", "", 10)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("replay duplicated/lost rows %+v %v", rows, err)
 	}
 }

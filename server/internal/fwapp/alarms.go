@@ -20,12 +20,21 @@ type AlarmsList struct {
 // GetAlarms fetches active alarms via get item "alarms".
 func (s *Service) GetAlarms(ctx context.Context) (AlarmsList, error) {
 	var zero AlarmsList
+	s.mu.Lock()
+	generation := s.pairGeneration
+	s.mu.Unlock()
 	raw, err := s.sendGet(ctx, map[string]any{
 		"item":  "alarms",
 		"value": map[string]any{"count": maxAlarmsInbox},
 	})
 	if err != nil {
 		return zero, err
+	}
+	s.mu.Lock()
+	changed := generation != s.pairGeneration
+	s.mu.Unlock()
+	if changed {
+		return zero, ErrNotPaired
 	}
 	return parseAlarmsList(raw)
 }
@@ -88,25 +97,24 @@ func parseAlarmsList(raw json.RawMessage) (AlarmsList, error) {
 	if err != nil {
 		return zero, err
 	}
-	var m map[string]any
-	if err := json.Unmarshal(data, &m); err != nil {
+	var source struct {
+		Count  *int64            `json:"count"`
+		Alarms []json.RawMessage `json:"alarms"`
+	}
+	if err := json.Unmarshal(data, &source); err != nil {
 		return zero, fmt.Errorf("fwapp: parse alarms: %w", err)
 	}
-	var alarmsRaw []json.RawMessage
-	if arr, ok := m["alarms"]; ok && arr != nil {
-		b, err := json.Marshal(arr)
-		if err != nil {
-			return zero, fmt.Errorf("fwapp: parse alarms list: %w", err)
-		}
-		if err := json.Unmarshal(b, &alarmsRaw); err != nil {
-			return zero, fmt.Errorf("fwapp: parse alarms list: %w", err)
-		}
+	// The source returns alarms.length, not an independent population total.
+	// Missing or inconsistent fields must not become a successful zero count.
+	if source.Count == nil || source.Alarms == nil || *source.Count != int64(len(source.Alarms)) {
+		return zero, fmt.Errorf("fwapp: invalid alarms response")
 	}
+	alarmsRaw := source.Alarms
 	if len(alarmsRaw) > maxAlarmsInbox {
 		alarmsRaw = alarmsRaw[:maxAlarmsInbox]
 	}
 	return AlarmsList{
-		Count:  int64(jsonFloat(m, "count")),
+		Count:  *source.Count,
 		Alarms: parseAlarmSamples(alarmsRaw),
 	}, nil
 }

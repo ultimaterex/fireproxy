@@ -8,10 +8,11 @@ import (
 
 // CursorStore persists journal cursors and ACL byte offset.
 type CursorStore struct {
-	Path      string            `json:"-"`
-	Journal   map[string]string `json:"journal"`
-	ACLOffset int64             `json:"acl_offset"`
-	inited    bool
+	Path        string            `json:"-"`
+	Journal     map[string]string `json:"journal"`
+	ACLOffset   int64             `json:"acl_offset"`
+	ACLIdentity string            `json:"acl_identity,omitempty"`
+	inited      bool
 }
 
 func LoadCursorStore(path string) (*CursorStore, error) {
@@ -66,4 +67,35 @@ func (s *CursorStore) Save() error {
 		return err
 	}
 	return os.Rename(tmp, s.Path)
+}
+
+// CommitCursors keeps the in-memory state unchanged if persistence fails.
+// Callers serialize access with the collector/follow lifecycle.
+func (s *CursorStore) CommitCursors(journal map[string]string, offset int64, identity string) error {
+	if s == nil {
+		return nil
+	}
+	next := *s
+	next.Journal = copyMap(journal)
+	next.ACLOffset = offset
+	next.ACLIdentity = identity
+	next.inited = true
+	if err := next.Save(); err != nil {
+		return err
+	}
+	s.Journal = next.Journal
+	s.ACLOffset = next.ACLOffset
+	s.ACLIdentity = next.ACLIdentity
+	s.inited = true
+	return nil
+}
+
+func (s *CursorStore) CommitACL(offset int64, identity string) error {
+	if s == nil {
+		return nil
+	}
+	if identity == "" {
+		identity = s.ACLIdentity
+	}
+	return s.CommitCursors(s.Journal, offset, identity)
 }

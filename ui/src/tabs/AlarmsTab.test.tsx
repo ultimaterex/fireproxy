@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { AlarmReadStatus } from './AlarmsTab'
+import { AlarmActionError, AlarmReadStatus } from './AlarmsTab'
 
 describe('alarm acquisition state', () => {
   it('keeps unavailable and failed reads distinct from zero alarms', () => {
@@ -19,5 +19,18 @@ describe('alarm acquisition state', () => {
   it('adds no error to a successful read or initial pending state', () => {
     expect(renderToStaticMarkup(<AlarmReadStatus hasView busy={false} failed={false} unsupported={false} />)).toBe('')
     expect(renderToStaticMarkup(<AlarmReadStatus hasView={false} busy failed={false} unsupported={false} />)).toBe('')
+  })
+})
+
+describe('alarm action failures', () => {
+  it('keeps diagnostics in private mode and hides the entire upstream response in anonymity mode', () => {
+    const error = 'Cannot ignore alarm for 192.168.72.13 at private.example'
+    expect(renderToStaticMarkup(<AlarmActionError error={error} anonymous={false} />)).toContain(error)
+    const hidden = renderToStaticMarkup(<AlarmActionError error={error} anonymous />)
+    expect(hidden).toContain('Alarm action failed.')
+    expect(hidden).toContain('role="status"')
+    expect(hidden).not.toContain('192.168.72.13')
+    expect(hidden).not.toContain('private.example')
+    expect(renderToStaticMarkup(<AlarmActionError error={null} anonymous />)).toBe('')
   })
 })

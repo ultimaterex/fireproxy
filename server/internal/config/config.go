@@ -22,6 +22,8 @@ type Config struct {
 	UnifiAPIKey       string
 	AgentBinDir       string
 	InstallScriptPath string
+	MSPBaseURL        string
+	MSPTokenFile      string
 }
 
 // LoadFromEnv loads server config.
@@ -40,6 +42,8 @@ func LoadFromEnv() (Config, error) {
 		UnifiAPIKey:       strings.TrimSpace(os.Getenv("UNIFI_API_KEY")),
 		AgentBinDir:       envOr("AGENT_BIN_DIR", "/agent"),
 		InstallScriptPath: envOr("INSTALL_SCRIPT_PATH", "/agent/install-agent.sh"),
+		MSPBaseURL:        strings.TrimSpace(os.Getenv("FIREWALLA_MSP_BASE_URL")),
+		MSPTokenFile:      strings.TrimSpace(os.Getenv("FIREWALLA_MSP_TOKEN_FILE")),
 	}
 	if cfg.GeoIPUpdateEvery < time.Hour {
 		cfg.GeoIPUpdateEvery = time.Hour

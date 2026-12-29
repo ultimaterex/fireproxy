@@ -1,6 +1,6 @@
 import { AlarmEventDetails } from '@/components/AlarmEventDetails'
 import { Bell, Gauge, MonitorSmartphone, ShieldAlert, Upload } from 'lucide-react'
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -17,9 +17,11 @@ function AlarmIcon({ type }: { type?: string }) {
   return <Icon aria-hidden className={cn('size-4 shrink-0', label.startsWith('Security') ? 'text-red-400' : 'text-sky-400')} />
 }
 
-export function AlarmBrowser({ alarms, activeCount, onOpen, timeZone, nowMs = Date.now(), collectionLabel = 'Loaded alarms', emptyLabel, statePrefix = 'alarms' }: {
+export function AlarmBrowser({ alarms, activeCount, onOpen, timeZone, nowMs: suppliedNowMs, collectionLabel = 'Loaded alarms', emptyLabel, statePrefix = 'alarms' }: {
   alarms: AlarmSample[]; activeCount: number; onOpen: (alarm: AlarmSample) => void; timeZone?: string; nowMs?: number; collectionLabel?: string; emptyLabel?: string; statePrefix?: string
 }) {
+  const [mountedAt] = useState(Date.now)
+  const nowMs = suppliedNowMs ?? mountedAt
   const [query, setQuery] = useNavigationViewState(`${statePrefix}.query`, '')
   const [type, setType] = useNavigationViewState(`${statePrefix}.type`, '')
   const [newest, setNewest] = useNavigationViewState(`${statePrefix}.newest`, true)

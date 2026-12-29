@@ -45,6 +45,10 @@ func (s *Service) GetAlarmArchive(ctx context.Context) (AlarmArchiveView, error)
 }
 
 func parseAlarmArchive(raw json.RawMessage) (AlarmArchiveView, error) {
+	return parseAlarmArchiveBounded(raw, maxAlarmsInbox)
+}
+
+func parseAlarmArchiveBounded(raw json.RawMessage, limit int) (AlarmArchiveView, error) {
 	view := AlarmArchiveView{Alarms: []AlarmSample{}}
 	data, err := unwrapCmdData(raw)
 	if err != nil {
@@ -58,11 +62,11 @@ func parseAlarmArchive(raw json.RawMessage) (AlarmArchiveView, error) {
 		return view, ErrAlarmArchiveUnavailable
 	}
 	view.ResponseRows = len(source.Alarms)
-	view.LimitReached = view.ResponseRows >= maxAlarmsInbox
+	view.LimitReached = view.ResponseRows >= limit
 	rows := source.Alarms
-	if len(rows) > maxAlarmsInbox {
-		view.Omitted = len(rows) - maxAlarmsInbox
-		rows = rows[:maxAlarmsInbox]
+	if len(rows) > limit {
+		view.Omitted = len(rows) - limit
+		rows = rows[:limit]
 	}
 	seen := map[int64]bool{}
 	for _, raw := range rows {

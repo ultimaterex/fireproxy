@@ -101,3 +101,23 @@ func TestCursorStoreFirstBootAndPersist(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCursorCommitFailurePreservesAllInMemoryCursors(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	store := &CursorStore{Path: filepath.Join(blocker, "cursor.json"), Journal: map[string]string{"a": "old"}, ACLOffset: 7, ACLIdentity: "old-file", inited: true}
+	if err := store.CommitCursors(map[string]string{"a": "new"}, 42, "new-file"); err == nil {
+		t.Fatal("save unexpectedly succeeded")
+	}
+	if store.Journal["a"] != "old" || store.ACLOffset != 7 || store.ACLIdentity != "old-file" {
+		t.Fatalf("failed save changed state: %+v", store)
+	}
+	if err := store.CommitACL(42, "new-file"); err == nil {
+		t.Fatal("ACL save unexpectedly succeeded")
+	}
+	if store.Journal["a"] != "old" || store.ACLOffset != 7 || store.ACLIdentity != "old-file" {
+		t.Fatalf("failed ACL save changed state: %+v", store)
+	}
+}

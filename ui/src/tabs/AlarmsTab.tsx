@@ -3,7 +3,11 @@ import { AlertDialog } from 'radix-ui'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { ShieldAlert } from 'lucide-react'
 
+import { MSPAlarmCapture } from '@/components/MSPAlarmCapture'
 import { AlarmBrowser, AlarmDetail } from '@/components/AlarmBrowser'
+import { AlarmSourcePicker, RetainedAlarmCapture } from '@/components/RetainedAlarmCapture'
+import { useNavigationViewState } from '@/lib/navigation-view-state'
+import type { RetainedAlarms } from '@/lib/retained-alarms'
 import type { AlarmSample } from '@/lib/types'
 import { SourceBadge } from '@/components/SourceBadge'
 import { Button } from '@/components/ui/button'
@@ -19,19 +23,29 @@ export function AlarmReadStatus({ busy, hasView, failed, unsupported }: { busy: 
   return null
 }
 
+export function AlarmActionError({ error, anonymous }: { error: string | null; anonymous: boolean }) {
+  if (!error) return null
+  // A failed request may contain arbitrary upstream identifiers. A previously
+  // displayed failure must also be safe if anonymity is enabled afterwards.
+  return <p role="status" className="text-sm text-destructive">{anonymous ? 'Alarm action failed.' : error}</p>
+}
+
 export function AlarmsTab({
-  controlLanOk, timeZone, nowMs,
-  selectedAid, onSelectAlarm, onSelectDevice,
+  controlLanOk, timeZone, nowMs, retainedCapture, onCaptured,
+  selectedAid, selectedRetained = false, onSelectAlarm, onSelectDevice,
   onAlarmCount,
   onArchive,
   anon = null,
   cidrs = [],
 }: {
+  retainedCapture?: RetainedAlarms
+  onCaptured: (capture: RetainedAlarms) => void
   timeZone?: string
   nowMs?: number
   controlLanOk: boolean
   selectedAid?: number
-  onSelectAlarm: (alarm: AlarmSample) => void
+  selectedRetained?: boolean
+  onSelectAlarm: (alarm: AlarmSample, source?: 'retained') => void
   onSelectDevice?: (mac: string, label: string) => void
   anon?: Anon | null
   cidrs?: CidrMap[]
@@ -39,6 +53,8 @@ export function AlarmsTab({
   onAlarmCount?: (count: number, limited: boolean) => void
   onArchive?: () => void
 }) {
+  const [savedSource, setAlarmSource] = useNavigationViewState('alarms.source', 'loaded')
+  const alarmSource = selectedRetained || savedSource === 'retained' ? 'retained' : 'loaded'
   const [view, setView] = useState<AlarmsView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(true)
@@ -84,11 +100,11 @@ export function AlarmsTab({
   }, [onAlarmCount])
 
   useEffect(() => {
-    void load()
-  }, [load])
+    if (alarmSource === 'loaded') void load()
+  }, [load, alarmSource])
 
   useEffect(() => {
-    if (selectedAid == null) return
+    if (selectedAid == null || alarmSource === 'retained') return
     const controller = new AbortController()
     let cancelled = false
     setDetailLoading(true)
@@ -103,7 +119,7 @@ export function AlarmsTab({
       finally { if (!cancelled) setDetailLoading(false) }
     })()
     return () => { cancelled = true; controller.abort() }
-  }, [selectedAid, detailRetry])
+  }, [selectedAid, detailRetry, alarmSource])
 
   const ignoreOne = async (aid: number) => {
     if (anon || !controlLanOk || busy || readFailed || unsupported || busyAid != null) return
@@ -147,7 +163,7 @@ export function AlarmsTab({
   }
 
   const count = view?.active_alarm_count ?? 0
-  const alarms = view?.new_alarms ?? []
+  const alarms = useMemo(() => view?.new_alarms ?? [], [view?.new_alarms])
   const shownAlarms = useMemo(
     () => (anon ? anonymizeAlarms(anon, alarms, cidrs) : alarms),
     [anon, alarms, cidrs],
@@ -157,13 +173,21 @@ export function AlarmsTab({
   const showSource =
     source === 'agent' || source === 'fw-app-init' || source === 'fw-app-get'
 
+  if (alarmSource === 'retained') return <div className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Alarms</h1>{onArchive ? <Button size="sm" variant="outline" onClick={onArchive}>View archived alarms</Button> : null}</div>
+    {selectedAid == null ? <AlarmSourcePicker source={alarmSource} onChange={setAlarmSource} /> : null}
+    {!anon ? <MSPAlarmCapture /> : null}
+    <RetainedAlarmCapture state="active" view={retainedCapture} onCaptured={onCaptured} anon={anon} cidrs={cidrs} timeZone={timeZone} nowMs={nowMs} selectedAid={selectedAid} onOpen={alarm => onSelectAlarm(alarm, 'retained')} onDevice={onSelectDevice} />
+  </div>
+
   if (selectedAid != null) {
     const rawDetail = detail?.aid === selectedAid ? detail : null
     const selected = rawDetail ? (anon ? anonymizeAlarms(anon, [rawDetail], cidrs)[0] : rawDetail) : shownAlarms.find((alarm) => alarm.aid === selectedAid)
     if ((!view && busy) || (!selected && detailLoading)) return <ContentSkeleton label="Loading alarm" />
-    if (!selected) return <p role="status" className="text-sm text-muted-foreground">{error || 'Alarm unavailable'}</p>
+    if (!selected) return <div><p role="status" className="text-sm text-muted-foreground">Alarm unavailable</p><AlarmActionError error={error} anonymous={!!anon} /></div>
     return <div className="space-y-3">
       <AlarmDetail timeZone={timeZone ?? 'UTC'} alarm={selected} onDevice={onSelectDevice} onIgnore={() => void ignoreOne(selected.aid)} ignoreDisabled={!!anon || !controlLanOk || busy || readFailed || unsupported || busyAid != null} />
+      <AlarmActionError error={error} anonymous={!!anon} />
       <AlarmReadStatus busy={busy} hasView={!!view} failed={readFailed} unsupported={unsupported} />
       {detailLoading && !selected.event ? <ContentSkeleton label="Loading event details" rows={1} /> : null}
       {detailFailed ? <p role="status" className="text-xs text-muted-foreground">More details unavailable. <button type="button" className="underline underline-offset-4" onClick={() => setDetailRetry((n) => n + 1)}>Retry</button></p> : null}
@@ -172,6 +196,7 @@ export function AlarmsTab({
 
   return (
     <div className="space-y-3">
+      {!anon ? <MSPAlarmCapture /> : null}
       <div className="flex flex-wrap items-center gap-2">
         <ShieldAlert className="size-5 text-muted-foreground" />
         <h1 className="text-lg font-semibold tracking-tight">Alarms</h1>
@@ -203,10 +228,11 @@ export function AlarmsTab({
         </div>
       </div>
 
+      <AlarmSourcePicker source={alarmSource} onChange={setAlarmSource} />
       <AlarmReadStatus busy={busy} hasView={!!view} failed={readFailed} unsupported={unsupported} />
       {limited ? <p className="text-sm text-muted-foreground">Showing the latest 500 alarms. More may be active.</p> : null}
       {anon ? <p className="text-sm text-muted-foreground">Alarm actions are disabled in anonymity mode.</p> : null}
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      <AlarmActionError error={error} anonymous={!!anon} />
 
       <div>
           {view ? (

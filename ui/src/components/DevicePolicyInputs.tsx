@@ -8,6 +8,7 @@ import { devicePolicyInputs, isPolicyInputsView, policyInputMAC, policyInputServ
 import { protectionOverrideLabel, protectionServiceLabel, type ProtectionScopesView, type ProtectionScopeSelection, type ProtectionService } from '@/lib/protection-scopes'
 import { eventDate } from '@/lib/upstream-events'
 import { alarmZone } from '@/lib/alarm-summary'
+import { ACLMatchQuery } from '@/components/ACLMatchQuery'
 
 type Props = { device: DevicePolicyMembership; anon: Anon | null; timeZone?: string; catalogStale?: boolean; onOpenScope?: (selection: ProtectionScopeSelection) => void }
 type Resource = { view?: ProtectionScopesView; readAt?: number; loading: boolean; failed?: boolean; unsupported?: boolean }
@@ -58,6 +59,7 @@ function PolicyInputsLoader({ device, timeZone, catalogStale = false, onOpenScop
       </section>
     })}
     <details className="text-xs text-muted-foreground"><summary className="min-h-6 cursor-pointer">Membership and enforcement limits</summary><p className="pt-2">Membership comes from the device catalog and may have a different capture time from these policy reads. Missing scopes, omitted inventories, SSID membership and nested-group matching can affect other inputs. Runtime flags and stored overrides do not verify DNS/TLS enforcement, current routing or DAP target outcomes.</p></details>
+    <ACLMatchQuery mac={device.mac} timeZone={timeZone} />
   </CardContent></Card>
 }
 

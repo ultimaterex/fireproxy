@@ -95,8 +95,11 @@ func (p *Persist) QueryLogs(from, to int64, source, q string, limit int) ([]Serv
 		args = append(args, source)
 	}
 	if q != "" {
-		b.WriteString(` AND line LIKE ?`)
-		args = append(args, "%"+q+"%")
+		// Search is literal text, not a user-supplied LIKE pattern. Escape the
+		// escape character first so '%' and '_' match their actual characters.
+		b.WriteString(` AND line LIKE ? ESCAPE '\'`)
+		literal := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
+		args = append(args, "%"+literal+"%")
 	}
 	b.WriteString(` ORDER BY ts DESC LIMIT ?`)
 	args = append(args, limit)

@@ -50,7 +50,7 @@ import {
 import { cn } from '@/lib/utils'
 
 export function MetricsTab({
-  latest, liveInitial, liveNetwork = [],
+  nowMs: suppliedNowMs, latest, liveInitial, liveNetwork = [],
   persist,
   dashboard,
   agentOnline,
@@ -64,6 +64,7 @@ export function MetricsTab({
   onSelectRegion,
   onDashboard,
 }: {
+  nowMs?: number
   latest: LatestView | null
   liveInitial?: LatestView | null
   liveNetwork?: NetIface[]
@@ -80,6 +81,8 @@ export function MetricsTab({
   onSelectRegion?: (cc: string, label: string) => void
   onDashboard?: (dash: Dashboard) => void
 }) {
+  const [mountedAt] = useState(Date.now)
+  const nowMs = suppliedNowMs ?? mountedAt
   const [detail, setDetail] = useState<'speed' | null>(null)
   const [heroFrom, setHeroFrom] = useState<HeroRect | null>(null)
   const [speedClosing, setSpeedClosing] = useState(false)
@@ -158,7 +161,7 @@ export function MetricsTab({
   const monthlyEmptyHint = unavailable('monthly WAN usage')
   const speedEmptyHint = unavailable('speedtest results')
   const dns = dashboard?.dns
-  const dnsHours = completeHourPoints(dns?.queries ?? [], dashboard?.ts || Math.floor(Date.now() / 1000))
+  const dnsHours = completeHourPoints(dns?.queries ?? [], dashboard?.ts || Math.floor(nowMs / 1000))
   const dnsLookups = dnsHours.reduce((n, q) => n + q.count, 0)
 
   return (
@@ -197,7 +200,7 @@ export function MetricsTab({
             <StatusGroup label="DNS">
               {(snap?.dns_svcs ?? []).map((s) => (
                 <StatusChip key={s.name} tone={s.ok ? 'ok' : 'bad'}>
-                  {dnsSvcLabel(s.name)} {s.ok ? (s.since ? fmtRelative(s.since, Date.now()) : 'up') : 'down'}
+                  {dnsSvcLabel(s.name)} {s.ok ? (s.since ? fmtRelative(s.since, nowMs) : 'up') : 'down'}
                 </StatusChip>
               ))}
             </StatusGroup>

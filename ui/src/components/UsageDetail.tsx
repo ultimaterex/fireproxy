@@ -92,14 +92,14 @@ export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; tim
           const link = document.createElement('a'); link.href = url; link.download = 'fireproxy-wan-usage.csv'; document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000)
         }}>Download CSV</Button>
       </div> : <p className="text-sm text-muted-foreground">{busy ? 'Reading available WAN inventories…' : view && history ? 'Loaded current and stored responses contain no WANs.' : view ? 'Loaded current response contains no WANs; stored inventory is unavailable.' : 'Loaded stored response contains no WANs; current inventory is unavailable.'}</p>}
-      {wan ? <UsageReport wan={wan} timezone={zone} captured={shown.captured_at} historical={historical} /> : <p className="text-sm text-muted-foreground">{unavailableSelection ? busy ? 'Reading selected WAN usage…' : 'Selected WAN is no longer reported. Choose another WAN to view its usage.' : historical ? 'Selected stored cycle is unavailable for this WAN.' : 'Current cycle is unavailable for this WAN.'}</p>}
+      {wan ? <UsageReport wan={wan} timezone={zone} captured={shown.captured_at} historical={historical} precisionUnavailable={rawWAN ? usageCoverage(rawWAN).precisionUnavailable : false} /> : <p className="text-sm text-muted-foreground">{unavailableSelection ? busy ? 'Reading selected WAN usage…' : 'Selected WAN is no longer reported. Choose another WAN to view its usage.' : historical ? 'Selected stored cycle is unavailable for this WAN.' : 'Current cycle is unavailable for this WAN.'}</p>}
       {stored?.omitted ? <p className="text-xs text-muted-foreground">{stored.omitted} invalid historical records omitted.</p> : null}
     </> : null}
     <p className="text-xs text-muted-foreground">Current and retained billing cycles only. Missing cycles and historical end boundaries are not inferred. Billing plan settings are separate from observed usage.</p>
   </div>
 }
 
-export function UsageReport({ wan: input, timezone, captured, historical = false }: { wan: UsageWAN; timezone: string; captured: number; historical?: boolean }) {
+export function UsageReport({ wan: input, timezone, captured, historical = false, precisionUnavailable = false }: { wan: UsageWAN; timezone: string; captured: number; historical?: boolean; precisionUnavailable?: boolean }) {
   const coverage = usageCoverage(input)
   const wan = normalizedUsageWAN(input)
   const zone = alarmZone(timezone)
@@ -122,7 +122,7 @@ export function UsageReport({ wan: input, timezone, captured, historical = false
         <details className="text-xs"><summary className="min-h-6 cursor-pointer rounded py-1 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">Bucket values · {wan.points.length}</summary><ul className="divide-y pt-2">{wan.points.map(point => <li key={point.timestamp} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2"><span>{label(point.timestamp)}</span><span>Upload {point.upload == null ? 'Unknown' : fmtBytes(point.upload)} · download {point.download == null ? 'Unknown' : fmtBytes(point.download)}</span></li>)}</ul></details>
       </> : <p className="text-sm text-muted-foreground">Daily buckets unavailable. Reported totals are shown above when supplied.</p>}
       {coverage.mismatch ? <p className="text-xs text-amber-400">Returned bucket sums differ from reported totals.</p> : null}
-      {coverage.precisionUnavailable ? <p className="text-xs text-muted-foreground">Some byte values or sums are invalid or exceed reliable numeric precision. Affected totals and averages are unavailable.</p> : null}
+      {coverage.precisionUnavailable || precisionUnavailable ? <p className="text-xs text-muted-foreground">Some byte values or sums are invalid or exceed reliable numeric precision. Affected totals and averages are unavailable.</p> : null}
       <details className="text-xs text-muted-foreground"><summary className="min-h-6 cursor-pointer rounded py-1 focus-visible:outline-2 focus-visible:outline-ring">Coverage and units</summary><p className="pt-1">Bucket timestamps and bytes are reported by the router. Missing values remain unknown. The router may zero-fill absent counters; zeros do not establish collection coverage. {historical ? 'Historical collection coverage is not supplied.' : 'The most recent bucket may be partial.'} Bucket average divides the sum by {wan.points.length} returned buckets only when both directions are present in every bucket.</p></details>
     </CardContent></Card>
     <p className="text-xs text-muted-foreground">Read {label(captured)}</p>

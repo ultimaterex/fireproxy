@@ -1,9 +1,13 @@
 package wsclient
 
 import (
+	"bufio"
 	"context"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os/exec"
@@ -16,32 +20,49 @@ import (
 	"fireproxy/agent/internal/svclogs"
 	"fireproxy/agent/internal/update"
 	"fireproxy/pkg/agentws"
+	"fireproxy/pkg/eventread"
 	"fireproxy/pkg/flowread"
+	"fireproxy/pkg/scantasks"
+	"fireproxy/pkg/sourceidentity"
 
 	"github.com/gorilla/websocket"
 )
 
 // Client maintains the agent WebSocket session.
 type Client struct {
-	ReadFlows  func(context.Context, flowread.Query) (flowread.Snapshot, error)
-	flowMu     sync.Mutex
-	flowBusy   bool
-	URL        string
-	AgentToken string
-	Host       string
-	Version    string
-	SelfUpdate bool
-	Collector  *svclogs.Collector
-	Follow     *svclogs.Follow
-	OnUpdate   func(*agentws.AgentUpdate)
-	OnCatalog  func() error
-	Events     *agentevents.Store
+	EventSourceIdentityV1 bool
+	ScanSourceIdentityV1  bool
+	ReadSourceIdentity    func(context.Context) (sourceidentity.Snapshot, error)
+	sourceIdentityMu      sync.Mutex
+	sourceIdentityBusy    bool
+	ReadEvents            func(context.Context, eventread.Query) (eventread.Snapshot, error)
+	eventMu               sync.Mutex
+	eventBusy             bool
+	ReadScanTasks         func(context.Context) (scantasks.Snapshot, error)
+	scanTasksMu           sync.Mutex
+	scanTasksBusy         bool
+	ReadFlows             func(context.Context, flowread.Query) (flowread.Snapshot, error)
+	flowMu                sync.Mutex
+	flowBusy              bool
+	URL                   string
+	AgentToken            string
+	Host                  string
+	Version               string
+	SelfUpdate            bool
+	Collector             *svclogs.Collector
+	Follow                *svclogs.Follow
+	ReadJournalAnchor     func(context.Context) (string, error)
+	OnUpdate              func(*agentws.AgentUpdate)
+	OnCatalog             func() error
+	Events                *agentevents.Store
 
-	mu       sync.Mutex
-	inflight bool
-	conn     *websocket.Conn
-	acks     map[string]chan struct{}
-	liveCtx  context.Context
+	mu             sync.Mutex
+	inflight       bool
+	conn           *websocket.Conn
+	acks           map[string]chan struct{}
+	liveCtx        context.Context
+	liveGeneration uint64
+	liveStartMu    sync.Mutex
 
 	// writeMu serializes conn.WriteMessage calls. gorilla/websocket permits at
 	// most one concurrent writer, but the hello, heartbeat, log batches, agent
@@ -91,16 +112,40 @@ func (c *Client) HourlySync() {
 	if c.Follow != nil && c.Follow.Active() {
 		return // live follow covers new lines
 	}
-	if err := c.syncOnce(conn, 0); err != nil {
+	if err := c.syncOnce(conn, 0, ""); err != nil {
 		log.Printf("fireproxy-agent: hourly log sync: %v", err)
 	}
 }
 
-func (c *Client) syncOnce(conn *websocket.Conn, sinceDays int) error {
+func (c *Client) syncOnce(conn *websocket.Conn, sinceDays int, requestID string) error {
+	return c.syncOnceWhile(conn, sinceDays, requestID, nil)
+}
+
+// Catchup is bounded per round and per invocation. If the source remains busy,
+// report incomplete and reconnect rather than claiming a finished seed.
+const maxLogCatchupRounds = 32
+
+func (c *Client) syncOnceWhile(conn *websocket.Conn, sinceDays int, requestID string, keepGoing func() bool) error {
+	if requestID != "" {
+		if len(requestID) != 32 {
+			return fmt.Errorf("invalid log request identity")
+		}
+		if _, err := hex.DecodeString(requestID); err != nil {
+			return fmt.Errorf("invalid log request identity")
+		}
+	}
 	c.mu.Lock()
+	if conn == nil || c.conn != conn {
+		c.mu.Unlock()
+		return fmt.Errorf("log connection changed")
+	}
 	if c.inflight {
 		c.mu.Unlock()
-		return nil
+		return fmt.Errorf("log sync already in progress")
+	}
+	if c.Follow != nil && c.Follow.Active() {
+		c.mu.Unlock()
+		return fmt.Errorf("live log follow is active")
 	}
 	c.inflight = true
 	c.mu.Unlock()
@@ -110,48 +155,42 @@ func (c *Client) syncOnce(conn *websocket.Conn, sinceDays int) error {
 		c.mu.Unlock()
 	}()
 
-	if c.Collector == nil {
-		return nil
+	if c.Collector == nil || c.Collector.Store == nil {
+		return fmt.Errorf("log collector unavailable")
 	}
 	if sinceDays > 0 {
 		c.Collector.SinceDays = sinceDays
 	}
-	batches, pending, err := c.Collector.Collect(svclogs.MaxBatchesPerInvocation)
-	if err != nil {
-		return err
-	}
-	for _, b := range batches {
-		if err := c.sendBatch(conn, b); err != nil {
+	totalDropped := 0
+	for round := 0; round < maxLogCatchupRounds; round++ {
+		if keepGoing != nil && !keepGoing() {
+			return context.Canceled
+		}
+		batches, pending, err := c.Collector.Collect(svclogs.MaxBatchesPerInvocation)
+		if err != nil {
 			return err
 		}
+		for _, b := range batches {
+			b.RequestID = requestID
+			totalDropped += b.Dropped
+			// Completion is a separate marker after the acknowledged cursors
+			// have been saved, so a save error cannot appear as success.
+			b.Done = false
+			if err := c.sendBatch(conn, b); err != nil {
+				return err
+			}
+		}
+		if err := c.applyLogCursors(conn, pending); err != nil {
+			return err
+		}
+		if !pending.More {
+			if keepGoing != nil && !keepGoing() {
+				return context.Canceled
+			}
+			return c.sendBatch(conn, agentws.LogsBatch{Done: true, RequestID: requestID, Dropped: totalDropped})
+		}
 	}
-	return c.Collector.ApplyCursors(pending)
-}
-
-func (c *Client) sendBatch(conn *websocket.Conn, b agentws.LogsBatch) error {
-	ch := make(chan struct{}, 1)
-	c.mu.Lock()
-	c.acks[b.ID] = ch
-	c.mu.Unlock()
-	env := agentws.Envelope{Type: agentws.TypeLogsBatch, LogsBatch: &b}
-	if err := c.writeEnv(conn, env); err != nil {
-		c.mu.Lock()
-		delete(c.acks, b.ID)
-		c.mu.Unlock()
-		return err
-	}
-	select {
-	case <-ch:
-	case <-time.After(10 * time.Second):
-		c.mu.Lock()
-		delete(c.acks, b.ID)
-		c.mu.Unlock()
-		return fmt.Errorf("ack timeout for %s", b.ID)
-	}
-	c.mu.Lock()
-	delete(c.acks, b.ID)
-	c.mu.Unlock()
-	return nil
+	return fmt.Errorf("log catchup remains incomplete")
 }
 
 func (c *Client) session(ctx context.Context) error {
@@ -184,12 +223,19 @@ func (c *Client) session(ctx context.Context) error {
 	_ = c.writeEnv(conn, agentws.Envelope{
 		Type: agentws.TypeHello,
 		Hello: &agentws.Hello{
-			FlowSnapshotV1: c.ReadFlows != nil,
-			Host:           c.Host,
-			Version:        ver,
-			SelfUpdate:     c.SelfUpdate,
-			Arch:           runtime.GOARCH,
-			SHA256:         update.SelfSHA256(),
+			LogFetchCorrelationV1: true,
+			CatalogCorrelationV1:  true,
+			EventSourceIdentityV1: c.ReadEvents != nil && c.EventSourceIdentityV1,
+			ScanSourceIdentityV1:  c.ReadScanTasks != nil && c.ScanSourceIdentityV1,
+			SourceIdentityV1:      c.ReadSourceIdentity != nil,
+			FlowSnapshotV1:        c.ReadFlows != nil,
+			EventSnapshotV1:       c.ReadEvents != nil,
+			ScanTasksV1:           c.ReadScanTasks != nil,
+			Host:                  c.Host,
+			Version:               ver,
+			SelfUpdate:            c.SelfUpdate,
+			Arch:                  runtime.GOARCH,
+			SHA256:                update.SelfSHA256(),
 		},
 	})
 	go c.flushAgentEvents(conn)
@@ -210,27 +256,51 @@ func (c *Client) session(ctx context.Context) error {
 				continue
 			}
 			switch env.Type {
+			case agentws.TypeSourceIdentityRead:
+				if env.SourceIdentityRead != nil {
+					go c.readSourceIdentity(ctx, conn, *env.SourceIdentityRead)
+				}
+			case agentws.TypeEventRead:
+				if env.EventRead != nil {
+					go c.readEvents(ctx, conn, *env.EventRead)
+				}
+			case agentws.TypeScanTasksRead:
+				if env.ScanTasksRead != nil {
+					go c.readScanTasks(ctx, conn, *env.ScanTasksRead)
+				}
 			case agentws.TypeFlowRead:
 				if env.FlowRead != nil {
 					go c.readFlows(ctx, conn, *env.FlowRead)
 				}
 			case agentws.TypeLogsFetch:
 				since := 0
+				requestID := ""
 				if env.LogsFetch != nil {
 					since = env.LogsFetch.SinceDays
+					requestID = env.LogsFetch.RequestID
 				}
-				go func(days int) {
-					if err := c.syncOnce(conn, days); err != nil {
+				go func(days int, id string) {
+					if err := c.syncOnce(conn, days, id); err != nil {
 						log.Printf("fireproxy-agent: logs fetch: %v", err)
+						if id != "" {
+							_ = c.writeEnv(conn, agentws.Envelope{Type: agentws.TypeLogsStatus, LogsStatus: &agentws.LogsStatus{Error: "fetch_failed", RequestID: id}})
+						}
 					}
-				}(since)
+				}(since, requestID)
 			case agentws.TypeLogsLiveStart:
 				since := 0
 				if env.LogsLiveStart != nil {
 					since = env.LogsLiveStart.SinceDays
 				}
-				go c.startLive(conn, since)
+				c.mu.Lock()
+				c.liveGeneration++
+				generation := c.liveGeneration
+				c.mu.Unlock()
+				go c.startLive(conn, since, generation)
 			case agentws.TypeLogsLiveStop:
+				c.mu.Lock()
+				c.liveGeneration++
+				c.mu.Unlock()
 				if c.Follow != nil {
 					c.Follow.Stop()
 					log.Printf("fireproxy-agent: live logs stopped")
@@ -239,28 +309,12 @@ func (c *Client) session(ctx context.Context) error {
 				if env.LogsAck == nil {
 					continue
 				}
-				c.mu.Lock()
-				ch := c.acks[env.LogsAck.ID]
-				c.mu.Unlock()
-				if ch != nil {
-					select {
-					case ch <- struct{}{}:
-					default:
-					}
-				}
+				c.acceptLogsAck(conn, env.LogsAck.ID)
 			case agentws.TypeAgentEventsAck:
 				if env.AgentEventsAck == nil {
 					continue
 				}
-				c.mu.Lock()
-				ch := c.acks[env.AgentEventsAck.ID]
-				c.mu.Unlock()
-				if ch != nil {
-					select {
-					case ch <- struct{}{}:
-					default:
-					}
-				}
+				c.acceptAgentEventsAck(conn, env.AgentEventsAck.ID)
 			case agentws.TypeAgentUpdate:
 				if !c.SelfUpdate || env.AgentUpdate == nil {
 					continue
@@ -271,18 +325,11 @@ func (c *Client) session(ctx context.Context) error {
 					}
 				}(env.AgentUpdate)
 			case agentws.TypeCatalogPush:
-				go func() {
-					st := &agentws.CatalogStatus{}
-					if c.OnCatalog != nil {
-						if err := c.OnCatalog(); err != nil {
-							st.Error = err.Error()
-						}
-					}
-					_ = c.writeEnv(conn, agentws.Envelope{
-						Type:          agentws.TypeCatalogStatus,
-						CatalogStatus: st,
-					})
-				}()
+				request := agentws.CatalogPush{}
+				if env.CatalogPush != nil {
+					request = *env.CatalogPush
+				}
+				go c.runCatalog(conn, request)
 			}
 		}
 	}()
@@ -299,28 +346,100 @@ func (c *Client) session(ctx context.Context) error {
 	}
 }
 
-func (c *Client) startLive(conn *websocket.Conn, sinceDays int) {
-	// Seed catch-up once before follow.
-	if err := c.syncOnce(conn, sinceDays); err != nil {
+func (c *Client) startLive(conn *websocket.Conn, sinceDays int, generation uint64) {
+	c.liveStartMu.Lock()
+	defer c.liveStartMu.Unlock()
+	c.mu.Lock()
+	current := c.conn == conn && c.liveGeneration == generation
+	c.mu.Unlock()
+	if !current {
+		return
+	}
+	if c.Follow != nil {
+		c.Follow.Stop()
+	}
+	c.mu.Lock()
+	current = c.conn == conn && c.liveGeneration == generation
+	c.mu.Unlock()
+	if !current {
+		return
+	}
+	// Capture a global source position before catchup. Follow replays from that
+	// position, covering the transition without relying on wall-clock order.
+	if c.ReadJournalAnchor == nil {
+		_ = conn.Close()
+		return
+	}
+	parent := c.liveCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	anchor, err := c.ReadJournalAnchor(parent)
+	if err != nil {
+		log.Printf("fireproxy-agent: live journal anchor unavailable")
+		c.mu.Lock()
+		current = c.conn == conn && c.liveGeneration == generation
+		c.mu.Unlock()
+		if current {
+			_ = conn.Close()
+		}
+		return
+	}
+	// Seed catch-up before follow.
+	if err := c.syncOnceWhile(conn, sinceDays, "", func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.conn == conn && c.liveGeneration == generation
+	}); err != nil {
 		log.Printf("fireproxy-agent: live seed: %v", err)
+		c.mu.Lock()
+		current = c.conn == conn && c.liveGeneration == generation
+		c.mu.Unlock()
+		if current {
+			_ = conn.Close()
+		}
+		return
 	}
 	if c.Follow == nil {
 		return
 	}
-	c.Follow.Sink = func(b agentws.LogsBatch) error {
+	c.mu.Lock()
+	current = c.conn == conn && c.liveGeneration == generation
+	c.mu.Unlock()
+	if !current {
+		return
+	}
+	sink := func(ctx context.Context, b agentws.LogsBatch) error {
 		c.mu.Lock()
 		active := c.conn
 		c.mu.Unlock()
 		if active != conn {
 			return fmt.Errorf("conn changed")
 		}
-		return c.sendBatch(conn, b)
+		err := c.sendBatchContext(ctx, conn, b)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			_ = conn.Close()
+		}
+		return err
 	}
-	parent := c.liveCtx
-	if parent == nil {
-		parent = context.Background()
+	commit := func(offset int64, identity string) error {
+		err := c.applyLiveACLCursor(conn, offset, identity)
+		if err != nil {
+			_ = conn.Close()
+		}
+		return err
 	}
-	c.Follow.Start(parent)
+	c.mu.Lock()
+	current = c.conn == conn && c.liveGeneration == generation
+	busy := c.inflight
+	if current && !busy {
+		c.Follow.StartDeliveryAfter(parent, anchor, sink, commit, func(error) { _ = conn.Close() })
+	}
+	c.mu.Unlock()
+	if current && busy {
+		_ = conn.Close()
+		return
+	}
 	log.Printf("fireproxy-agent: live logs started")
 }
 
@@ -369,8 +488,23 @@ func (c *Client) writeEnv(conn *websocket.Conn, env agentws.Envelope) error {
 	// slow batch never blocks heartbeats.
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	if env.Type == agentws.TypeFlowResult {
-		if len(b) > flowread.MaxTransportBytes {
+	frameLimit := 0
+	switch env.Type {
+	case agentws.TypeLogsBatch:
+		frameLimit = flowread.MaxTransportBytes
+	case agentws.TypeCatalogStatus:
+		frameLimit = sourceidentity.MaxTransportBytes
+	case agentws.TypeSourceIdentityResult:
+		frameLimit = sourceidentity.MaxTransportBytes
+	case agentws.TypeFlowResult:
+		frameLimit = flowread.MaxTransportBytes
+	case agentws.TypeEventResult:
+		frameLimit = eventread.MaxTransportBytes + 4096
+	case agentws.TypeScanTasksResult:
+		frameLimit = scantasks.MaxTransportBytes
+	}
+	if frameLimit > 0 {
+		if len(b) > frameLimit {
 			return fmt.Errorf("snapshot reply too large")
 		}
 		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
@@ -380,8 +514,10 @@ func (c *Client) writeEnv(conn *websocket.Conn, env agentws.Envelope) error {
 }
 
 // JournalCtlRunner implements svclogs.JournalRunner via journalctl.
-func JournalCtlRunner(unit, afterCursor string, sinceDays, limit int) (stdout string, newCursor string, err error) {
-	args := []string{"-u", unit, "--no-pager", "-o", "json", "-n", fmt.Sprintf("%d", limit)}
+func journalCtlArgs(unit, afterCursor string, sinceDays, limit int) []string {
+	// Without -n, journalctl starts at the oldest matching entry on older as
+	// well as newer systemd releases. The runner bounds the stream itself.
+	args := []string{"-u", unit, "--no-pager", "-o", "json"}
 	if afterCursor != "" && afterCursor != svclogs.CursorNow {
 		args = append(args, "--after-cursor", afterCursor)
 	} else {
@@ -390,29 +526,60 @@ func JournalCtlRunner(unit, afterCursor string, sinceDays, limit int) (stdout st
 		}
 		args = append(args, "--since", fmt.Sprintf("%d days ago", sinceDays))
 	}
+	return args
+}
+func JournalCtlRunner(unit, afterCursor string, sinceDays, limit int) (stdout string, newCursor string, err error) {
+	args := journalCtlArgs(unit, afterCursor, sinceDays, limit)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "journalctl", args...)
-	out, err := cmd.Output()
+	pipe, err := cmd.StdoutPipe()
 	if err != nil {
-		return "", afterCursor, nil
+		return "", afterCursor, err
 	}
-	stdout = string(out)
-	lines := strings.Split(strings.TrimSpace(stdout), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if strings.TrimSpace(lines[i]) == "" {
-			continue
-		}
-		var row struct {
-			Cursor string `json:"__CURSOR"`
-		}
-		if json.Unmarshal([]byte(lines[i]), &row) == nil && row.Cursor != "" {
-			newCursor = row.Cursor
-			break
-		}
+	if err := cmd.Start(); err != nil {
+		return "", afterCursor, err
+	}
+	if limit <= 0 {
+		limit = 200
+	}
+	stdout, newCursor, limited, scanErr := readJournalLines(pipe, limit)
+	if limited {
+		cancel()
+	}
+	waitErr := cmd.Wait()
+	if !limited && (scanErr != nil || waitErr != nil || ctx.Err() != nil) {
+		return "", afterCursor, fmt.Errorf("journal read failed")
 	}
 	if newCursor == "" {
 		newCursor = afterCursor
 	}
 	return stdout, newCursor, nil
+}
+
+func readJournalLines(input io.Reader, limit int) (stdout, newCursor string, limited bool, err error) {
+	var output strings.Builder
+	scanner := bufio.NewScanner(input)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	count := 0
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		output.WriteString(line)
+		output.WriteByte('\n')
+		var row struct {
+			Cursor string `json:"__CURSOR"`
+		}
+		if json.Unmarshal([]byte(line), &row) == nil && row.Cursor != "" {
+			newCursor = row.Cursor
+		}
+		count++
+		if count >= limit {
+			limited = true
+			break
+		}
+	}
+	return output.String(), newCursor, limited, scanner.Err()
 }

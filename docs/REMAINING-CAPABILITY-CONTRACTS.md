@@ -1,0 +1,76 @@
+# Remaining capability contract audit — 27 October 2026
+
+This audit follows the original design and review matrices after local commits through `de97ced` (optional MSP capture). It distinguishes an implemented bounded feature, an unavailable upstream contract and an operational configuration that has intentionally not been supplied. It is not a claim that every upstream/private API has been exhausted. No runtime Redis getter, router command, scan, real DNS/MSP request or token discovery was performed.
+
+## Source evidence and present boundary
+
+| Original requirement | Implemented path | Why the broader claim still cannot be made | Concrete contract needed |
+| --- | --- | --- | --- |
+| 01 / 14: alarm population, status and trends | Reconciled local retained inventory; optional fixed-box MSP cursor capture with captured-only type/day summaries, filters and detail. | Retention and concurrent changes can remove records; active/archived is not reviewed/unreviewed or optimizer disposition. Optional MSP configuration is absent by default, not an implementation defect. | A stable historical population/retention contract and explicit review/AI reason fields for those denominators. |
+| 03/04/12/13/14: effective protection | Source policy inputs/catalogs plus explicit hypothetical ACL match. | `PolicyManager2.checkACL` uses cached rules/ipsets; `Ipset.read` catches errors and returns `[]`. Absence of match therefore cannot prove allowed traffic or effective DAP/DNS/MSP enforcement. | A source-owned decision/outcome contract with freshness, scope, errors and complete engine coverage; an ACL result or policy flag is insufficient. |
+| 11: DDNS update/publication | Verified stored policy edits; explicit system-resolver and authoritative DNS observations. | `checkIn` and `ddnsUpdate` wait for a shared `CloudReCheckinComplete` event. BoneSensor emits it even after catching a check-in error; it carries no request nonce or publication receipt. `DDNS:Updated` means reported metadata changed, not a correlated authoritative update. | A request-correlated successful update receipt plus expected address/identity semantics. Public DNS answers alone cannot establish ownership, global propagation or intended WAN. |
+| 15: active job lifecycle and isolated cancellation | Reviewed single-host start, explicitly global stop, weekly stored schedule, all stored task metadata capture and optional atomic reported-source comparison. Existing-policy global default/VPN selection is committed in c861c1e with reviewed, once-only setters and strict raw-policy readback. | Source task keys are scope IDs and can be reused; commands can skip a start while busy. Stop handler emits a global event and ignores request data. Persisted task state and atomic reported identity equality are not process liveness, command ownership or proof every process stopped. | A stable lifecycle/job identity and operation correlation; a supported target-specific cancellation command for isolated cancellation. |
+| 14: MSP engine / AI / optimizer management | Reported local engine inputs and separate optional MSP alarms. | Public product UI documentation describes these features but does not establish their read/write schemas, entitlement checks or outcome taxonomy. Generic local `dap` proxy forwards arbitrary method/path/body and supplies no target-outcome schema. | Supported entitlement/state/management schemas and safe field-specific setters; private URL or flag aliases cannot substitute. |
+
+## Inspected contracts
+
+Installed source revision `23b41a30b` was previously inspected through source-only reads; excerpts remain in the external epic review directory. This audit independently reread the local source mirror at `1ff5fe524dfc1a8eadf73e078940ab27ad064768`; it does not relabel the mirror as freshly installed code:
+
+- `alarm/PolicyManager2.js:4140` (`checkACL`) and `net2/Ipset.js:36` (`read`): cache and swallowed-error limitations.
+- `controllers/netbot.js:2336–2391` (`checkIn`, `ddnsUpdate`), `sensor/BoneSensor.js:262–295,358–369`: shared completion, sensitive token use, stored metadata changes and caught errors. No operation was invoked.
+- `sensor/InternalScanSensor.js:174–318`: start may return while busy; global stop carries no target; internal `_stopScanTask(key,target)` exists but is not a supported isolated public command. `submitTask` keys/state at319 onward and persisted task map do not carry a request nonce.
+- `sensor/DapSensor.js:65–99`: `/checkin` body and generic proxy lack a documented outcome schema. Test scripts call active analysis/reset/state operations and do not establish a passive, authenticated target-decision contract.
+
+Official [MSP alarm](https://docs.firewalla.net/api-reference/alarm/), [search](https://docs.firewalla.net/api-reference/search/) and [alarm model](https://docs.firewalla.net/data-models/alarm/) contracts support the implemented optional capture. [MSP trends](https://docs.firewalla.net/api-reference/trend/) documents global or box-group statistics, without a fixed paired-box UUID filter or requested period contract. It cannot be silently attached as a paired-box historical denominator. No live MSP group discovery was attempted. The [MSP feature announcement](https://help.firewalla.com/hc/en-us/articles/52488806297235-MSP-Release-2-11-More-Feature-Parity-with-the-Firewalla-App) establishes product availability, not an integration API schema.
+
+## Concrete defect repaired during this audit
+
+The authoritative DNS endpoint filter previously treated Go `IsGlobalUnicast` plus private-address checks as public-address eligibility. That admits shared CGNAT, benchmarking and documentation networks. The corrected conservative dial policy excludes these and other special/reserved/transition prefixes before any exchange. Fake tests verify withheld addresses never reach exchange and safe candidates remain selectable. Eligibility still does not guarantee routing or provenance. See [the DNS contract](DDNS-AUTHORITY-CONTRACT.md) and its IANA sources.
+
+## Disposition
+
+The supported observation, retained-capture, alarm, command-review and stored-schedule paths are implemented; broader claims above retain precise unavailable fallbacks. Upgraded agents support optional reported identity equality within atomic event/task captures; separate identity observations still cannot retroactively authenticate earlier captures. This does not supply process liveness or operation correlation. Any future newly authoritative schema should reopen its corresponding row. Absence of optional MSP configuration does not authorize accessing credentials or making live calls, and does not turn captured counts into complete historical populations.
+
+
+## Newly supported scan-selection implementation
+
+The earlier schedule task intentionally excluded global default/VPN changes; this
+was a scope boundary, not a missing upstream setter. Source `getScanHosts`
+consumes exactly these existing booleans, and the verified global policy setter
+supports preserving all other fields. A separate reviewed editor is now
+implemented with strict preflight/readback, shared schedule revision serialization
+and synthetic tests. It does not edit per-network/group/device overrides, activate
+the runtime gate, create a policy or infer the effective target population. See
+[the selection contract](SCAN-SCOPE-CONTRACT.md). This milestone is committed in `c861c1e`, with service/API race tests, full UI
+86 files/359 tests and strict scope browser30/schedule browser32 checks passing.
+It is not an unavailable capability.
+
+External exposure is still the passive init fallback. Mirror source
+`ExternalScanSensor.js:51–162` shows provider-backed start, cooldown and dynamically
+selected WAN/public targets; provider failures can be caught and returned as idle,
+and the status getter deletes records for former WAN addresses. A broader active
+adapter needs an authoritative installed target/ownership and outcome contract;
+idle cannot substitute for a correlated successful scan. No external scan or
+unsafe getter was executed during this audit.
+
+
+## Scoped selection and remaining source boundaries
+
+The separate scoped scan-policy control edits observed network, group and device
+overrides using the source's true/false/null semantics, and exposes the independent
+runtime gate. Guarded stored readback does not prove activation, running-task
+cancellation or a complete dynamically resolved target population. See
+[the scan-policy contract](SCAN-POLICY-CONTROLS-CONTRACT.md) for the exact source
+revision and installed-file verification limitation. External provider scans remain
+a passive fallback pending the installed source/target and outcome contract above.
+Missing contracts must be revisited when new authoritative evidence is available.
+
+Log reliability follow-up is committed in `99ce1ab`: incomplete ACL tails remain
+unconsumed; source collection is bounded and fair; each delivery attempt has a
+fresh connection/kind-bound ACK ID while source event IDs remain stable for
+deduplication. Failed sends/ACKs/cursor commits stop the live path and close the
+connection. Existing browser demand resumes on reconnect, with guarded statuses
+and stale-callback protection. Request-correlated fetch outcomes prevent an
+unrelated live or legacy completion from being shown as confirmed refresh.
+These are implemented reliability repairs, independent of broader upstream
+capability parity.

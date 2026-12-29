@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"time"
 
-	"fireproxy/pkg/agentws"
 	"fireproxy/pkg/inventory"
 	"fireproxy/server/internal/agenthub"
 	"fireproxy/server/internal/agentpkg"
@@ -25,6 +24,7 @@ import (
 	"fireproxy/server/internal/ingest"
 	"fireproxy/server/internal/loghub"
 	"fireproxy/server/internal/modules"
+	"fireproxy/server/internal/mspalarms"
 	"fireproxy/server/internal/store"
 	"fireproxy/server/internal/tplink"
 	"fireproxy/server/internal/unifi"
@@ -120,6 +120,13 @@ func main() {
 	} else {
 		tplinkStore = tplink.NewStore(nil, os.Getenv("FIREPROXY_SECRETS_KEY"))
 		fwAppSvc = fwapp.NewService(fwapp.NewMemStore(), os.Getenv("FIREPROXY_SECRETS_KEY"))
+	}
+	mspReader, err := mspalarms.New(cfg.MSPBaseURL, cfg.MSPTokenFile)
+	if err != nil {
+		log.Fatal("invalid optional MSP alarm configuration")
+	}
+	if mspReader != nil {
+		fwAppSvc.SetMSPAlarmReader(mspReader)
 	}
 	facts["tplink-sync"] = func() modules.Module {
 		return tplink.New(tplink.ModuleConfig{
@@ -283,11 +290,7 @@ func main() {
 		go func() {
 			// Let the browser attach onmessage before status fan-out.
 			time.Sleep(50 * time.Millisecond)
-			if err := hub.StartLive(); err != nil {
-				uiLogs.BroadcastStatus(&agentws.LogsStatus{Error: "agent_offline", Live: false})
-				return
-			}
-			uiLogs.BroadcastStatus(&agentws.LogsStatus{Live: true})
+			_ = hub.StartLive()
 		}()
 	}
 	uiLogs.OnEmpty = func() {

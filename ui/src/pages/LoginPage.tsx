@@ -21,28 +21,24 @@ export function LoginPage({
     return n
   })
   const [busy, setBusy] = useState(false)
-  const [oidcEnabled, setOidcEnabled] = useState(!!oidcProp)
-  const [oidcName, setOidcName] = useState(oidcNameProp?.trim() || '')
+  const [options, setOptions] = useState({ enabled: false, name: '' })
+  const oidcEnabled = oidcProp ?? options.enabled
+  const oidcName = oidcProp != null ? oidcNameProp?.trim() || '' : options.name
 
   useEffect(() => {
-    if (oidcProp != null) {
-      setOidcEnabled(oidcProp)
-      setOidcName(oidcNameProp?.trim() || '')
-      return
-    }
+    if (oidcProp != null) return
     let cancelled = false
     void api('/v1/auth/login-options').then(async (r) => {
       if (!r.ok || cancelled) return
       const body = (await r.json()) as { oidc_enabled?: boolean; oidc_name?: string }
       if (!cancelled) {
-        setOidcEnabled(!!body.oidc_enabled)
-        setOidcName(body.oidc_name?.trim() || '')
+        setOptions({ enabled: !!body.oidc_enabled, name: body.oidc_name?.trim() || '' })
       }
     })
     return () => {
       cancelled = true
     }
-  }, [oidcProp, oidcNameProp])
+  }, [oidcProp])
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()

@@ -23,40 +23,91 @@ type BatchSink func(batch agentws.LogsBatch) error
 
 // Follow runs journalctl -f + ACL polling until Stop or ctx cancel.
 type Follow struct {
-	Units      map[string]string
-	ACL        *ACLFileReader
-	Store      *CursorStore
-	Sink       BatchSink
-	RatePerSec int
+	Units       map[string]string
+	ACL         *ACLFileReader
+	Store       *CursorStore
+	Sink        BatchSink
+	CommitACL   func(int64, string) error
+	RatePerSec  int
+	AfterCursor string // global journal position observed before catchup; empty means retained beginning
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	active bool
+	done   chan struct{}
 }
 
-// Start begins follow if not already running.
+// Start begins follow using a snapshot of the configured callbacks.
 func (f *Follow) Start(parent context.Context) {
-	f.mu.Lock()
-	if f.active {
-		f.mu.Unlock()
+	sink := f.Sink
+	f.StartDelivery(parent, func(_ context.Context, b agentws.LogsBatch) error {
+		if sink != nil {
+			return sink(b)
+		}
+		return fmt.Errorf("log sink unavailable")
+	}, f.CommitACL, nil)
+}
+
+// StartDelivery binds callbacks to this run; reconnect cannot overwrite an old
+// worker's sink or cursor guard while it is finishing an outstanding delivery.
+func (f *Follow) StartDelivery(parent context.Context, sink func(context.Context, agentws.LogsBatch) error, commit func(int64, string) error, onFailure func(error)) {
+	f.StartDeliveryAfter(parent, f.AfterCursor, sink, commit, onFailure)
+}
+
+// StartDeliveryAfter follows from a journal position captured before catchup.
+// An empty cursor follows from the beginning of the retained journal.
+func (f *Follow) StartDeliveryAfter(parent context.Context, afterCursor string, sink func(context.Context, agentws.LogsBatch) error, commit func(int64, string) error, onFailure func(error)) {
+	ctx, worker, finish, ok := f.begin(parent, afterCursor, sink, commit)
+	if !ok {
 		return
 	}
+	go func() {
+		defer finish()
+		if err := worker.run(ctx); err != nil && ctx.Err() == nil && onFailure != nil {
+			onFailure(err)
+		}
+	}()
+}
+func (f *Follow) begin(parent context.Context, afterCursor string, sink func(context.Context, agentws.LogsBatch) error, commit func(int64, string) error) (context.Context, *Follow, func(), bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.active {
+		return nil, nil, nil, false
+	}
 	ctx, cancel := context.WithCancel(parent)
+	done := make(chan struct{})
 	f.cancel = cancel
+	f.done = done
 	f.active = true
-	f.mu.Unlock()
-	go f.run(ctx)
+	worker := &Follow{Units: f.Units, ACL: f.ACL, Store: f.Store, AfterCursor: afterCursor, Sink: func(b agentws.LogsBatch) error {
+		if sink != nil {
+			return sink(ctx, b)
+		}
+		return fmt.Errorf("log sink unavailable")
+	}, CommitACL: commit, RatePerSec: f.RatePerSec}
+	finish := func() {
+		f.mu.Lock()
+		if f.done == done {
+			f.active = false
+			f.cancel = nil
+		}
+		close(done)
+		f.mu.Unlock()
+	}
+	return ctx, worker, finish, true
 }
 
-// Stop ends follow.
+// Stop waits for the old worker, including any delivery/cursor commit, before
+// permitting a new run to share its readers and cursor store.
 func (f *Follow) Stop() {
 	f.mu.Lock()
-	cancel := f.cancel
-	f.cancel = nil
-	f.active = false
+	cancel, done := f.cancel, f.done
 	f.mu.Unlock()
 	if cancel != nil {
 		cancel()
+	}
+	if done != nil {
+		<-done
 	}
 }
 
@@ -67,13 +118,7 @@ func (f *Follow) Active() bool {
 	return f.active
 }
 
-func (f *Follow) run(ctx context.Context) {
-	defer func() {
-		f.mu.Lock()
-		f.active = false
-		f.mu.Unlock()
-	}()
-
+func (f *Follow) run(ctx context.Context) error {
 	units := f.Units
 	if units == nil {
 		units = DefaultUnits
@@ -83,17 +128,14 @@ func (f *Follow) run(ctx context.Context) {
 		rate = LiveRatePerSec
 	}
 
-	args := []string{"-f", "--no-pager", "-o", "json", "-n", "0"}
-	for u := range units {
-		args = append(args, "-u", u)
-	}
+	args := journalFollowArgs(units, f.AfterCursor)
 	cmd := exec.CommandContext(ctx, "journalctl", args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return
+		return err
 	}
 	if err := cmd.Start(); err != nil {
-		return
+		return err
 	}
 	defer func() {
 		_ = cmd.Process.Kill()
@@ -132,52 +174,98 @@ func (f *Follow) run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			f.emit(st)
-			return
+			_ = f.emit(st)
+			return ctx.Err()
 		case <-readDone:
-			f.emit(st)
-			return
+			if err := f.emit(st); err != nil {
+				return err
+			}
+			return fmt.Errorf("journal follow ended")
 		case ln := <-lineCh:
-			st.accept(ln)
+			if err := f.acceptJournal(ctx, st, ln); err != nil {
+				return err
+			}
 			if len(st.buf) >= 50 {
-				f.emit(st)
+				if err := f.emit(st); err != nil {
+					return err
+				}
 			}
 		case <-ticker.C:
-			f.emit(st)
+			if err := f.emit(st); err != nil {
+				return err
+			}
 		case <-aclTick.C:
 			f.pollACL(st)
 		}
 	}
 }
 
-type liveState struct {
-	buf     []agentws.LogLine
-	dropped int
-	seq     int
-	rate    int
-	window  time.Time
-	count   int
-	aclOff  int64
-	hasACL  bool
+func journalFollowArgs(units map[string]string, afterCursor string) []string {
+	args := []string{"-f", "--no-pager", "--no-tail", "-o", "json"}
+	// The global anchor may not match a unit filter. Inclusive --cursor avoids
+	// skipping the first matching entry after that anchor; event IDs deduplicate
+	// any overlap with the preceding catchup.
+	if afterCursor != "" {
+		args = append(args, "--cursor", afterCursor)
+	}
+	for u := range units {
+		args = append(args, "-u", u)
+	}
+	return args
 }
 
-func (s *liveState) accept(ln agentws.LogLine) {
+type liveState struct {
+	buf         []agentws.LogLine
+	dropped     int
+	seq         int
+	rate        int
+	window      time.Time
+	count       int
+	aclOff      int64
+	aclIdentity string
+	hasACL      bool
+}
+
+func (s *liveState) accept(ln agentws.LogLine) bool {
 	now := time.Now()
 	if s.window.IsZero() || now.Sub(s.window) >= time.Second {
 		s.window = now
 		s.count = 0
 	}
 	if s.count >= s.rate {
-		s.dropped++
-		return
+		return false
 	}
 	s.count++
 	s.buf = append(s.buf, ln)
+	return true
 }
 
-func (f *Follow) emit(st *liveState) {
-	if len(st.buf) == 0 {
-		return
+// Keep the journal pipe backpressured when the live window is full instead of
+// discarding rows. Flush the prior window first and honor cancellation while
+// waiting; reconnect catchup remains the fallback if the worker exits.
+func (f *Follow) acceptJournal(ctx context.Context, st *liveState, ln agentws.LogLine) error {
+	for !st.accept(ln) {
+		if err := f.emit(st); err != nil {
+			return err
+		}
+		delay := time.Until(st.window.Add(time.Second))
+		if delay <= 0 {
+			continue
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return nil
+}
+
+func (f *Follow) emit(st *liveState) error {
+	if len(st.buf) == 0 && !st.hasACL {
+		return nil
 	}
 	st.seq++
 	b := agentws.LogsBatch{
@@ -189,33 +277,71 @@ func (f *Follow) emit(st *liveState) {
 	st.buf = nil
 	st.dropped = 0
 	aclOff := st.aclOff
+	aclIdentity := st.aclIdentity
 	hasACL := st.hasACL
+	st.hasACL = false
+	if f.Sink == nil {
+		return fmt.Errorf("log sink unavailable")
+	}
 	if f.Sink != nil {
 		if err := f.Sink(b); err != nil {
-			return
+			return err
 		}
 	}
-	if hasACL && f.Store != nil {
-		f.Store.ACLOffset = aclOff
-		_ = f.Store.Save()
+	if hasACL {
+		if f.CommitACL != nil {
+			if err := f.CommitACL(aclOff, aclIdentity); err != nil {
+				return err
+			}
+		} else if f.Store != nil {
+			if err := f.Store.CommitACL(aclOff, aclIdentity); err != nil {
+				return err
+			}
+		}
+		if f.ACL != nil {
+			f.ACL.Offset = aclOff
+			if aclIdentity != "" {
+				f.ACL.SavedIdentity = aclIdentity
+			}
+		}
 	}
+	return nil
 }
 
 func (f *Follow) pollACL(st *liveState) {
-	if f.ACL == nil {
+	if f.ACL == nil || st.hasACL {
 		return
+	}
+	now := time.Now()
+	if st.window.IsZero() || now.Sub(st.window) >= time.Second {
+		st.window = now
+		st.count = 0
+	}
+	remaining := st.rate - st.count
+	if remaining <= 0 {
+		return
+	}
+	if remaining > 50 {
+		remaining = 50
 	}
 	if f.Store != nil {
 		f.ACL.Offset = f.Store.ACLOffset
+		f.ACL.SavedIdentity = f.Store.ACLIdentity
 	}
-	lines, off, err := f.ACL.ReadNotable(50)
-	if err != nil || len(lines) == 0 {
+	// Read only records that can enter this rate window. The rest stay behind
+	// the persisted offset for a later poll rather than being dropped.
+	lines, off, err := f.ACL.ReadNotable(remaining)
+	identityChanged := f.ACL.ReadIdentity != "" && f.ACL.ReadIdentity != f.ACL.SavedIdentity
+	if err != nil || (len(lines) == 0 && off == f.ACL.Offset && !identityChanged) {
 		return
 	}
 	for _, ln := range lines {
-		st.accept(ln)
+		if !st.accept(ln) {
+			return
+		}
 	}
 	st.aclOff = off
+	st.aclIdentity = f.ACL.ReadIdentity
 	st.hasACL = true
 }
 

@@ -14,6 +14,7 @@ import (
 	"fireproxy/server/internal/agentpkg"
 	"fireproxy/server/internal/controlhist"
 	"fireproxy/server/internal/enroll"
+	"fireproxy/server/internal/eventcache"
 	"fireproxy/server/internal/flowcache"
 	"fireproxy/server/internal/fwapp"
 	"fireproxy/server/internal/geo"
@@ -27,27 +28,32 @@ import (
 
 // Server wires HTTP routes.
 type Server struct {
-	FlowSource        FlowSnapshotSource
-	FlowSnapshots     *flowcache.Store
-	flowSnapshotMu    sync.Mutex
-	Store             *store.MemoryStore
-	CatalogStore      *store.CatalogStore
-	Modules           *modules.Registry
-	Geo               geo.Lookup
-	NameSync          *unifi.PrefsStore
-	TPLinkPrefs       *tplink.PrefsStore
-	AgentHub          *agenthub.Hub
-	LogHub            *loghub.Hub
-	Persist           *store.Persist
-	ControlHist       controlhist.Recorder
-	AuthDisabled      bool // when true, History actors resolve as user/admin
-	speedtestActors   *sync.Map
-	speedtestHookMu   sync.Mutex
-	TPLink            *tplink.Store
-	FWApp             *fwapp.Service
-	Enroll            *enroll.CodeStore
-	AgentPackage      *agentpkg.Package
-	InstallScriptPath string
+	SourceIdentitySource SourceIdentitySource
+	EventSource          EventSnapshotSource
+	EventSnapshots       *eventcache.Store
+	eventSnapshotMu      sync.Mutex
+	ScanTasksSource      ScanTasksSource
+	FlowSource           FlowSnapshotSource
+	FlowSnapshots        *flowcache.Store
+	flowSnapshotMu       sync.Mutex
+	Store                *store.MemoryStore
+	CatalogStore         *store.CatalogStore
+	Modules              *modules.Registry
+	Geo                  geo.Lookup
+	NameSync             *unifi.PrefsStore
+	TPLinkPrefs          *tplink.PrefsStore
+	AgentHub             *agenthub.Hub
+	LogHub               *loghub.Hub
+	Persist              *store.Persist
+	ControlHist          controlhist.Recorder
+	AuthDisabled         bool // when true, History actors resolve as user/admin
+	speedtestActors      *sync.Map
+	speedtestHookMu      sync.Mutex
+	TPLink               *tplink.Store
+	FWApp                *fwapp.Service
+	Enroll               *enroll.CodeStore
+	AgentPackage         *agentpkg.Package
+	InstallScriptPath    string
 }
 
 func (s *Server) nameSyncPrefs() *unifi.PrefsStore {
@@ -65,6 +71,12 @@ func (s *Server) tplinkPrefs() *tplink.PrefsStore {
 }
 
 func (s *Server) Routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/agent/source-identity", s.getAgentSourceIdentity)
+	mux.HandleFunc("GET /v1/event-snapshots/capabilities", s.getEventSnapshotCapabilities)
+	mux.HandleFunc("GET /v1/event-snapshots/capture", s.captureEventSnapshot)
+	mux.HandleFunc("GET /v1/event-snapshots/{snapshot}/page", s.getEventSnapshotPage)
+	mux.HandleFunc("GET /v1/event-snapshots/{snapshot}/all", s.getEventSnapshotAll)
+	mux.HandleFunc("GET /v1/event-snapshots/{snapshot}/records/{record}", s.getEventSnapshotRecord)
 	mux.HandleFunc("GET /v1/agent/flows/capabilities", s.getFlowSnapshotCapabilities)
 	mux.HandleFunc("GET /v1/agent/flows/snapshot", s.captureFlowSnapshot)
 	mux.HandleFunc("GET /v1/flows/snapshots/{snapshot}", s.getFlowSnapshotPage)
@@ -107,6 +119,9 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/fw-app/services/doh/resolvers", s.getFWAppDoHResolvers)
 	mux.HandleFunc("PATCH /v1/fw-app/services/doh/resolvers", s.patchFWAppDoHResolvers)
 	mux.HandleFunc("GET /v1/fw-app/ddns", s.getFWAppDDNS)
+	mux.HandleFunc("GET /v1/fw-app/ddns/dns-observation", s.getFWAppDDNSDNSObservation)
+	mux.HandleFunc("GET /v1/fw-app/ddns/authoritative-observation", s.getFWAppDDNSAuthority)
+	mux.HandleFunc("GET /v1/fw-app/alarms/msp", s.getFWAppMSPAlarms)
 	mux.HandleFunc("GET /v1/fw-app/protection", s.getFWAppProtection)
 	mux.HandleFunc("GET /v1/fw-app/queue/config", s.getFWAppQueueConfig)
 	mux.HandleFunc("PATCH /v1/fw-app/queue/config", s.patchFWAppQueueConfig)
@@ -128,6 +143,18 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/fw-app/services/dns/create", s.getFWAppDNSCreation)
 	mux.HandleFunc("POST /v1/fw-app/services/dns/create", s.postFWAppDNSCreate)
 	mux.HandleFunc("GET /v1/fw-app/protection/scopes", s.getFWAppProtectionScopes)
+	mux.HandleFunc("GET /v1/fw-app/protection/acl-match", s.getFWAppACLMatch)
+	mux.HandleFunc("GET /v1/fw-app/protection/scan-management", s.getFWAppScanManagement)
+	mux.HandleFunc("GET /v1/agent/scan-tasks/capabilities", s.getScanTasksCapabilities)
+	mux.HandleFunc("GET /v1/agent/scan-tasks", s.getAgentScanTasks)
+	mux.HandleFunc("POST /v1/fw-app/protection/scan-management", s.postFWAppScanManagement)
+	mux.HandleFunc("GET /v1/fw-app/protection/scan-schedule", s.getFWAppScanSchedule)
+	mux.HandleFunc("PATCH /v1/fw-app/protection/scan-schedule", s.patchFWAppScanSchedule)
+	mux.HandleFunc("GET /v1/fw-app/protection/scan-scope", s.getFWAppScanScope)
+	mux.HandleFunc("PATCH /v1/fw-app/protection/scan-scope", s.patchFWAppScanScope)
+	mux.HandleFunc("GET /v1/fw-app/protection/scan-policy-controls", s.getFWAppScanPolicyControls)
+	mux.HandleFunc("PATCH /v1/fw-app/protection/scan-policy-controls/override", s.patchFWAppScanTargetOverride)
+	mux.HandleFunc("PATCH /v1/fw-app/protection/scan-policy-controls/runtime", s.patchFWAppScanRuntime)
 	mux.HandleFunc("PATCH /v1/fw-app/protection/scopes", s.patchFWAppProtectionScope)
 	mux.HandleFunc("GET /v1/fw-app/protection/regions", s.getFWAppRegions)
 	mux.HandleFunc("GET /v1/fw-app/protection/categories", s.getFWAppCategoryControls)
@@ -143,6 +170,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/fw-app/wol", s.postFWAppWOL)
 	mux.HandleFunc("GET /v1/fw-app/features", s.getFWAppFeatures)
 	mux.HandleFunc("GET /v1/fw-app/alarms/archived", s.getFWAppAlarmArchive)
+	mux.HandleFunc("GET /v1/fw-app/alarms/retained", s.getFWAppRetainedAlarms)
 	mux.HandleFunc("PUT /v1/fw-app/features/{id}", s.putFWAppFeature)
 	mux.HandleFunc("POST /v1/fw-app/hosts/rename", s.postFWAppHostRename)
 	mux.HandleFunc("POST /v1/fw-app/hosts/dns", s.postFWAppHostDNS)

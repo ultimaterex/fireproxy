@@ -43,8 +43,8 @@ function validFrame(value: unknown): value is NavFrame {
   if (frame.kind === 'tab') return typeof frame.tab === 'string' && [...NAV.map((item) => item.id), 'settings', 'debug', 'legacy'].includes(frame.tab)
   if (!text('label')) return false
   switch (frame.kind) {
-    case 'alarm': return Number.isInteger(frame.aid) && Number(frame.aid) > 0
-    case 'archived-alarm': return Number.isSafeInteger(frame.aid) && Number(frame.aid) > 0
+    case 'alarm': return Number.isInteger(frame.aid) && Number(frame.aid) > 0 && (frame.source == null || frame.source === 'retained')
+    case 'archived-alarm': return Number.isSafeInteger(frame.aid) && Number(frame.aid) > 0 && (frame.source == null || frame.source === 'retained')
     case 'alarm-archive': return true
     case 'scan-result': return text('id') && /^[a-f0-9]{64}$/.test(String(frame.id))
     case 'usage': return true

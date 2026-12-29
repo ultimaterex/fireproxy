@@ -1,7 +1,7 @@
 import { HostPolicySafetyContext } from '@/lib/host-policy-safety'
 import { confirmsHostPolicy, isHostPolicy } from '@/lib/host-policy'
 import { hostTagsAdd, hostTagsRemove } from '@/lib/host-tags'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
   RefreshCw,
@@ -17,12 +17,7 @@ import { AlarmInboxList } from '@/components/AlarmInboxList'
 import { ViewToggle } from '@/components/ViewToggle'
 import { Breadcrumb } from '@/components/Breadcrumb'
 import { UpdateBanner } from '@/components/UpdateBanner'
-import {
-  DeviceDetail,
-  deviceFromCatalog,
-  groupNameFor,
-} from '@/components/DeviceDetail'
-import { RegionDetail } from '@/components/RegionDetail'
+import { deviceFromCatalog, groupNameFor } from '@/lib/device-detail-model'
 import {
   anonymityEntities,
   anonymizeAlarms,
@@ -95,51 +90,61 @@ import {
   mergeExtraSims,
 } from '@/lib/topo-demo'
 import { loadAllViewModes, saveViewMode } from '@/lib/view-mode'
-import { DebugTab } from '@/tabs/DebugTab'
-import { DevicesTab } from '@/tabs/DevicesTab'
-import { InventoryTab } from '@/tabs/InventoryTab'
-import { GroupsTab } from '@/tabs/GroupsTab'
-import { LegacyTab, type LegacyPage } from '@/tabs/LegacyTab'
+import type { LegacyPage } from '@/tabs/LegacyTab'
 import { alarmTypeLabel } from '@/lib/alarm-presentation'
-import { AlarmsTab } from '@/tabs/AlarmsTab'
-import { AlarmArchive } from '@/tabs/AlarmArchive'
-import { MetricsTab } from '@/tabs/MetricsTab'
-import { UsageDetail } from '@/components/UsageDetail'
-import { UsagePlanEditor } from '@/tabs/UsagePlanEditor'
-import { NetworkTab } from '@/tabs/NetworkTab'
-import { NetworkServicesDetail } from '@/tabs/NetworkServicesDetail'
-import { DNSRecordsEditor } from '@/tabs/DNSRecordsEditor'
-import { DDNSDetail } from '@/tabs/DDNSDetail'
-import { DDNSConfigEditor } from '@/tabs/DDNSConfigEditor'
-import { DoHResolverEditor } from '@/tabs/DoHResolverEditor'
-import { QueueConfigEditor } from '@/tabs/QueueConfigEditor'
-import { QueueRuleEditor } from '@/tabs/QueueRuleEditor'
-import { SafeSearchConfigEditor } from '@/tabs/SafeSearchConfigEditor'
-import { AdBlockConfigEditor } from '@/tabs/AdBlockConfigEditor'
-import { PassiveScanResultDetail } from '@/components/PassiveScanResultDetail'
-import { DevicePolicyInputs } from '@/components/DevicePolicyInputs'
-import { ProtectionWorkspace } from '@/tabs/ProtectionWorkspace'
-import { ProtectionScopesEditor } from '@/tabs/ProtectionScopesEditor'
-import { AppBlockCreate } from '@/tabs/AppBlockCreate'
-import { RegionControls } from '@/tabs/RegionControls'
-import { CategoryRuleEditor } from '@/tabs/CategoryRuleEditor'
-import { CategoryControls } from '@/tabs/CategoryControls'
-import { QueueRuleCreate } from '@/tabs/QueueRuleCreate'
-import { DNSRecordCreate } from '@/tabs/DNSRecordCreate'
+import type { RetainedAlarms, RetainedAlarmState } from '@/lib/retained-alarms'
 import { ContentSkeleton } from '@/components/Skeleton'
-import { RulesTab } from '@/tabs/RulesTab'
-import { SettingsTab } from '@/tabs/SettingsTab'
-import { TopologyTab } from '@/tabs/TopologyTab'
-import { WirelessTab, WirelessAPDetail, WirelessNetworkDetail, apLabel, netKey, clientLabel } from '@/tabs/WirelessTab'
-import { AuditTab, type AuditFocus, type AuditSectionId } from '@/tabs/AuditTab'
-import { HistoryTab } from '@/tabs/HistoryTab'
-import { EventsTab } from '@/tabs/EventsTab'
-import { FlowsTab } from '@/tabs/FlowsTab'
-import { LogsTab } from '@/tabs/LogsTab'
+import { RouteBoundary } from '@/components/RouteBoundary'
+import { apLabel, netKey, clientLabel } from '@/lib/wireless-labels'
+import type { AuditFocus, AuditSectionId } from '@/tabs/AuditTab'
 import {
   countUnsnoozedOffline,
   isOfflineSnoozed,
 } from '@/lib/audit-snooze'
+
+const DeviceDetail = lazy(() => import('@/components/DeviceDetail').then(module => ({ default: module.DeviceDetail })))
+const WirelessTab = lazy(() => import('@/tabs/WirelessTab').then(module => ({ default: module.WirelessTab })))
+const WirelessAPDetail = lazy(() => import('@/tabs/WirelessTab').then(module => ({ default: module.WirelessAPDetail })))
+const WirelessNetworkDetail = lazy(() => import('@/tabs/WirelessTab').then(module => ({ default: module.WirelessNetworkDetail })))
+const DebugTab = lazy(() => import('@/tabs/DebugTab').then(module => ({ default: module.DebugTab })))
+const DevicesTab = lazy(() => import('@/tabs/DevicesTab').then(module => ({ default: module.DevicesTab })))
+const InventoryTab = lazy(() => import('@/tabs/InventoryTab').then(module => ({ default: module.InventoryTab })))
+const GroupsTab = lazy(() => import('@/tabs/GroupsTab').then(module => ({ default: module.GroupsTab })))
+const AlarmsTab = lazy(() => import('@/tabs/AlarmsTab').then(module => ({ default: module.AlarmsTab })))
+const AlarmArchive = lazy(() => import('@/tabs/AlarmArchive').then(module => ({ default: module.AlarmArchive })))
+const MetricsTab = lazy(() => import('@/tabs/MetricsTab').then(module => ({ default: module.MetricsTab })))
+const UsageDetail = lazy(() => import('@/components/UsageDetail').then(module => ({ default: module.UsageDetail })))
+const UsagePlanEditor = lazy(() => import('@/tabs/UsagePlanEditor').then(module => ({ default: module.UsagePlanEditor })))
+const NetworkTab = lazy(() => import('@/tabs/NetworkTab').then(module => ({ default: module.NetworkTab })))
+const NetworkServicesDetail = lazy(() => import('@/tabs/NetworkServicesDetail').then(module => ({ default: module.NetworkServicesDetail })))
+const DNSRecordsEditor = lazy(() => import('@/tabs/DNSRecordsEditor').then(module => ({ default: module.DNSRecordsEditor })))
+const DDNSDetail = lazy(() => import('@/tabs/DDNSDetail').then(module => ({ default: module.DDNSDetail })))
+const DDNSConfigEditor = lazy(() => import('@/tabs/DDNSConfigEditor').then(module => ({ default: module.DDNSConfigEditor })))
+const DoHResolverEditor = lazy(() => import('@/tabs/DoHResolverEditor').then(module => ({ default: module.DoHResolverEditor })))
+const QueueConfigEditor = lazy(() => import('@/tabs/QueueConfigEditor').then(module => ({ default: module.QueueConfigEditor })))
+const QueueRuleEditor = lazy(() => import('@/tabs/QueueRuleEditor').then(module => ({ default: module.QueueRuleEditor })))
+const SafeSearchConfigEditor = lazy(() => import('@/tabs/SafeSearchConfigEditor').then(module => ({ default: module.SafeSearchConfigEditor })))
+const AdBlockConfigEditor = lazy(() => import('@/tabs/AdBlockConfigEditor').then(module => ({ default: module.AdBlockConfigEditor })))
+const PassiveScanResultDetail = lazy(() => import('@/components/PassiveScanResultDetail').then(module => ({ default: module.PassiveScanResultDetail })))
+const DevicePolicyInputs = lazy(() => import('@/components/DevicePolicyInputs').then(module => ({ default: module.DevicePolicyInputs })))
+const ProtectionWorkspace = lazy(() => import('@/tabs/ProtectionWorkspace').then(module => ({ default: module.ProtectionWorkspace })))
+const ProtectionScopesEditor = lazy(() => import('@/tabs/ProtectionScopesEditor').then(module => ({ default: module.ProtectionScopesEditor })))
+const AppBlockCreate = lazy(() => import('@/tabs/AppBlockCreate').then(module => ({ default: module.AppBlockCreate })))
+const RegionControls = lazy(() => import('@/tabs/RegionControls').then(module => ({ default: module.RegionControls })))
+const CategoryRuleEditor = lazy(() => import('@/tabs/CategoryRuleEditor').then(module => ({ default: module.CategoryRuleEditor })))
+const CategoryControls = lazy(() => import('@/tabs/CategoryControls').then(module => ({ default: module.CategoryControls })))
+const QueueRuleCreate = lazy(() => import('@/tabs/QueueRuleCreate').then(module => ({ default: module.QueueRuleCreate })))
+const DNSRecordCreate = lazy(() => import('@/tabs/DNSRecordCreate').then(module => ({ default: module.DNSRecordCreate })))
+const RulesTab = lazy(() => import('@/tabs/RulesTab').then(module => ({ default: module.RulesTab })))
+const SettingsTab = lazy(() => import('@/tabs/SettingsTab').then(module => ({ default: module.SettingsTab })))
+const TopologyTab = lazy(() => import('@/tabs/TopologyTab').then(module => ({ default: module.TopologyTab })))
+const HistoryTab = lazy(() => import('@/tabs/HistoryTab').then(module => ({ default: module.HistoryTab })))
+const EventsTab = lazy(() => import('@/tabs/EventsTab').then(module => ({ default: module.EventsTab })))
+const FlowsTab = lazy(() => import('@/tabs/FlowsTab').then(module => ({ default: module.FlowsTab })))
+const LogsTab = lazy(() => import('@/tabs/LogsTab').then(module => ({ default: module.LogsTab })))
+const RegionDetail = lazy(() => import('@/components/RegionDetail').then(module => ({ default: module.RegionDetail })))
+const LegacyTab = lazy(() => import('@/tabs/LegacyTab').then(module => ({ default: module.LegacyTab })))
+const AuditTab = lazy(() => import('@/tabs/AuditTab').then(module => ({ default: module.AuditTab })))
 
 const MODE_TABS: Tab[] = ['rules']
 const TABS: Tab[] = [...NAV.map((n) => n.id), 'settings', 'debug', 'legacy']
@@ -153,6 +158,8 @@ function App() {
   const [modes, setModes] = useState<Record<Tab, ViewMode>>(() => loadAllViewModes(TABS))
   const [wirelessMode, setWirelessMode] = useState<WirelessMode>(savedUi.wirelessMode)
   const [view, setView] = useState<LatestView | null>(null)
+  const [alarmCaptures, setAlarmCaptures] = useState<Partial<Record<RetainedAlarmState, RetainedAlarms>>>({})
+  const rememberAlarmCapture = useCallback((capture: RetainedAlarms) => setAlarmCaptures(previous => ({ ...previous, [capture.state]: capture })), [])
   const [history, setHistory] = useState<HistoryPoint[]>([])
   const [devices, setDevices] = useState<Device[]>([])
   const [network, setNetwork] = useState<NetIface[]>([])
@@ -223,7 +230,7 @@ function App() {
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
 
   useEffect(() => {
-    const onNeed = () => setAuth('needed')
+    const onNeed = () => { setAlarmCaptures({}); setAuth('needed') }
     window.addEventListener(AUTH_EVENT, onNeed)
     return () => window.removeEventListener(AUTH_EVENT, onNeed)
   }, [])
@@ -562,14 +569,14 @@ function App() {
 
   const afUsers = useMemo(() => affiliatedUserByGroup(showTags), [showTags])
 
-  const labelTag = (id: string, preferType?: string) => {
+  const labelTag = useCallback((id: string, preferType?: string) => {
     if (preferType) {
       const t = tagByKey.get(`${preferType}:${id}`)
       if (t) return resolveTagName(t, afUsers)
     }
     const t = tagByKey.get(id)
     return t ? resolveTagName(t, afUsers) : id
-  }
+  }, [tagByKey, afUsers])
 
   const lanFilter = findLast(stack, 'lan')?.uuid ?? ''
   const groupFrame = findLast(stack, 'group')
@@ -618,7 +625,7 @@ function App() {
         return hay.includes(q)
       })
       .sort((a, b) => (b.last_active_ts ?? 0) - (a.last_active_ts ?? 0))
-  }, [showDevices, seenMs, query, showNowMs, groupFilter, groupTagType, lanFilter, uuidToNet, tagByKey, afUsers])
+  }, [showDevices, seenMs, query, showNowMs, groupFilter, groupTagType, lanFilter, uuidToNet, labelTag])
 
   const groups = useMemo(() => {
     return showTags
@@ -654,7 +661,7 @@ function App() {
     saveViewMode(tab, mode)
   }
 
-  const selectTab = (next: Tab) => {
+  const selectTab = useCallback((next: Tab) => {
     // Reselecting a mounted root retains its view preferences. Otherwise a
     // detail opened next would return to an empty cache despite the visible UI.
     if (next !== tab || stack.length > 1) viewStates.clear()
@@ -662,12 +669,12 @@ function App() {
     setWirelessMode('radios')
     if (next !== 'settings') setSettingsOpen(null)
     setStack(resetTab(next))
-  }
+  }, [tab, stack.length, viewStates])
 
   useEffect(() => {
     if (debugOn) return
     if (tab === 'debug' || tab === 'legacy') selectTab('metrics')
-  }, [debugOn, tab])
+  }, [debugOn, tab, selectTab])
 
   const names = unifiMod?.audit_names ?? unifiMod?.name_sync_pending ?? audit?.names.count ?? 0
   const vlan = unifiMod?.audit_vlan ?? audit?.vlan.count ?? 0
@@ -677,12 +684,10 @@ function App() {
     agentOnline &&
     (!unifiMod?.enabled || unifiMod.status === 'ok') &&
     (!tplinkMod?.enabled || tplinkMod.status === 'ok' || tplinkMod.status === 'ready')
-  const [snoozeRev, setSnoozeRev] = useState(0)
+  const [, setSnoozeRev] = useState(0)
   const offlineMacs = audit?.offline.rows.map((r) => r.mac) ?? null
-  const offline = useMemo(() => {
-    if (offlineMacs == null) return unifiMod?.audit_offline ?? 0
-    return countUnsnoozedOffline(offlineMacs)
-  }, [offlineMacs, unifiMod?.audit_offline, snoozeRev])
+  // Snoozes are stored outside React; each revision rerenders their count.
+  const offline = offlineMacs == null ? unifiMod?.audit_offline ?? 0 : countUnsnoozedOffline(offlineMacs)
   // Unknown is soft: Audit tab only, never the bell.
   const notifCount = names + vlan + stp + offline + pending
   // Seed from dashboard until first /v1/alarms open-fetch (no metrics-tick poll).
@@ -916,15 +921,16 @@ function App() {
     ? deviceFromCatalog(deviceByMac.get(selectedDeviceMac.toUpperCase()), wifiByMac.get(selectedDeviceMac.toUpperCase()))
     : null
 
+  const topRegions = showDash?.top_regions
   const selectedRegion = useMemo(() => {
-    if (!selectedRegionCc || !showDash?.top_regions) return null
+    if (!selectedRegionCc || !topRegions) return null
     const cc = selectedRegionCc.toUpperCase()
     return (
-      showDash.top_regions.find(
+      topRegions.find(
         (r) => (r.country || r.id || '').toUpperCase() === cc,
       ) ?? null
     )
-  }, [selectedRegionCc, showDash?.top_regions])
+  }, [selectedRegionCc, topRegions])
 
   const topoViewWithSims = useMemo(() => {
     if (!debugOn) return topoView
@@ -1164,6 +1170,8 @@ function App() {
             </div>
           ) : null}
 
+          <RouteBoundary key={navigationViewKey}>
+          <Suspense fallback={<ContentSkeleton label="Loading…" variant={['metrics', 'inventory', 'topology'].includes(tab) ? 'cards' : 'rows'} />}>
           {bootstrapLoading && (stack.length > 1 || ['metrics', 'inventory', 'devices', 'groups', 'wireless', 'audit', 'topology'].includes(tab)) ? (
             <ContentSkeleton label="Loading…" variant={['metrics', 'inventory', 'topology'].includes(tab) ? 'cards' : 'rows'} />
           ) : findLast(stack, 'settings-module') ? (
@@ -1311,6 +1319,7 @@ function App() {
           {tab === 'metrics' && findLast(stack, 'usage') && !findLast(stack, 'usage-plan') && <UsageDetail anon={anon} timeZone={showBox?.timezone} onPlan={() => setStack(frames => pushFrame(frames, { kind: 'usage-plan', label: 'Billing plan' }))} />}
           {tab === 'metrics' && !findLast(stack, 'usage') && (
             <MetricsTab
+              nowMs={showNowMs}
               liveInitial={view}
               liveNetwork={showNetwork}
               latest={showView}
@@ -1331,10 +1340,13 @@ function App() {
 
           {tab === 'alarms' && !findLast(stack, 'alarm-archive') && (
             <AlarmsTab
+              retainedCapture={alarmCaptures.active}
+              onCaptured={rememberAlarmCapture}
               timeZone={showBox?.timezone}
               nowMs={showNowMs}
               selectedAid={findLast(stack, 'alarm')?.aid}
-              onSelectAlarm={(alarm) => setStack((frames) => pushFrame(frames, { kind: 'alarm', aid: alarm.aid, label: alarmTypeLabel(alarm.type) }))}
+              selectedRetained={findLast(stack, 'alarm')?.source === 'retained'}
+              onSelectAlarm={(alarm, source) => setStack((frames) => pushFrame(frames, { kind: 'alarm', aid: alarm.aid, label: alarmTypeLabel(alarm.type), ...(source ? { source } : {}) }))}
               onSelectDevice={openDevice}
               controlLanOk={controlLanOk}
               onAlarmCount={onAlarmCount}
@@ -1343,7 +1355,7 @@ function App() {
               cidrs={cidrs}
             />
           )}
-          {tab === 'alarms' && findLast(stack, 'alarm-archive') && <AlarmArchive anon={anon} cidrs={cidrs} timeZone={showBox?.timezone} nowMs={showNowMs} selectedAid={findLast(stack, 'archived-alarm')?.aid} onAlarm={alarm => setStack(frames => pushFrame(frames, { kind: 'archived-alarm', aid: alarm.aid, label: 'Archived alarm' }))} onDevice={openDevice} />}
+          {tab === 'alarms' && findLast(stack, 'alarm-archive') && <AlarmArchive retainedCapture={alarmCaptures.archived} onCaptured={rememberAlarmCapture} anon={anon} cidrs={cidrs} timeZone={showBox?.timezone} nowMs={showNowMs} selectedAid={findLast(stack, 'archived-alarm')?.aid} selectedRetained={findLast(stack, 'archived-alarm')?.source === 'retained'} onAlarm={(alarm, source) => setStack(frames => pushFrame(frames, { kind: 'archived-alarm', aid: alarm.aid, label: 'Archived alarm', ...(source ? { source } : {}) }))} onDevice={openDevice} />}
 
           {tab === 'inventory' && (
             <InventoryTab
@@ -1629,6 +1641,8 @@ function App() {
           )}
             </>
           )}
+          </Suspense>
+          </RouteBoundary>
           </NavigationViewStateContext.Provider>
           </HostPolicySafetyContext.Provider>
         </main>

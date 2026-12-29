@@ -13,6 +13,18 @@ function storage(raw: string | null = null) {
 }
 
 describe('reload UI session', () => {
+  it('preserves retained alarm provenance and rejects invented source selectors', () => {
+    storage()
+    const session = readUiSession()
+    for (const kind of ['alarm', 'archived-alarm'] as const) {
+      session.stack = [{ kind: 'tab', tab: 'alarms' }, { kind, aid: 42, label: 'Captured record', source: 'retained' }]
+      writeUiSession(session)
+      expect(readUiSession().stack).toEqual(session.stack)
+      storage(encodeUiSession({ ...session, stack: [session.stack[0], { ...session.stack[1], source: 'invented' }] }))
+      expect(readUiSession().stack).toEqual([{ kind: 'tab', tab: 'metrics' }])
+    }
+  })
+
   it('restores archived alarm origins without accepting fractional identities', () => {
     storage()
     const session = readUiSession()

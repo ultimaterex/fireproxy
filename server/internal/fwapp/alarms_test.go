@@ -11,7 +11,7 @@ import (
 	"fireproxy/server/internal/tplink"
 )
 
-const alarmsStubReply = `{"code":200,"data":{"count":2,"alarms":[{"aid":"1","type":"ALARM_LARGE_UPLOAD","message":"x","timestamp":"1700000000","p.device.mac":"aa:bb:cc:dd:ee:ff","p.device.ip":"10.0.0.2","p.device.name":"box"}]}}`
+const alarmsStubReply = `{"code":200,"data":{"count":1,"alarms":[{"aid":"1","type":"ALARM_LARGE_UPLOAD","message":"x","timestamp":"1700000000","p.device.mac":"aa:bb:cc:dd:ee:ff","p.device.ip":"10.0.0.2","p.device.name":"box"}]}}`
 
 func TestGetAlarmsSendsGetItem(t *testing.T) {
 	svc, sent := pairedMutateService(t)
@@ -37,7 +37,7 @@ func TestGetAlarmsSendsGetItem(t *testing.T) {
 	if val == nil {
 		t.Fatalf("missing value: %+v", (*sent)[0].data)
 	}
-	if list.Count != 2 {
+	if list.Count != 1 {
 		t.Fatalf("count=%d", list.Count)
 	}
 	if len(list.Alarms) != 1 {
@@ -139,5 +139,43 @@ func TestGetAlarmsRequestsBeyondDefaultPage(t *testing.T) {
 				t.Fatalf("got count=%d rows=%d want count=%d rows=%d", list.Count, len(list.Alarms), n, want)
 			}
 		})
+	}
+}
+
+func TestGetAlarmsRejectsUnknownAndInconsistentCounts(t *testing.T) {
+	for _, body := range []string{
+		`null`, `{}`, `{"count":0}`, `{"count":0,"alarms":null}`,
+		`{"count":null,"alarms":[]}`, `{"count":"0","alarms":[]}`,
+		`{"count":-1,"alarms":[]}`, `{"count":0.5,"alarms":[]}`,
+		`{"count":1,"alarms":[]}`, `{"count":0,"alarms":[{"aid":"1"}]}`,
+		`{"count":0,"alarms":{}}`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			svc, _ := pairedMutateService(t)
+			svc.SetSendFn(func(context.Context, Creds, string, map[string]any, string) (json.RawMessage, error) {
+				return json.RawMessage(`{"code":200,"data":` + body + `}`), nil
+			})
+			if list, err := svc.GetAlarms(context.Background()); err == nil || list.Alarms != nil {
+				t.Fatalf("unknown/malformed read became success: %+v, %v", list, err)
+			}
+		})
+	}
+	list, err := parseAlarmsList(json.RawMessage(`{"code":200,"data":{"count":0,"alarms":[]}}`))
+	if err != nil || list.Count != 0 || list.Alarms == nil || len(list.Alarms) != 0 {
+		t.Fatalf("valid empty read lost: %+v, %v", list, err)
+	}
+}
+
+func TestGetAlarmsDiscardsPreviousPairingRead(t *testing.T) {
+	svc, _ := pairedMutateService(t)
+	svc.SetSendFn(func(context.Context, Creds, string, map[string]any, string) (json.RawMessage, error) {
+		svc.mu.Lock()
+		svc.pairGeneration++
+		svc.mu.Unlock()
+		return json.RawMessage(alarmsStubReply), nil
+	})
+	list, err := svc.GetAlarms(context.Background())
+	if !errors.Is(err, ErrNotPaired) || list.Alarms != nil {
+		t.Fatalf("previous pairing alarms leaked: %+v, %v", list, err)
 	}
 }
