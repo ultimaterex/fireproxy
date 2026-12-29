@@ -45,6 +45,28 @@ func TestJournalSkipUnknownUnit(t *testing.T) {
 	}
 }
 
+func TestJournalIdentityMatchesLiveAndPreservesRepeatedMessages(t *testing.T) {
+	first := `{"__CURSOR":"private-cursor-1","MESSAGE":"fatal repeated message","PRIORITY":"3","__REALTIME_TIMESTAMP":"2000000","_SYSTEMD_UNIT":"unbound.service"}`
+	second := `{"__CURSOR":"private-cursor-2","MESSAGE":"fatal repeated message","PRIORITY":"3","__REALTIME_TIMESTAMP":"2000000","_SYSTEMD_UNIT":"unbound.service"}`
+	j := &JournalReader{Run: func(string, string, int, int) (string, string, error) {
+		return first + "\n" + second, "private-cursor-2", nil
+	}}
+	lines, _, err := j.ReadUnit("unbound.service", "", 7)
+	if err != nil || len(lines) != 2 {
+		t.Fatalf("read: %+v %v", lines, err)
+	}
+	live := parseFollowJSON(first, DefaultUnits)
+	if live == nil || live.EventID == "" || live.EventID != lines[0].EventID {
+		t.Fatalf("live/catch-up identity differs: %+v %+v", live, lines)
+	}
+	if lines[0].EventID == lines[1].EventID || lines[0].EventID == "private-cursor-1" {
+		t.Fatal("cursor identities must be distinct and opaque")
+	}
+	if journalEventID("") != "" {
+		t.Fatal("missing cursor must not invent identity")
+	}
+}
+
 func TestCursorStoreFirstBootAndPersist(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cursors.json")
 	st, err := LoadCursorStore(path)

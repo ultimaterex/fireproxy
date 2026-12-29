@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { ShieldAlert } from 'lucide-react'
 
-import { AlarmInboxList } from '@/components/AlarmInboxList'
+import { AlarmBrowser, AlarmDetail } from '@/components/AlarmBrowser'
+import type { AlarmSample } from '@/lib/types'
 import { SourceBadge } from '@/components/SourceBadge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { anonymizeAlarms, type Anon, type CidrMap } from '@/lib/anonymity'
 import { alarmCountLimited, formatAlarmCount } from '@/lib/alarms'
 import { api } from '@/lib/api'
 import type { AlarmsView } from '@/lib/types'
-import { cn } from '@/lib/utils'
 
 const emptyView = (): AlarmsView => ({
   active_alarm_count: 0,
@@ -17,12 +17,18 @@ const emptyView = (): AlarmsView => ({
 })
 
 export function AlarmsTab({
-  controlLanOk,
+  controlLanOk, timeZone, nowMs,
+  selectedAid, onSelectAlarm, onSelectDevice,
   onAlarmCount,
   anon = null,
   cidrs = [],
 }: {
+  timeZone?: string
+  nowMs?: number
   controlLanOk: boolean
+  selectedAid?: number
+  onSelectAlarm: (alarm: AlarmSample) => void
+  onSelectDevice?: (mac: string, label: string) => void
   anon?: Anon | null
   cidrs?: CidrMap[]
   /** Push active count to the notifications bell after load/mutate. */
@@ -30,15 +36,17 @@ export function AlarmsTab({
 }) {
   const [view, setView] = useState<AlarmsView | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(true)
   const [busyAid, setBusyAid] = useState<number | null>(null)
+  const [detail, setDetail] = useState<AlarmSample | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailFailed, setDetailFailed] = useState(false)
+  const [detailRetry, setDetailRetry] = useState(0)
   const [confirmAll, setConfirmAll] = useState(false)
-  const [nowMs, setNowMs] = useState(() => Date.now())
 
   const load = useCallback(async () => {
     setBusy(true)
     setError(null)
-    setNowMs(Date.now())
     try {
       const r = await api('/v1/alarms')
       if (r.status === 404) {
@@ -61,7 +69,6 @@ export function AlarmsTab({
       onAlarmCount?.(count, alarmCountLimited(data.source, count))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
-      setView(null)
     } finally {
       setBusy(false)
     }
@@ -70,6 +77,24 @@ export function AlarmsTab({
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    if (selectedAid == null) return
+    const controller = new AbortController()
+    let cancelled = false
+    setDetailLoading(true)
+    setDetailFailed(false)
+    void (async () => {
+      try {
+        const response = await api(`/v1/alarms/${selectedAid}`, { signal: controller.signal })
+        if (!response.ok) { if (!cancelled && response.status !== 404) setDetailFailed(true); return }
+        const body = await response.json() as { alarm?: AlarmSample }
+        if (!cancelled && body.alarm?.aid === selectedAid) setDetail(body.alarm)
+      } catch { if (!cancelled) setDetailFailed(true) }
+      finally { if (!cancelled) setDetailLoading(false) }
+    })()
+    return () => { cancelled = true; controller.abort() }
+  }, [selectedAid, detailRetry])
 
   const ignoreOne = async (aid: number) => {
     if (anon || !controlLanOk || busyAid != null) return
@@ -123,6 +148,18 @@ export function AlarmsTab({
   const showSource =
     source === 'agent' || source === 'fw-app-init' || source === 'fw-app-get'
 
+  if (selectedAid != null) {
+    const rawDetail = detail?.aid === selectedAid ? detail : null
+    const selected = rawDetail ? (anon ? anonymizeAlarms(anon, [rawDetail], cidrs)[0] : rawDetail) : shownAlarms.find((alarm) => alarm.aid === selectedAid)
+    if ((!view && busy) || (!selected && detailLoading)) return <ContentSkeleton label="Loading alarm" />
+    if (!selected) return <p role="status" className="text-sm text-muted-foreground">{error || 'Alarm unavailable'}</p>
+    return <div className="space-y-3">
+      <AlarmDetail alarm={selected} onDevice={onSelectDevice} onIgnore={() => void ignoreOne(selected.aid)} ignoreDisabled={!!anon || !controlLanOk || busyAid != null} />
+      {detailLoading && !selected.event ? <ContentSkeleton label="Loading event details" rows={1} /> : null}
+      {detailFailed ? <p role="status" className="text-xs text-muted-foreground">More details unavailable. <button type="button" className="underline underline-offset-4" onClick={() => setDetailRetry((n) => n + 1)}>Retry</button></p> : null}
+    </div>
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -157,24 +194,15 @@ export function AlarmsTab({
       {anon ? <p className="text-sm text-muted-foreground">Alarm actions are disabled in anonymity mode.</p> : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
-      <Card className="gap-0 py-0">
-        <CardContent className={cn('px-0', busy && !view && 'opacity-60')}>
+      <div>
           {view ? (
-            <AlarmInboxList
-              alarms={shownAlarms}
-              activeCount={count}
-              nowMs={nowMs + (anon?.offsetSec ?? 0) * 1000}
-              controlLanOk={controlLanOk && !anon}
-              busyAid={busyAid}
-              onIgnore={(aid) => void ignoreOne(aid)}
-            />
+            <AlarmBrowser timeZone={timeZone} nowMs={nowMs} alarms={shownAlarms} activeCount={count} onOpen={onSelectAlarm} />
           ) : busy ? (
-            <p className="px-6 py-8 text-sm text-muted-foreground">Loading…</p>
+            <ContentSkeleton label="Loading alarms" />
           ) : (
             <p className="px-6 py-8 text-sm text-muted-foreground">No alarms</p>
           )}
-        </CardContent>
-      </Card>
+      </div>
 
       {confirmAll ? (
         <div

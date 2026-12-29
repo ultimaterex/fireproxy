@@ -63,6 +63,7 @@ func (s *Server) tplinkPrefs() *tplink.PrefsStore {
 func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("GET /v1/metrics/latest", s.latest)
+	mux.HandleFunc("GET /v1/metrics/stream", s.metricsStream)
 	mux.HandleFunc("GET /v1/metrics/history", s.history)
 	mux.HandleFunc("GET /v1/devices", s.devices)
 	mux.HandleFunc("GET /v1/network", s.network)
@@ -74,6 +75,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/dashboard", s.dashboard)
 	mux.HandleFunc("GET /v1/box", s.box)
 	mux.HandleFunc("GET /v1/alarms", s.alarms)
+	mux.HandleFunc("GET /v1/alarms/{id}", s.alarmDetail)
 	mux.HandleFunc("GET /v1/vpn", s.vpn)
 	mux.HandleFunc("GET /v1/modules", s.listModules)
 	mux.HandleFunc("PUT /v1/modules", s.putModule)

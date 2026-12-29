@@ -40,7 +40,7 @@ import { cn } from '@/lib/utils'
 
 const SECTION_HEADER = 'px-6 pt-6 pb-4'
 const SECTION_TITLE = 'text-xl font-normal leading-8 text-muted-foreground'
-const ROW = 'grid grid-cols-[8rem_minmax(0,1fr)] gap-4 px-6 py-3 text-sm'
+const ROW = 'grid grid-cols-1 gap-1 px-4 py-3 text-sm @min-[24rem]:grid-cols-[7rem_minmax(0,1fr)] @min-[24rem]:gap-4 @min-[24rem]:px-6'
 
 /** Redis local:domain:suffix when known — empty if unset (no invented default). */
 export function normalizeDomainSuffix(suffix?: string | null): string {
@@ -147,7 +147,7 @@ function fmtRate(kbps?: number): string {
   return `${kbps} kbps`
 }
 
-function FactRows({ rows, empty = true }: { rows: { label: string; value: string }[]; empty?: boolean }) {
+function FactRows({ rows, empty = true }: { rows: { label: string; value: string; title?: string }[]; empty?: boolean }) {
   if (rows.length === 0) {
     return empty ? <p className="px-6 py-6 text-sm text-muted-foreground">—</p> : null
   }
@@ -156,7 +156,7 @@ function FactRows({ rows, empty = true }: { rows: { label: string; value: string
       {rows.map((r) => (
         <div key={r.label} className={ROW}>
           <div className="text-muted-foreground">{r.label}</div>
-          <div className="min-w-0 break-all font-medium">{r.value}</div>
+          <div title={r.title} className="min-w-0 [overflow-wrap:anywhere] font-medium">{r.value}</div>
         </div>
       ))}
     </>
@@ -453,18 +453,19 @@ export function DeviceDetail({
   }
 
   const identity = useMemo(() => {
-    const rows: { label: string; value: string }[] = []
+    const rows: { label: string; value: string; title?: string }[] = []
     if (device.hostname && device.hostname !== displayName) {
       rows.push({ label: 'Hostname', value: device.hostname })
     }
     if (device.vendor) rows.push({ label: 'Manufacturer', value: device.vendor })
-    if (device.type) rows.push({ label: 'Type', value: device.type })
+    if (device.type) rows.push({ label: 'Type', value: device.type === 'nas&server' ? 'Server / NAS' : device.type === 'sensor&automation' ? 'Sensor / automation' : device.type.replace(/_/g, ' ') })
     if (device.os) rows.push({ label: 'OS', value: device.os })
     if (groupLabel && !controlReady) rows.push({ label: 'Group', value: groupLabel })
     if (device.dap) {
       rows.push({
         label: 'DAP',
-        value: `${dapLabel(device.dap.status)}${device.dap.reason ? ` · ${device.dap.reason}` : ''}`,
+        value: dapLabel(device.dap.status),
+        title: device.dap.reason || undefined,
       })
       rows.push({
         label: 'Learned',
@@ -477,7 +478,7 @@ export function DeviceDetail({
   const showDomainRow = controlReady || !!displayDomain
 
   const link = useMemo(() => {
-    const rows: { label: string; value: string }[] = []
+    const rows: { label: string; value: string; title?: string }[] = []
     if (lan) rows.push({ label: 'Network', value: netLabel(lan) })
     if (port) rows.push({ label: 'Port', value: port.label })
     if (device.ssid) rows.push({ label: 'SSID', value: device.ssid })
@@ -498,7 +499,7 @@ export function DeviceDetail({
   }, [device, lan, port])
 
   const traffic = useMemo(() => {
-    const rows: { label: string; value: string }[] = []
+    const rows: { label: string; value: string; title?: string }[] = []
     if (device.download != null || device.upload != null) {
       rows.push({ label: 'Download 24h', value: fmtBytes(device.download ?? 0) })
       rows.push({ label: 'Upload 24h', value: fmtBytes(device.upload ?? 0) })
@@ -508,19 +509,19 @@ export function DeviceDetail({
 
   return (
     <div className="space-y-4">
-      <Card className="gap-0 py-0">
-        <CardContent className="flex flex-wrap items-center gap-4 px-6 py-5">
-          <div className="flex size-12 items-center justify-center rounded-xl border bg-muted/40">
+      <Card className="@container gap-0 py-0">
+        <CardContent className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-3 px-4 py-4 @min-[32rem]:flex @min-[32rem]:flex-wrap @min-[32rem]:gap-4 @min-[32rem]:px-6 @min-[32rem]:py-5">
+          <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border bg-muted/40">
             <DeviceIcon type={device.type || (wireless ? 'phone' : undefined)} className="size-6 text-[#027BFF]" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-lg font-semibold tracking-tight">{displayName}</div>
+            <div className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{displayName}</div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-              <span className="font-mono">{device.mac}</span>
-              {device.ip ? <span className="font-mono">{device.ip}</span> : null}
+              <span className="min-w-0 font-mono [overflow-wrap:anywhere]">{device.mac}</span>
+              {device.ip ? <span className="min-w-0 font-mono [overflow-wrap:anywhere]">{device.ip}</span> : null}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-2 text-sm">
               <span className={cn('size-2 rounded-full', online ? 'bg-emerald-500' : 'bg-zinc-500')} />
               {online ? 'Online' : 'Offline'}
@@ -581,8 +582,8 @@ export function DeviceDetail({
         ? createPortal(<Toast message={toast} onDismiss={() => setToast(null)} />, document.body)
         : null}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="gap-0 py-0">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-2 [&_[data-slot=card]]:min-w-0">
+        <Card className="@container gap-0 py-0">
           <CardHeader className={SECTION_HEADER}>
             <CardTitle className={SECTION_TITLE}>Identity</CardTitle>
           </CardHeader>
@@ -644,7 +645,7 @@ export function DeviceDetail({
         </Card>
 
         {controlReady && hostPol ? (
-          <Card className="gap-0 py-0">
+          <Card className="@container gap-0 py-0">
             <CardHeader className={SECTION_HEADER}>
               <CardTitle className={SECTION_TITLE}>Policy</CardTitle>
             </CardHeader>
@@ -764,7 +765,7 @@ export function DeviceDetail({
           </Card>
         ) : null}
 
-        <Card className="gap-0 py-0">
+        <Card className="@container gap-0 py-0">
           <CardHeader className={SECTION_HEADER}>
             <CardTitle className={SECTION_TITLE}>Link</CardTitle>
           </CardHeader>
@@ -774,7 +775,7 @@ export function DeviceDetail({
         </Card>
 
         {traffic.length > 0 ? (
-          <Card className="gap-0 py-0">
+          <Card className="@container gap-0 py-0">
             <CardHeader className={SECTION_HEADER}>
               <CardTitle className={SECTION_TITLE}>Traffic</CardTitle>
             </CardHeader>
@@ -785,24 +786,39 @@ export function DeviceDetail({
         ) : null}
 
         {device.top_dests?.length ? (
-          <Card className="gap-0 py-0 lg:col-span-2">
+          <Card className="@container min-w-0 gap-0 py-0 lg:col-span-2">
             <CardHeader className={SECTION_HEADER}>
               <CardTitle className={SECTION_TITLE}>Top destinations</CardTitle>
             </CardHeader>
             <CardContent className="px-0 pb-2">
-              <Table>
+              <div className="divide-y @min-[32rem]:hidden">
+                {device.top_dests.map((t) => (
+                  <div key={t.id || t.name} className="flex min-w-0 items-center justify-between gap-3 px-4 py-3 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-mono [overflow-wrap:anywhere]">{t.name}</p>
+                      {t.region || t.country ? <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><Flag cc={t.country} />{t.region || t.country}</p> : null}
+                    </div>
+                    <div className="shrink-0 space-y-1 text-right font-mono text-xs tabular-nums">
+                      <p><span aria-hidden>↑ </span><span className="sr-only">Upload </span>{fmtBytes(t.upload)}</p>
+                      <p className="text-muted-foreground"><span aria-hidden>↓ </span><span className="sr-only">Download </span>{fmtBytes(t.download)}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden @min-[32rem]:block">
+              <Table className="table-fixed">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Destination</TableHead>
-                    <TableHead>Region</TableHead>
-                    <TableHead className="text-right">Upload</TableHead>
-                    <TableHead className="text-right">Download</TableHead>
+                    <TableHead className="w-24">Region</TableHead>
+                    <TableHead className="w-24 text-right">Upload</TableHead>
+                    <TableHead className="w-24 text-right">Download</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {device.top_dests.map((t) => (
                     <TableRow key={t.id || t.name}>
-                      <TableCell className="font-mono">{t.name}</TableCell>
+                      <TableCell className="whitespace-normal font-mono [overflow-wrap:anywhere]">{t.name}</TableCell>
                       <TableCell className="text-muted-foreground">
                         <span className="inline-flex items-center gap-2">
                           <Flag cc={t.country} />
@@ -819,6 +835,7 @@ export function DeviceDetail({
                   ))}
                 </TableBody>
               </Table>
+              </div>
             </CardContent>
           </Card>
         ) : null}

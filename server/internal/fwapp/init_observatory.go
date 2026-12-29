@@ -54,13 +54,14 @@ type ObservatorySnapshot struct {
 
 // AlarmSample is a condensed newAlarms row from init.
 type AlarmSample struct {
-	AID        int64   `json:"aid"`
-	Type       string  `json:"type,omitempty"`
-	Message    string  `json:"message,omitempty"`
-	Timestamp  float64 `json:"timestamp,omitempty"`
-	DeviceMAC  string  `json:"device_mac,omitempty"`
-	DeviceIP   string  `json:"device_ip,omitempty"`
-	DeviceName string  `json:"device_name,omitempty"`
+	Event      *AlarmEvent `json:"event,omitempty"`
+	AID        int64       `json:"aid"`
+	Type       string      `json:"type,omitempty"`
+	Message    string      `json:"message,omitempty"`
+	Timestamp  float64     `json:"timestamp,omitempty"`
+	DeviceMAC  string      `json:"device_mac,omitempty"`
+	DeviceIP   string      `json:"device_ip,omitempty"`
+	DeviceName string      `json:"device_name,omitempty"`
 }
 
 // InitSysMetrics is a one-shot sysMetrics sample from init.
@@ -289,6 +290,7 @@ func parseAlarmSamples(raw []json.RawMessage) []AlarmSample {
 			DeviceIP:   strings.TrimSpace(ooklaString(m, "p.device.ip")),
 			DeviceName: strings.TrimSpace(ooklaString(m, "p.device.name")),
 		}
+		a.Event = parseAlarmEvent(m)
 		out = append(out, a)
 	}
 	return out

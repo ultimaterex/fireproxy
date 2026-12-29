@@ -21,6 +21,7 @@ type Console struct {
 	APs            int    `json:"aps,omitempty"`
 	Switches       int    `json:"switches,omitempty"`
 	Devices        int    `json:"devices,omitempty"`
+	DevicesScope   string `json:"devices_scope,omitempty"`
 	Clients        int    `json:"clients,omitempty"`
 }
 
@@ -104,12 +105,14 @@ func ApplyHealth(c *Console, raw []byte) {
 		case "lan":
 			c.Switches = h.NumSW
 			c.Devices = h.NumAdopted
+			c.DevicesScope = "lan-adopted"
 			clients += h.NumUser + h.NumGuest
 		}
 	}
 	c.Clients = clients
 	if c.Devices == 0 {
 		c.Devices = c.APs + c.Switches
+		c.DevicesScope = "aps-and-switches"
 	}
 }
 

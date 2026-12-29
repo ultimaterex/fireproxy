@@ -2,11 +2,14 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { createPortal } from 'react-dom'
 import { Dialog } from 'radix-ui'
 
+import { LiveThroughput } from '@/components/LiveThroughput'
+import type { NetIface } from '@/lib/types'
 import { DeviceIcon } from '@/components/DeviceIcon'
 import { Flag } from '@/components/Flag'
 import { Donut } from '@/components/Donut'
 import { RegionMap } from '@/components/RegionMap'
 import { SourceBadge } from '@/components/SourceBadge'
+import { Skeleton } from '@/components/Skeleton'
 import { completeHourPoints, DnsChart, SpeedSpark, speedTrend } from '@/components/SpeedSpark'
 import { Toast } from '@/components/Toast'
 import { TransferChart } from '@/components/TransferChart'
@@ -47,7 +50,7 @@ import {
 import { cn } from '@/lib/utils'
 
 export function MetricsTab({
-  latest,
+  latest, liveInitial, liveNetwork = [],
   persist,
   dashboard,
   agentOnline,
@@ -61,6 +64,8 @@ export function MetricsTab({
   onDashboard,
 }: {
   latest: LatestView | null
+  liveInitial?: LatestView | null
+  liveNetwork?: NetIface[]
   persist: PersistInfo
   dashboard: Dashboard | null
   agentOnline: boolean
@@ -155,10 +160,10 @@ export function MetricsTab({
   const dnsLookups = dnsHours.reduce((n, q) => n + q.count, 0)
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="min-w-0 space-y-3 [&_[data-slot=card]]:min-w-0">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
         {meta}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
           <StatusGroup label="Firewalla">
             <StatusChip tone={agentOnline ? 'ok' : 'bad'}>
               {agentOnline ? 'Online' : 'Offline'}
@@ -220,6 +225,8 @@ export function MetricsTab({
         <StatCard label="Alarms" value={dashboard?.alarm_count ?? 0} onClick={onOpenAlarms} />
         <StatCard label="Rules" value={dashboard?.rules ?? ruleCount} onClick={onOpenRules} />
       </div>
+
+      <LiveThroughput initial={liveInitial ?? latest} networks={liveNetwork} />
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,7fr)_minmax(22rem,5fr)] lg:items-stretch">
         <Card className="min-h-0 gap-3 py-4">
@@ -414,12 +421,12 @@ export function MetricsTab({
                   />
                 </div>
               </div>
-              <Table>
+              <Table className="table-fixed">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="h-8">Region</TableHead>
-                    <TableHead className="h-8 text-right">Upload</TableHead>
-                    <TableHead className="h-8 text-right">Download</TableHead>
+                    <TableHead className="h-8 w-[5.5rem] text-right text-xs sm:w-24 sm:text-sm">Upload</TableHead>
+                    <TableHead className="h-8 w-[5.5rem] text-right text-xs sm:w-24 sm:text-sm">Download</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -434,16 +441,16 @@ export function MetricsTab({
                           clickable ? () => onSelectRegion?.(cc, r.name) : undefined
                         }
                       >
-                        <TableCell className="py-2 font-medium">
-                          <span className="inline-flex items-center gap-2">
+                        <TableCell className="whitespace-normal py-2 font-medium [overflow-wrap:anywhere]">
+                          <span className="flex min-w-0 items-center gap-2 [&>svg]:shrink-0">
                             <Flag cc={r.country || r.id} />
                             {r.name}
                           </span>
                         </TableCell>
-                        <TableCell className="py-2 text-right font-mono tabular-nums text-chart-5">
+                        <TableCell className="py-2 text-right font-mono text-xs tabular-nums sm:text-sm text-chart-5">
                           {fmtBytes(r.upload)}
                         </TableCell>
-                        <TableCell className="py-2 text-right font-mono tabular-nums text-chart-2">
+                        <TableCell className="py-2 text-right font-mono text-xs tabular-nums sm:text-sm text-chart-2">
                           {fmtBytes(r.download)}
                         </TableCell>
                       </TableRow>
@@ -564,6 +571,7 @@ function SpeedtestDetail({
   const hasCurrentMeasurements = wans.some((w) => w.down != null || w.up != null)
 
   const [canRun, setCanRun] = useState(false)
+  const [availabilityLoading, setAvailabilityLoading] = useState(true)
   const [availabilityHint, setAvailabilityHint] = useState('Checking Firewalla control availability…')
   const [picking, setPicking] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'running'>('idle')
@@ -573,6 +581,7 @@ function SpeedtestDetail({
   const [serverId, setServerId] = useState('auto')
   const [servers, setServers] = useState<{ id: string; name: string; sponsor: string; distance?: number }[]>([])
   const [serversErr, setServersErr] = useState<string | null>(null)
+  const [serversLoading, setServersLoading] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -601,6 +610,7 @@ function SpeedtestDetail({
               : wans.length === 0
                 ? 'Firewalla control is connected, but no WAN information has been reported. A reported WAN is required to run a test.'
                 : 'Firewalla control is connected. Run starts a speed test on the selected WAN.')
+        setAvailabilityLoading(false)
         if (ok) {
           try {
             await api('/v1/fw-app/speedtest/sync', { method: 'POST' })
@@ -615,6 +625,7 @@ function SpeedtestDetail({
       } catch {
         if (!cancelled) {
           setCanRun(false)
+          setAvailabilityLoading(false)
           setAvailabilityHint('Control availability could not be checked. Running a test requires enabled Firewalla control, a LAN connection, and a reported WAN.')
         }
       }
@@ -626,6 +637,7 @@ function SpeedtestDetail({
 
   const loadServers = async () => {
     setServersErr(null)
+    setServersLoading(true)
     try {
       const r = await api('/v1/fw-app/speedtest/servers?limit=20')
       const body = (await r.json()) as {
@@ -637,6 +649,8 @@ function SpeedtestDetail({
     } catch (e) {
       setServers([])
       setServersErr(e instanceof Error ? e.message : 'servers failed')
+    } finally {
+      setServersLoading(false)
     }
   }
 
@@ -936,7 +950,7 @@ function SpeedtestDetail({
             ) : null}
             <div className="space-y-2">
               <p className="text-sm text-muted-foreground">Server</p>
-              <Select
+              {serversLoading ? <div role="status" aria-busy="true"><span className="sr-only">Loading servers…</span><Skeleton className="h-8 w-full max-w-md" /></div> : <Select
                 value={serverId || 'auto'}
                 onValueChange={setServerId}
                 disabled={busy}
@@ -954,7 +968,7 @@ function SpeedtestDetail({
                     </SelectItem>
                   ))}
                 </SelectContent>
-              </Select>
+              </Select>}
               {serversErr ? <p className="text-sm text-destructive">{serversErr}</p> : null}
             </div>
             <div className="flex flex-wrap gap-2">
@@ -975,7 +989,7 @@ function SpeedtestDetail({
               <p className="text-sm leading-relaxed text-muted-foreground">{hasCurrentMeasurements ? 'Current WAN summaries are available, but no timestamped measurements were reported.' : emptyHint}</p>
             </div>
           ) : null}
-          <p role="status" className="text-sm leading-relaxed text-muted-foreground">{availabilityHint}</p>
+          {availabilityLoading ? <div role="status" aria-busy="true" className="space-y-2"><span className="sr-only">Checking availability…</span><Skeleton className="h-3 w-3/4" /><Skeleton className="h-3 w-1/2" /></div> : <p role="status" className="text-sm leading-relaxed text-muted-foreground">{availabilityHint}</p>}
           {wans.map((w) => {
             const trend = speedTrend(w.points ?? [])
             return (
@@ -1116,8 +1130,8 @@ function RankTable({
   const singleMetric = kind === 'dest'
   const metricLabel = metric === 'upload' ? 'Upload' : 'Download'
   return (
-    <Card className="gap-0 py-0">
-      <CardHeader className="flex-row items-baseline justify-between space-y-0 border-b py-3">
+    <Card className="@container min-w-0 gap-0 py-0">
+      <CardHeader className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 space-y-0 border-b px-4 py-3">
         <CardTitle className="text-sm">{title}</CardTitle>
         <CardDescription>Last 24 hours</CardDescription>
       </CardHeader>
@@ -1125,17 +1139,39 @@ function RankTable({
         {!rows?.length ? (
           <p className="px-6 py-6 text-sm text-muted-foreground">{emptyHint}</p>
         ) : (
-          <Table>
+          <>
+            <div className="divide-y @min-[28rem]:hidden">
+              {rows.map((r) => {
+                const clickable = kind === 'device' && !!r.id && !!onSelectDevice
+                const contents = <>
+                  <span className="flex min-w-0 items-start gap-2">
+                    {kind === 'dest' ? <Flag cc={r.country} /> : <DeviceIcon type={r.type} className="mt-0.5 size-4 shrink-0" />}
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      <span className={kind === 'dest' ? 'font-mono' : 'font-medium'}>{r.name}</span>
+                      {kind === 'dest' && r.region ? <span className="mt-0.5 block text-xs text-muted-foreground">{r.region}</span> : null}
+                    </span>
+                  </span>
+                  <span className="shrink-0 space-y-1 text-right font-mono text-xs tabular-nums">
+                    <span className="block font-semibold"><span aria-hidden>{metric === 'upload' ? '↑' : '↓'} </span><span className="sr-only">{metricLabel} </span>{fmtBytes(metric === 'upload' ? r.upload : r.download)}</span>
+                    {!singleMetric ? <span className="block text-muted-foreground"><span aria-hidden>{metric === 'upload' ? '↓' : '↑'} </span><span className="sr-only">{metric === 'upload' ? 'Download' : 'Upload'} </span>{fmtBytes(metric === 'upload' ? r.download : r.upload)}</span> : null}
+                  </span>
+                </>
+                const rowClass = 'flex w-full min-w-0 items-center justify-between gap-3 px-4 py-3 text-left text-sm'
+                return clickable ? <button key={r.id || r.name} type="button" className={`${rowClass} hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring`} onClick={() => onSelectDevice?.(r.id!.toUpperCase(), r.name)}>{contents}</button> : <div key={r.id || r.name} className={rowClass}>{contents}</div>
+              })}
+            </div>
+            <div className="hidden @min-[28rem]:block">
+          <Table className="table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead>{kind === 'dest' ? 'Destination' : 'Device'}</TableHead>
-                {kind === 'dest' ? <TableHead>Region</TableHead> : null}
+                {kind === 'dest' ? <TableHead className="w-24">Region</TableHead> : null}
                 {singleMetric ? (
-                  <TableHead className="text-right">{metricLabel}</TableHead>
+                  <TableHead className="w-24 text-right">{metricLabel}</TableHead>
                 ) : (
                   <>
-                    <TableHead className="text-right">Upload</TableHead>
-                    <TableHead className="text-right">Download</TableHead>
+                    <TableHead className="w-24 text-right">Upload</TableHead>
+                    <TableHead className="w-24 text-right">Download</TableHead>
                   </>
                 )}
               </TableRow>
@@ -1153,8 +1189,8 @@ function RankTable({
                         : undefined
                     }
                   >
-                    <TableCell className={kind === 'dest' ? 'font-mono' : 'font-medium'}>
-                      <span className="inline-flex items-center gap-2">
+                    <TableCell className={cn('whitespace-normal [overflow-wrap:anywhere]', kind === 'dest' ? 'font-mono' : 'font-medium')}>
+                      <span className="flex min-w-0 items-center gap-2 [&>svg]:shrink-0">
                         {kind === 'dest' ? (
                           <Flag cc={r.country} />
                         ) : (
@@ -1164,7 +1200,7 @@ function RankTable({
                       </span>
                     </TableCell>
                     {kind === 'dest' ? (
-                      <TableCell className="text-muted-foreground">{r.region || '—'}</TableCell>
+                      <TableCell className="whitespace-normal [overflow-wrap:anywhere] text-muted-foreground">{r.region || '—'}</TableCell>
                     ) : null}
                     {singleMetric ? (
                       <TableCell className="text-right font-mono tabular-nums">
@@ -1185,6 +1221,8 @@ function RankTable({
               })}
             </TableBody>
           </Table>
+            </div>
+          </>
         )}
       </CardContent>
     </Card>
@@ -1193,9 +1231,12 @@ function RankTable({
 
 function StatusGroup({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-center gap-1.5 rounded-md border border-border/80 bg-card/40 px-2 py-1">
-      <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">{label}</span>
-      <div className="flex flex-wrap items-center gap-1">{children}</div>
+    <div className={cn(
+      'flex min-w-0 items-center justify-between gap-2 border-b border-border/60 py-1.5 sm:justify-start sm:gap-1.5 sm:rounded-md sm:border sm:border-border/80 sm:bg-card/40 sm:px-2 sm:py-1',
+      label === 'DNS' && 'col-span-2 order-last sm:order-none',
+    )}>
+      <span className="shrink-0 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">{label}</span>
+      <div className="flex min-w-0 flex-wrap justify-end gap-x-2 gap-y-1 sm:justify-start sm:gap-1 [&_[data-slot=badge]]:max-sm:rounded-none [&_[data-slot=badge]]:max-sm:border-0 [&_[data-slot=badge]]:max-sm:bg-transparent [&_[data-slot=badge]]:max-sm:px-0">{children}</div>
     </div>
   )
 }

@@ -30,6 +30,9 @@ func TestBuildWirelessAPsAndClients(t *testing.T) {
 		t.Fatalf("aps: %+v", w.APs)
 	}
 	ap := w.APs[0]
+	if ap.Uplink != "02:00:00:00:00:AA" {
+		t.Fatalf("AP uplink not resolved through device IDs: %q", ap.Uplink)
+	}
 	if ap.MAC != "02:00:00:00:00:BB" || ap.Name != "U7-1" || ap.IP != "203.0.113.12" || ap.Model != "U7 Pro" || ap.Firmware != "8.6.11" || !ap.Healthy || ap.Clients != 1 {
 		t.Fatalf("ap: %+v", ap)
 	}
@@ -66,6 +69,21 @@ func TestBuildWirelessAPsAndClients(t *testing.T) {
 	c := w.Clients[0]
 	if c.MAC != "02:00:00:00:00:02" || c.Name != "phone" || c.IP != "203.0.113.21" || c.SSID != "Home" || c.APMAC != "02:00:00:00:00:BB" || c.APName != "U7-1" {
 		t.Fatalf("client: %+v", c)
+	}
+}
+
+func TestBuildWirelessUplinkCoverage(t *testing.T) {
+	for _, tc := range []struct{ name, parent, want string }{
+		{"explicit parent", "02:00:00:00:00:aa", "02:00:00:00:00:AA"},
+		{"unknown parent", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := Snapshot{Switches: []inventory.Switch{{MAC: "02:00:00:00:00:BB", Kind: "ap", ParentMAC: tc.parent}}}
+			w := BuildWireless(snap, nil, nil, false, "")
+			if w.APs[0].Uplink != tc.want {
+				t.Fatalf("uplink = %q; want %q", w.APs[0].Uplink, tc.want)
+			}
+		})
 	}
 }
 

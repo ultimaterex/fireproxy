@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { ArrowLeft, ChevronDown } from 'lucide-react'
 
 import { CopyButton, CopyText } from '@/components/CopyText'
@@ -196,6 +197,8 @@ export function IdentitySettings({ onBack }: { onBack: () => void }) {
   const adminChecked = scopes.admin
   const canCreateKey = keyName.trim().length > 0 && SCOPES.some((s) => scopes[s])
   const oidcConfigured = Boolean(issuer.trim() && clientId.trim())
+
+  if (keys === null && agents === null && !error) return <ContentSkeleton label="Loading identity settings" />
 
   return (
     <div className="space-y-4">

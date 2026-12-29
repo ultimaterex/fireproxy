@@ -58,6 +58,7 @@ type LogsLiveStart struct {
 }
 
 type LogLine struct {
+	EventID  string `json:"event_id,omitempty"`
 	TS       int64  `json:"ts"`
 	Source   string `json:"source"` // unbound|dnsmasq|firerouter
 	Severity string `json:"severity,omitempty"`

@@ -22,8 +22,19 @@ func TestApplySysinfoAndHealth(t *testing.T) {
 	if c.APs != 3 || c.Switches != 4 || c.Devices != 5 || c.Clients != 66 {
 		t.Fatalf("health: %+v", c)
 	}
+	if c.DevicesScope != "lan-adopted" {
+		t.Fatalf("device scope: %q", c.DevicesScope)
+	}
 	ApplyOSSystem(&c, []byte(`{"name":"Unifi","hardware":{"shortname":"UOSSERVER"},"cloudConnected":true}`))
 	if c.Hardware != "UniFi OS Server" || !c.Cloud {
 		t.Fatalf("os: %+v", c)
+	}
+}
+
+func TestApplyHealthDeviceFallbackScope(t *testing.T) {
+	c := Console{}
+	ApplyHealth(&c, []byte(`{"data":[{"subsystem":"wlan","num_ap":3},{"subsystem":"lan","num_sw":4}]}`))
+	if c.Devices != 7 || c.DevicesScope != "aps-and-switches" {
+		t.Fatalf("fallback: %+v", c)
 	}
 }

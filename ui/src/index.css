@@ -3,6 +3,13 @@
 
 @custom-variant dark (&:is(.dark *));
 
+* { scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--muted-foreground) 45%, transparent) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: color-mix(in oklab, var(--muted-foreground) 45%, transparent); border: 2px solid transparent; background-clip: padding-box; border-radius: 999px; }
+*::-webkit-scrollbar-thumb:hover { background-color: var(--muted-foreground); }
+*::-webkit-scrollbar-corner { background: transparent; }
+
 :root {
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
@@ -154,4 +161,73 @@
   .fp-navigation-backdrop[data-state] {
     animation: none;
   }
+}
+
+.fp-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+
+.fp-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--foreground) 7%, transparent), transparent);
+  transform: translateX(-100%);
+  animation: fp-shimmer 1.8s ease-in-out infinite;
+}
+
+@keyframes fp-shimmer {
+  to { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fp-skeleton::after { animation: none; display: none; }
+}
+
+@media (max-width: 639px) {
+  .fp-wireless-table [data-label]::before,
+  .fp-audit-table [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.6875rem;
+    color: var(--muted-foreground);
+    margin-bottom: 0.125rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .fp-device-list td[data-device-name] { min-width: 14rem; width: 22%; }
+  .fp-device-list td[data-label="Manufacturer"] { max-width: 20rem; white-space: normal; overflow-wrap: anywhere; }
+  .fp-device-list td[data-label="User/Group"] { max-width: 14rem; white-space: normal; overflow-wrap: anywhere; }
+}
+
+@media (max-width: 1023px) {
+  .fp-device-list [data-slot="table-container"] { overflow: visible; }
+  .fp-device-list table, .fp-device-list tbody { display: block; width: 100%; }
+  .fp-device-list thead { display: none; }
+  .fp-device-list tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); height: auto; padding-block: 0.5rem; }
+  .fp-device-list td { display: block; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .fp-device-list td span, .fp-device-list td button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .fp-device-list td.hidden { display: none; }
+  .fp-device-list td[colspan], .fp-device-list td[data-device-name] { grid-column: 1 / -1; }
+  .fp-device-list td[data-label]:not([data-device-name])::before { content: attr(data-label); display: block; font-size: 0.6875rem; color: var(--muted-foreground); margin-bottom: 0.125rem; }
+}
+
+.fp-history-table button > div { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 1023px) {
+  .fp-history-table [data-label]::before { content: attr(data-label); display: block; color: var(--muted-foreground); font-size: 0.6875rem; font-family: var(--font-sans); }
+}
+
+@media (max-width: 1023px) {
+  .fp-device-list:not([data-expanded="true"]) td[data-mobile-extra] { display: none; }
+  .fp-device-list:not([data-expanded="true"]) td[data-device-name] { padding-bottom: 0; }
+  .fp-device-list:not([data-expanded="true"]) td[data-device-name] button { min-height: 2rem; }
+  .fp-device-list:not([data-expanded="true"]) td[data-mobile-summary] { display: block; grid-column: 1 / -1; padding-top: 0.25rem; }
+}
+
+.fp-name-review [data-label] { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 1023px) {
+  .fp-name-review [data-label]::before { content: attr(data-label); display: block; color: var(--muted-foreground); font-size: 0.6875rem; }
 }

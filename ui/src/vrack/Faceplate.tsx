@@ -9,11 +9,13 @@ export function Faceplate({
   layout,
   sw,
   litPorts,
+  portTitles,
   onPortHover,
   onSelect,
 }: {
   layout: ResolvedFaceplate
   sw: Switch
+  portTitles?: Record<string, string>
   litPorts?: Set<string>
   onPortHover?: (port: string, on: boolean) => void
   onSelect: (sw: Switch, port: string | null) => void
@@ -114,6 +116,7 @@ export function Faceplate({
         <Jack
           key={j.id}
           jack={j}
+          title={portTitles?.[j.id]}
           up={!!byId.get(j.id)?.up}
           lit={!!litPorts?.has(j.id)}
           onHover={onPortHover ? (on) => onPortHover(j.id, on) : undefined}
@@ -131,12 +134,14 @@ function faceModel(sw: Switch, layout: ResolvedFaceplate): string {
 
 function Jack({
   jack,
+  title,
   up,
   lit,
   onHover,
   onClick,
 }: {
   jack: PlacedJack
+  title?: string
   up: boolean
   lit?: boolean
   onHover?: (on: boolean) => void
@@ -157,7 +162,7 @@ function Jack({
   return (
     <button
       type="button"
-      title={`Port ${jack.id}`}
+      title={title ?? `Port ${jack.id}`}
       onClick={onClick}
       onMouseEnter={() => onHover?.(true)}
       onMouseLeave={() => onHover?.(false)}

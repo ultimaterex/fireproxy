@@ -183,15 +183,16 @@ export function DesktopNavigation(props: NavigationProps) {
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="flex min-h-14 shrink-0 items-center justify-center px-2">
-          <div aria-label="FireProxy" title="FireProxy" className="truncate text-sm font-semibold tracking-tight">
-            {collapsed ? 'FP' : 'FireProxy'}
+          <div aria-label="FireProxy" title="FireProxy" className="flex min-w-0 items-center justify-center gap-2.5 text-sm font-semibold tracking-tight">
+            <img src="/logos/fireproxy.svg" alt="" width={20} height={32} className="h-8 w-5 shrink-0 object-contain" />
+            {!collapsed && <span className="truncate">FireProxy</span>}
           </div>
         </div>
         <NavigationItems {...props} navCollapsed={collapsed} />
       </div>
         <button
           type="button"
-          className="absolute -right-3 top-1/2 flex h-12 w-6 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-[#202024] text-white/60 shadow-sm transition-colors hover:bg-[#303035] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none"
+          className="group absolute -right-4 top-7 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-white/35 transition-colors hover:text-white/90 focus-visible:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none"
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           aria-expanded={!collapsed}
@@ -208,9 +209,9 @@ export function DesktopNavigation(props: NavigationProps) {
           }}
         >
           {collapsed ? (
-            <ChevronRight className="size-4" />
+            <ChevronRight className="size-3.5 rounded-sm bg-[#17171a] transition-colors group-hover:bg-[#27272b] group-focus-visible:bg-[#27272b] motion-reduce:transition-none" />
           ) : (
-            <ChevronLeft className="size-4" />
+            <ChevronLeft className="size-3.5 rounded-sm bg-[#17171a] transition-colors group-hover:bg-[#27272b] group-focus-visible:bg-[#27272b] motion-reduce:transition-none" />
           )}
         </button>
     </aside>
@@ -245,7 +246,8 @@ export function MobileNavigation(props: NavigationProps) {
           className="fp-mobile-navigation fixed inset-y-0 left-0 z-50 flex h-dvh w-72 max-w-[calc(100vw-3rem)] flex-col bg-[#17171a] text-white shadow-xl outline-none"
         >
           <div className="flex min-h-14 shrink-0 items-center justify-between gap-2 px-4">
-            <Dialog.Title className="text-sm font-semibold tracking-tight">
+            <Dialog.Title className="flex items-center gap-2.5 text-sm font-semibold tracking-tight">
+              <img src="/logos/fireproxy.svg" alt="" width={20} height={32} className="h-8 w-5 shrink-0 object-contain" />
               FireProxy
             </Dialog.Title>
             <Dialog.Close asChild>

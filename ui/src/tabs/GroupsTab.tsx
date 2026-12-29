@@ -107,10 +107,9 @@ export function GroupsTab({
   const selected = useMemo(
     () =>
       selectedKey
-        ? filtered.find((g) => `${tagTypeOf(g)}:${g.id}` === selectedKey) ??
-          groups.find((g) => `${tagTypeOf(g)}:${g.id}` === selectedKey)
+        ? filtered.find((g) => `${tagTypeOf(g)}:${g.id}` === selectedKey)
         : undefined,
-    [selectedKey, filtered, groups],
+    [selectedKey, filtered],
   )
 
   const selectedType = selected ? tagTypeOf(selected) : null
@@ -158,8 +157,8 @@ export function GroupsTab({
   }
 
   const list = (
-    <Card className="gap-0 py-0">
-      <CardHeader className="border-b py-3">
+    <Card data-group-list="" className="min-w-0 gap-0 py-0 lg:h-full lg:min-h-0 lg:overflow-hidden">
+      <CardHeader className="sticky top-0 z-10 border-b bg-card px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle className="text-sm">Groups</CardTitle>
           <span className="font-mono text-xs tabular-nums text-muted-foreground">{filtered.length}</span>
@@ -173,7 +172,10 @@ export function GroupsTab({
                 type="button"
                 size="xs"
                 variant={typeFilter === f.id ? 'default' : 'outline'}
-                onClick={() => setTypeFilter(f.id)}
+                onClick={() => {
+                  setTypeFilter(f.id)
+                  if (selected && f.id !== 'all' && tagKind(selected) !== f.id) setSelectedKey(null)
+                }}
               >
                 {f.label}
               </Button>
@@ -181,16 +183,16 @@ export function GroupsTab({
           </div>
         </div>
       </CardHeader>
-      <CardContent className="px-0">
+      <CardContent className="px-0 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:overscroll-contain">
         {filtered.length === 0 ? (
-          <p className="px-6 py-8 text-sm text-muted-foreground">No groups</p>
+          <p className="px-4 py-8 text-sm text-muted-foreground">{typeFilter === 'all' ? 'No groups' : <>No matching groups. <button type="button" className="underline underline-offset-4" onClick={() => setTypeFilter('all')}>Show all</button></>}</p>
         ) : (
-          <Table>
+          <Table className="table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead className="text-right">Devices</TableHead>
+                <TableHead className="w-16">Type</TableHead>
+                <TableHead className="w-16 text-right">Devices</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -204,11 +206,11 @@ export function GroupsTab({
                     className={cn('cursor-pointer', active && 'bg-accent/50')}
                     onClick={() => setSelectedKey(key)}
                   >
-                    <TableCell>
-                      <span className="inline-flex items-center gap-1.5">
-                        <KindIcon kind={kind} className="size-3.5 text-muted-foreground" />
-                        {g.name}
-                      </span>
+                    <TableCell className="whitespace-normal">
+                      <button type="button" className="flex min-h-11 w-full min-w-0 items-center gap-1.5 text-left focus-visible:outline-2 focus-visible:outline-ring" aria-pressed={active} onClick={(event) => { event.stopPropagation(); setSelectedKey(key) }}>
+                        <KindIcon kind={kind} className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="[overflow-wrap:anywhere]">{g.name}</span>
+                      </button>
                     </TableCell>
                     <TableCell className="capitalize text-muted-foreground">{kind}</TableCell>
                     <TableCell className="text-right font-mono tabular-nums">{g.count}</TableCell>
@@ -223,30 +225,30 @@ export function GroupsTab({
   )
 
   const detail = selected ? (
-    <Card className="gap-0 py-0">
-      <CardHeader className="border-b py-3">
-        <div className="flex items-start gap-2">
+    <Card key={selectedKey} data-group-detail="" className="min-w-0 gap-0 py-0 lg:h-full lg:min-h-0 lg:overflow-hidden">
+      <CardHeader className="border-b px-4 py-3 sm:px-6">
+        <div className="flex flex-wrap items-start gap-2">
           <Button
             type="button"
             size="xs"
             variant="ghost"
-            className="sm:hidden"
+            className="lg:hidden"
             onClick={() => setSelectedKey(null)}
           >
             <ArrowLeft className="size-4" />
             Back
           </Button>
-          <div className="min-w-0 flex-1">
-            <CardTitle className="inline-flex items-center gap-1.5 text-base">
+          <div className="min-w-0 flex-1 basis-40">
+            <CardTitle className="flex min-w-0 items-center gap-1.5 text-base">
               <KindIcon kind={tagKind(selected)} className="size-4 shrink-0 text-muted-foreground" />
-              <span className="truncate">{selected.name}</span>
+              <span className="[overflow-wrap:anywhere]">{selected.name}</span>
             </CardTitle>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
               <span className="capitalize">{tagKind(selected)}</span>
-              <span className="font-mono">{selected.id}</span>
+              <span className="font-mono [overflow-wrap:anywhere]">{selected.id}</span>
             </div>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-1">
+          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1">
             <Button type="button" size="sm" variant="outline" disabled={!canRenameTag}>
               Rename
             </Button>
@@ -264,7 +266,7 @@ export function GroupsTab({
           </div>
         </div>
       </CardHeader>
-      <CardContent className="px-0">
+      <CardContent className="px-0 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:overscroll-contain">
         {mutationError ? <p role="alert" className="px-6 py-3 text-sm text-destructive">{mutationError}</p> : null}
         {writable ? (
           <div className="flex items-center gap-2 border-b px-6 py-3">
@@ -289,7 +291,7 @@ export function GroupsTab({
         {members.length === 0 ? (
           <p className="px-6 py-8 text-sm text-muted-foreground">No devices</p>
         ) : (
-          <Table>
+          <Table className="table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
@@ -300,8 +302,8 @@ export function GroupsTab({
             <TableBody>
               {members.map((d) => (
                 <TableRow key={d.mac}>
-                  <TableCell>{preferredName(d)}</TableCell>
-                  <TableCell className="font-mono text-muted-foreground">{d.mac}</TableCell>
+                  <TableCell className="whitespace-normal [overflow-wrap:anywhere]">{preferredName(d)}</TableCell>
+                  <TableCell className="whitespace-normal font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{d.mac}</TableCell>
                   {writable ? (
                     <TableCell className="text-right">
                       <Button
@@ -323,7 +325,7 @@ export function GroupsTab({
       </CardContent>
     </Card>
   ) : (
-    <Card className="hidden gap-0 py-0 sm:block">
+    <Card className="hidden min-w-0 gap-0 py-0 lg:block">
       <CardContent className="px-6 py-8">
         <p className="text-sm text-muted-foreground">Select a group</p>
       </CardContent>
@@ -333,12 +335,12 @@ export function GroupsTab({
   return (
     <>
       {/* Wide: list | detail */}
-      <div className="hidden gap-4 sm:grid sm:grid-cols-[1fr_1.2fr]">
+      <div className="hidden gap-4 lg:grid lg:h-[calc(100dvh-8rem)] lg:min-h-80 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         {list}
         {detail}
       </div>
       {/* Narrow: list or detail */}
-      <div className="sm:hidden">{selected ? detail : list}</div>
+      <div className="lg:hidden">{selected ? detail : list}</div>
     </>
   )
 }

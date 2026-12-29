@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { ArrowLeft } from 'lucide-react'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -165,11 +166,11 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
 
       <Card className="gap-0 py-0">
         <CardHeader className={SECTION_HEADER}>
-          <CardTitle className={SECTION_TITLE}>Features</CardTitle>
+          <CardTitle className={SECTION_TITLE}>Global features</CardTitle>
         </CardHeader>
         <CardContent className="divide-y px-0">
           {loading && !view ? (
-            <p className="px-6 py-3 text-sm text-muted-foreground">Loading…</p>
+            <ContentSkeleton label="Loading features and DNS" />
           ) : (
             (view?.features ?? []).map((feature) => (
               <div
@@ -194,7 +195,7 @@ export function FeaturesDNSSettingsPage({ onBack }: { onBack: () => void }) {
           <CardTitle className={SECTION_TITLE}>DNS</CardTitle>
         </CardHeader>
         <CardContent className="divide-y px-0">
-          <Meta label="Unbound" value={view?.dns.unbound_summary ?? '—'} />
+          <Meta label="Unbound" value={view?.dns.unbound_summary.replace(/\bvpnClient\b/g, 'VPN client') || '—'} />
           <Meta label="DoH" value={view ? (view.dns.doh_enabled ? 'On' : 'Off') : '—'} />
           <Meta label="Servers" value={dohServers} />
           <Meta label="Config" value="Coming soon" />

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -47,5 +48,53 @@ func TestServiceLogsInsertQueryPrune(t *testing.T) {
 	}
 	if p.LogRetentionDays() != 1 {
 		t.Fatal("set failed")
+	}
+}
+
+func TestLogEventReplayAndLegacyMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	_, err = db.Exec(`CREATE TABLE service_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, source TEXT NOT NULL, severity TEXT NOT NULL DEFAULT '', line TEXT NOT NULL)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Existing identical records lack identity and must survive migration.
+	for i := 0; i < 2; i++ {
+		if _, err := db.Exec(`INSERT INTO service_logs(ts,source,line) VALUES(?, 'unbound', 'same')`, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+	p, err := OpenPersist(path, 90)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := []agentws.LogLine{
+		{TS: now, Source: "unbound", Line: "same", EventID: "cursor-1"},
+		{TS: now, Source: "unbound", Line: "same", EventID: "cursor-2"},
+		{TS: now, Source: "dnsmasq", Line: "same", EventID: "cursor-1"},
+	}
+	for i := 0; i < 2; i++ {
+		if err := p.InsertLogLines(batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = p.Close()
+	// Reopening exercises idempotent schema migration and persisted identities.
+	p, err = OpenPersist(path, 90)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if err := p.InsertLogLines(batch); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := p.QueryLogs(now-1, now+1, "", "", 100)
+	if err != nil || len(rows) != 5 {
+		t.Fatalf("want two legacy + three distinct source events, got %+v %v", rows, err)
 	}
 }

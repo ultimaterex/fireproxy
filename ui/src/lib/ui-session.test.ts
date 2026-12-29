@@ -1,0 +1,66 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { decodeUiSession, encodeUiSession, readUiSession, writeUiSession } from './ui-session'
+
+afterEach(() => vi.unstubAllGlobals())
+
+function storage(raw: string | null = null) {
+  let saved = raw
+  vi.stubGlobal('sessionStorage', {
+    getItem: () => saved,
+    setItem: (_key: string, value: string) => { saved = value },
+  })
+  return () => saved
+}
+
+describe('reload UI session', () => {
+  it('round-trips list preferences including collapsed group Sets', () => {
+    const states = new Map([['devices', new Map<string, unknown>([
+      ['devices.sort', { key: 'download', dir: 'desc' }], ['devices.collapsed', new Set(['LAN'])],
+    ])]])
+    const restored = decodeUiSession(encodeUiSession(states)) as typeof states
+    expect(restored.get('devices')?.get('devices.sort')).toEqual({ key: 'download', dir: 'desc' })
+    expect(restored.get('devices')?.get('devices.collapsed')).toEqual(new Set(['LAN']))
+  })
+
+  it('keeps the originating list frame when reloading a detail', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'devices' }, { kind: 'group', id: '1', label: 'Lab' }, { kind: 'device', mac: '00:00:00:00:00:01', label: 'Test' }]
+    session.query = 'test'
+    session.wirelessMode = 'clients'
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+    expect(readUiSession().query).toBe('test')
+    expect(readUiSession().wirelessMode).toBe('clients')
+  })
+
+  it('preserves Audit as the origin of UniFi settings', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'audit' }, { kind: 'settings-module', module: 'unifi-sync', label: 'UniFi' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+  })
+
+  it('restores an alarm and its device drilldown under the Alarms origin', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'alarms' }, { kind: 'alarm', aid: 240, label: 'Security activity' }, { kind: 'device', mac: '02:00:00:00:00:01', label: 'Test' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+  })
+
+  it('falls back safely on corrupt JSON and invalid route frames', () => {
+    storage('{bad json')
+    expect(readUiSession().stack).toEqual([{ kind: 'tab', tab: 'metrics' }])
+    storage(JSON.stringify({ stack: [{ kind: 'tab', tab: 'made-up-screen' }] }))
+    expect(readUiSession().stack).toEqual([{ kind: 'tab', tab: 'metrics' }])
+    storage(JSON.stringify({ stack: [{ kind: 'tab', tab: 'devices' }, { kind: 'device' }] }))
+    expect(readUiSession().stack).toEqual([{ kind: 'tab', tab: 'metrics' }])
+  })
+
+  it('continues working when storage is unavailable', () => {
+    vi.stubGlobal('sessionStorage', { getItem: () => { throw new Error('blocked') }, setItem: () => { throw new Error('quota') } })
+    expect(() => writeUiSession(readUiSession())).not.toThrow()
+  })
+})

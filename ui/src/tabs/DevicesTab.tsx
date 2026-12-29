@@ -455,11 +455,62 @@ export function DevicesTab({
 
   const visible = DEVICE_COLS.filter((c) => cols.includes(c.id))
 
+  const [mobileExpanded, setMobileExpanded] = useNavigationViewState('devices.mobileExpanded', false)
+
+  const columnPicker = (
+<div className="relative inline-block" ref={pickerRef}>
+                    <button
+                      type="button"
+                      className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                      aria-label="Columns"
+                      onClick={() => setPicker((v) => !v)}
+                    >
+                      <SlidersHorizontal className="size-4" />
+                    </button>
+                    {picker ? (
+                      <div className="absolute top-9 right-0 z-30 w-56 rounded-lg border bg-popover py-1 shadow-md">
+                        <label className="flex items-center gap-2 border-b px-3 py-2 text-sm lg:hidden">
+                          <input type="checkbox" checked={mobileExpanded} onChange={(event) => setMobileExpanded(event.target.checked)} />
+                          Additional fields
+                        </label>
+                        <div className="flex items-center justify-between px-3 py-1.5 text-xs text-muted-foreground">
+                          <span>{cols.length} selected</span>
+                          <button type="button" className="hover:text-foreground" onClick={() => setCols(defaultDeviceCols())}>
+                            Reset
+                          </button>
+                        </div>
+                        {DEVICE_COLS.map((c) => {
+                          const on = cols.includes(c.id)
+                          return (
+                            <label
+                              key={c.id}
+                              className={cn(
+                                'flex items-center gap-2 px-3 py-1.5 text-sm',
+                                c.locked ? 'cursor-default opacity-60' : 'cursor-pointer hover:bg-accent',
+                              )}
+                            >
+                              <input
+                                type="checkbox"
+                                className="size-3.5 accent-[#027BFF]"
+                                checked={on}
+                                disabled={c.locked}
+                                onChange={() => toggleCol(c.id, c.locked)}
+                              />
+                              {c.label}
+                            </label>
+                          )
+                        })}
+                      </div>
+                    ) : null}
+                  </div>
+  )
+
   return (
-    <Card className="gap-4 py-6">
-      <CardContent className="space-y-4">
+    <Card className="min-w-0 gap-4 py-4 sm:py-6">
+      <CardContent className="min-w-0 space-y-4 px-4 sm:px-6">
+        <div className="space-y-4 bg-card pb-2 lg:sticky lg:top-0 lg:z-20">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-baseline gap-2">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-2">
             <h1 className="text-lg font-semibold tracking-tight">Devices</h1>
             <span className="text-sm tabular-nums text-muted-foreground">
               {rows.length} / {visibleDevices.length}
@@ -515,6 +566,16 @@ export function DevicesTab({
               </div>
             ) : null}
           </div>
+          <div className="ml-auto">{columnPicker}</div>
+          <div className="flex w-full items-center gap-2 lg:hidden">
+          <label className="flex items-center gap-1 text-xs text-muted-foreground">
+            Sort
+            <select aria-label="Sort devices" value={sort.key} onChange={(event) => setSort({ key: event.target.value as DeviceColId, dir: sort.dir })} className="max-w-32 rounded border bg-background px-2 py-1.5">
+              {DEVICE_COLS.map((col) => <option key={col.id} value={col.id}>{col.label}</option>)}
+            </select>
+          </label>
+          <button type="button" aria-label={sort.dir === 'asc' ? 'Sort descending' : 'Sort ascending'} className="min-h-9 rounded border px-2 text-sm lg:hidden" onClick={() => setSort((current) => ({ ...current, dir: current.dir === 'asc' ? 'desc' : 'asc' }))}>{sort.dir === 'asc' ? '↑' : '↓'}</button>
+          </div>
           {groupFilter ? (
             <FilterChip label={groupName || groupFilter} onClear={() => onGroup('')} />
           ) : null}
@@ -525,11 +586,13 @@ export function DevicesTab({
             <FilterChip label={switchChip} onClear={() => onSwitchMacs([])} />
           ) : null}
         </div>
+        </div>
         {devices.length === 0 ? (
-          <p className="py-8 text-sm text-muted-foreground">Waiting on catalog</p>
-        ) : rows.length === 0 ? (
           <p className="py-8 text-sm text-muted-foreground">No devices</p>
+        ) : rows.length === 0 ? (
+          <p className="py-8 text-sm text-muted-foreground">No matching devices.{query.trim() ? <> <button type="button" className="underline underline-offset-4" onClick={() => onQuery('')}>Clear search</button></> : null}</p>
         ) : (
+          <div className="fp-device-list min-w-0" data-expanded={mobileExpanded}>
           <Table>
             <TableHeader>
               <TableRow>
@@ -547,47 +610,7 @@ export function DevicesTab({
                   />
                 ))}
                 <TableHead className="w-10 text-right">
-                  <div className="relative inline-block" ref={pickerRef}>
-                    <button
-                      type="button"
-                      className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                      aria-label="Columns"
-                      onClick={() => setPicker((v) => !v)}
-                    >
-                      <SlidersHorizontal className="size-4" />
-                    </button>
-                    {picker ? (
-                      <div className="absolute top-9 right-0 z-30 w-56 rounded-lg border bg-popover py-1 shadow-md">
-                        <div className="flex items-center justify-between px-3 py-1.5 text-xs text-muted-foreground">
-                          <span>{cols.length} selected</span>
-                          <button type="button" className="hover:text-foreground" onClick={() => setCols(defaultDeviceCols())}>
-                            Reset
-                          </button>
-                        </div>
-                        {DEVICE_COLS.map((c) => {
-                          const on = cols.includes(c.id)
-                          return (
-                            <label
-                              key={c.id}
-                              className={cn(
-                                'flex items-center gap-2 px-3 py-1.5 text-sm',
-                                c.locked ? 'cursor-default opacity-60' : 'cursor-pointer hover:bg-accent',
-                              )}
-                            >
-                              <input
-                                type="checkbox"
-                                className="size-3.5 accent-[#027BFF]"
-                                checked={on}
-                                disabled={c.locked}
-                                onChange={() => toggleCol(c.id, c.locked)}
-                              />
-                              {c.label}
-                            </label>
-                          )
-                        })}
-                      </div>
-                    ) : null}
-                  </div>
+
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -620,6 +643,7 @@ export function DevicesTab({
               ))}
             </TableBody>
           </Table>
+          </div>
         )}
       </CardContent>
       {toast
@@ -662,7 +686,7 @@ function DeviceGroup({
 }: {
   group: DeviceRowGroup<Row>
   colSpan: number
-  visible: { id: DeviceColId }[]
+  visible: { id: DeviceColId; label: string }[]
   open: boolean
   groupFilter: string
   groupTags: Tag[]
@@ -737,11 +761,21 @@ function DeviceGroup({
             const cells = (
               <>
                 {visible.map((c) => (
-                  <TableCell key={c.id}>
-                    {renderCell(c.id, row, { groupFilter, onGroup, onLan, onPort })}
+                  <TableCell key={c.id} data-mobile-extra={c.id !== 'name' ? '' : undefined} data-label={c.label} data-device-name={c.id === 'name' ? '' : undefined}>
+                    {c.id === 'name' && onSelectDevice ? <button type="button" className="min-h-11 max-w-full text-left focus-visible:outline-2 focus-visible:outline-ring" onClick={(event) => { event.stopPropagation(); onSelectDevice(row.d) }}>{renderCell(c.id, row, { groupFilter, onGroup, onLan, onPort })}</button> : renderCell(c.id, row, { groupFilter, onGroup, onLan, onPort })}
                   </TableCell>
                 ))}
-                <TableCell />
+                <TableCell data-mobile-summary="" className="hidden">
+                  <div className="flex min-w-0 items-start justify-between gap-3 text-xs">
+                    <span className="min-w-0 font-mono text-muted-foreground [overflow-wrap:anywhere]">{row.d.ip || '—'}</span>
+                    <span className="inline-flex shrink-0 items-center gap-1.5 text-muted-foreground"><span aria-hidden className={cn('size-1.5 rounded-full', row.online ? 'bg-emerald-500' : 'bg-zinc-500')} />{row.online ? 'Online' : 'Offline'}</span>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs tabular-nums text-muted-foreground">
+                    <span><span aria-hidden>↑ </span><span className="sr-only">Upload </span>{fmtBytes(row.d.upload)}</span>
+                    <span><span aria-hidden>↓ </span><span className="sr-only">Download </span>{fmtBytes(row.d.download)}</span>
+                  </div>
+                </TableCell>
+                <TableCell className="hidden sm:table-cell" />
               </>
             )
             const rowEl = (
@@ -866,9 +900,9 @@ function renderCell(
   switch (id) {
     case 'name':
       return (
-        <span className="inline-flex max-w-64 items-center gap-2 font-medium">
-          <DeviceIcon type={d.type} className="size-4 text-[#027BFF]" />
-          <span className="truncate">{preferredName(d)}</span>
+        <span className="inline-flex max-w-full items-center gap-2 font-medium">
+          <DeviceIcon type={d.type} className="size-4 shrink-0 text-[#027BFF]" />
+          <span className="whitespace-normal [overflow-wrap:anywhere]">{preferredName(d)}</span>
         </span>
       )
     case 'group':
@@ -965,7 +999,7 @@ function renderCell(
     case 'mac':
       return <span className="font-mono text-muted-foreground">{d.mac}</span>
     case 'vendor':
-      return <span className="max-w-56 truncate text-muted-foreground">{d.vendor || 'Unknown'}</span>
+      return <span className="inline-block max-w-56 whitespace-normal text-muted-foreground [overflow-wrap:anywhere]">{d.vendor || 'Unknown'}</span>
     case 'download':
       return <span className="font-mono tabular-nums">{fmtBytes(d.download ?? 0)}</span>
     case 'upload':
