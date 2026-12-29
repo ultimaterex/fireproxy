@@ -67,8 +67,8 @@ type Client struct {
 	Follow                *svclogs.Follow
 	ReadJournalAnchor     func(context.Context) (string, error)
 	OnUpdate              func(*agentws.AgentUpdate)
-	OnCatalog  func() error
-	Events     *agentevents.Store
+	OnCatalog             func() error
+	Events                *agentevents.Store
 
 	// Optional reconnect tuning (zero values use production defaults: 1s, 30s, 10s).
 	InitialBackoff          time.Duration
@@ -83,10 +83,10 @@ type Client struct {
 	sessionCtx      context.Context
 	lastConnectedAt time.Time
 	acks            map[string]chan struct{}
-	liveCtx        context.Context
-	liveGeneration uint64
-	liveStartMu    sync.Mutex
-	updating       atomic.Bool
+	liveCtx         context.Context
+	liveGeneration  uint64
+	liveStartMu     sync.Mutex
+	updating        atomic.Bool
 
 	// writeMu serializes conn.WriteMessage calls. gorilla/websocket permits at
 	// most one concurrent writer, but the hello, heartbeat, log batches, agent
