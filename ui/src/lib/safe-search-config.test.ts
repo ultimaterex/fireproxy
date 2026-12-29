@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { initialSearchDraft, searchDraftChanges, type SafeSearchConfigView } from './safe-search-config'
+import { isSafeSearchConfigView, searchPatchConfirmed, initialSearchDraft, searchDraftChanges, type SafeSearchConfigView } from './safe-search-config'
 const view: SafeSearchConfigView = { revision: 'a'.repeat(64), writable: true, platforms: [{ id: 'google', mode: 'on' }, { id: 'youtube', mode: 'on' }, { id: 'bing' }] }
 describe('Safe Search platform drafts', () => {
   it('retains unknown and legacy values without default choices or no-op patches', () => {
@@ -17,4 +17,20 @@ describe('Safe Search platform drafts', () => {
     expect(searchDraftChanges(view, { ...initialSearchDraft(view), google: 'strict' }).valid).toBe(false)
     expect(searchDraftChanges(view, { ...initialSearchDraft(view), youtube: '' }).valid).toBe(false)
   })
+})
+
+
+describe('Safe Search observations',()=>{
+ it('accepts missing and legacy string modes without inventing defaults',()=>{
+  expect(isSafeSearchConfigView(view)).toBe(true)
+  expect(isSafeSearchConfigView({...view,platforms:[]})).toBe(true)
+  for(const value of [null,{}, {...view,platforms:[{id:'google',mode:false}]},{...view,platforms:[view.platforms[0],view.platforms[0]]},{...view,writable:'true'}])expect(isSafeSearchConfigView(value)).toBe(false)
+ })
+ it('confirms requested preferences while preserving untouched platforms',()=>{
+  const after={...view,platforms:view.platforms.map(row=>row.id==='google'?{...row,mode:'off'}:row)}
+  expect(searchPatchConfirmed(view,after,{google:'off'})).toBe(true)
+  expect(searchPatchConfirmed(view,view,{google:'off'})).toBe(false)
+  expect(searchPatchConfirmed(view,{...after,platforms:after.platforms.filter(row=>row.id!=='youtube')},{google:'off'})).toBe(false)
+  expect(searchPatchConfirmed(view,view,{bing:'off'})).toBe(false)
+ })
 })

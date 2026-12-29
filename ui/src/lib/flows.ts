@@ -24,13 +24,18 @@ export function displayedFlows(records: FlowRecord[], anon: Anon | null): FlowRe
 }
 
 export function flowSampleTotals(records: FlowRecord[]) {
-  const upload = records.filter(row => row.upload != null && Number.isFinite(row.upload))
-  const download = records.filter(row => row.download != null && Number.isFinite(row.download))
+  const upload = records.filter(row => row.upload != null && Number.isFinite(row.upload) && row.upload >= 0)
+  const download = records.filter(row => row.download != null && Number.isFinite(row.download) && row.download >= 0)
+  const uploadSum = upload.reduce((sum, row) => sum + row.upload!, 0)
+  const downloadSum = download.reduce((sum, row) => sum + row.download!, 0)
+  const uploadOverflow = !Number.isFinite(uploadSum) || uploadSum > Number.MAX_SAFE_INTEGER
+  const downloadOverflow = !Number.isFinite(downloadSum) || downloadSum > Number.MAX_SAFE_INTEGER
   return {
     rows: records.length, blocked: records.filter(row => row.outcome === 'blocked').length,
-    upload: upload.length ? upload.reduce((sum, row) => sum + row.upload!, 0) : undefined,
-    download: download.length ? download.reduce((sum, row) => sum + row.download!, 0) : undefined,
+    upload: upload.length && !uploadOverflow ? uploadSum : undefined,
+    download: download.length && !downloadOverflow ? downloadSum : undefined,
     uploadRows: upload.length, downloadRows: download.length,
+    ...(uploadOverflow ? { uploadOverflow: true } : {}), ...(downloadOverflow ? { downloadOverflow: true } : {}),
   }
 }
 
@@ -46,8 +51,30 @@ export function flowHistogram(records: FlowRecord[]): FlowBucket[] {
   }
   return [...bins.entries()].sort(([a], [b]) => a - b).map(([timestamp, rows]) => {
     const totals = flowSampleTotals(rows)
-    const safe = (value: number | undefined) => value != null && Number.isFinite(value) && value <= Number.MAX_SAFE_INTEGER ? value : undefined
-    return { timestamp, count: rows.length, upload: safe(totals.upload), download: safe(totals.download), upload_rows: totals.uploadRows, download_rows: totals.downloadRows,
-      upload_overflow: totals.upload != null && safe(totals.upload) == null || undefined, download_overflow: totals.download != null && safe(totals.download) == null || undefined }
+    return { timestamp, count: rows.length, upload: totals.upload, download: totals.download, upload_rows: totals.uploadRows, download_rows: totals.downloadRows,
+      upload_overflow: totals.uploadOverflow || undefined, download_overflow: totals.downloadOverflow || undefined }
+  })
+}
+
+// Response identity must match the requested source/window before it can replace
+// a previous observation. Malformed success is a failed read, never an empty feed.
+export function isFlowView(value: unknown, query: Pick<FlowSelection, 'scope' | 'outcome' | 'device' | 'begin' | 'end'>): value is FlowView {
+  if (!value || typeof value !== 'object') return false
+  const v = value as FlowView
+  if (v.scope !== query.scope || v.outcome !== query.outcome || (v.device ?? '') !== query.device || v.begin !== query.begin || v.end !== query.end || v.coverage !== 'returned-records') return false
+  if (!Number.isSafeInteger(v.limit) || v.limit <= 0 || v.limit > 500 || !Array.isArray(v.records) || v.records.length > v.limit) return false
+  if (v.omitted !== undefined && (!Number.isSafeInteger(v.omitted) || v.omitted < 0)) return false
+  const ids = new Set<string>()
+  return v.records.every((row) => {
+    if (!row || typeof row !== 'object' || typeof row.id !== 'string' || !/^[a-f0-9]{64}$/.test(row.id) || ids.has(row.id)) return false
+    ids.add(row.id)
+    if (typeof row.timestamp !== 'number' || !Number.isFinite(row.timestamp) || row.timestamp * 1000 < v.begin || row.timestamp * 1000 > v.end || !['observed', 'blocked', 'unknown'].includes(row.outcome)) return false
+    if (query.outcome !== 'all' && row.outcome !== query.outcome || query.device && row.device !== query.device) return false
+    if (!['device', 'device_ip', 'peer', 'peer_name', 'peer_device', 'protocol', 'direction', 'rule', 'reason'].every((key) => row[key as keyof FlowRecord] === undefined || typeof row[key as keyof FlowRecord] === 'string')) return false
+    if (!['upload', 'download', 'count', 'duration', 'device_port', 'peer_port'].every((key) => {
+      const n = row[key as keyof FlowRecord]
+      return n === undefined || typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER
+    })) return false
+    return ['device_port', 'peer_port'].every((key) => { const n = row[key as 'device_port' | 'peer_port']; return n === undefined || Number.isInteger(n) && n <= 65535 })
   })
 }

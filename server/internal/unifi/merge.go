@@ -1,6 +1,7 @@
 package unifi
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -182,7 +183,7 @@ func attachTree(tree *[]inventory.TopoNode, sw inventory.Switch) {
 		IP:         sw.IP,
 		Type:       nodeType(sw),
 		ParentPort: sw.ParentPort,
-		Clients:    append([]string(nil), sw.Clients...),
+		Clients:    slices.Clone(sw.Clients),
 	}
 	if had {
 		node.Children = old.Children
@@ -260,13 +261,13 @@ func dropMAC(macs []string, want string) []string {
 			out = append(out, m)
 		}
 	}
-	return append([]string(nil), out...)
+	return slices.Clone(out)
 }
 
 func cloneSwitches(in []inventory.Switch) []inventory.Switch {
 	out := make([]inventory.Switch, len(in))
 	for i, s := range in {
-		s.Clients = append([]string(nil), s.Clients...)
+		s.Clients = slices.Clone(s.Clients)
 		s.Radios = append([]inventory.Radio(nil), s.Radios...)
 		if len(s.Lags) > 0 {
 			lags := make([][]string, len(s.Lags))
@@ -278,7 +279,7 @@ func cloneSwitches(in []inventory.Switch) []inventory.Switch {
 		if len(s.Ports) > 0 {
 			ports := make([]inventory.SwitchPort, len(s.Ports))
 			for j, p := range s.Ports {
-				p.Clients = append([]string(nil), p.Clients...)
+				p.Clients = slices.Clone(p.Clients)
 				ports[j] = p
 			}
 			s.Ports = ports
@@ -294,7 +295,7 @@ func cloneTree(in []inventory.TopoNode) []inventory.TopoNode {
 	}
 	out := make([]inventory.TopoNode, len(in))
 	for i, n := range in {
-		n.Clients = append([]string(nil), n.Clients...)
+		n.Clients = slices.Clone(n.Clients)
 		n.Children = cloneTree(n.Children)
 		out[i] = n
 	}

@@ -383,6 +383,9 @@ func TestFWAppHostPolicyAndEmergency(t *testing.T) {
 		lastItem, _ = data["item"].(string)
 		lastTarget = target
 		lastValue, _ = data["value"].(map[string]any)
+		if mtype == fwapp.MTypeSet {
+			initRaw = applyHostPolicyTestWrite(t, initRaw, target, lastValue)
+		}
 		return json.RawMessage(`{"code":200}`), nil
 	})
 	if _, err := svc.RefreshRules(context.Background()); err != nil {
@@ -408,7 +411,7 @@ func TestFWAppHostPolicyAndEmergency(t *testing.T) {
 
 	rr = httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/fw-app/hosts/policy", strings.NewReader(`{
-		"mac":"AA:BB:CC:DD:EE:01","monitor":false,"isolation":true
+		"mac":"AA:BB:CC:DD:EE:01","baseline":{"mac":"AA:BB:CC:DD:EE:01","known":{"monitor":true,"isolation":true,"emergency":true,"adblock":true,"family":true},"monitor":true,"isolated":true,"emergency":false,"adblock":true,"family":true},"monitor":false,"isolation":true
 	}`))
 	req.Header.Set("Content-Type", "application/json")
 	mux.ServeHTTP(rr, req)
@@ -425,7 +428,7 @@ func TestFWAppHostPolicyAndEmergency(t *testing.T) {
 
 	rr = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/v1/fw-app/hosts/policy", strings.NewReader(`{
-		"mac":"AA:BB:CC:DD:EE:01","emergency":true
+		"mac":"AA:BB:CC:DD:EE:01","baseline":{"mac":"AA:BB:CC:DD:EE:01","known":{"monitor":true,"isolation":true,"emergency":true,"adblock":true,"family":true},"monitor":false,"isolated":true,"emergency":false,"adblock":true,"family":true},"emergency":true
 	}`))
 	req.Header.Set("Content-Type", "application/json")
 	mux.ServeHTTP(rr, req)

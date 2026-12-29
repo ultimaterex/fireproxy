@@ -609,58 +609,67 @@ func parseHostPolicies(hosts []rawHost, labels map[string]string) []HostPolicy {
 	return out
 }
 
-type rawHostPolicy struct {
-	Monitor   *bool        `json:"monitor"`
-	ACL       *bool        `json:"acl"`
-	Adblock   *bool        `json:"adblock"`
-	Family    *bool        `json:"family"`
-	Note      string       `json:"_note"`
-	Tags      []flexString `json:"tags"`
-	Isolation *struct {
-		External bool `json:"external"`
-		Internal bool `json:"internal"`
-	} `json:"isolation"`
-}
-
+// Field presence is independent: one malformed field cannot erase other
+// explicitly reported values. Defaults remain legacy transport values only.
 func applyRawHostPolicy(hp *HostPolicy, raw json.RawMessage) {
-	if hp == nil || len(raw) == 0 || string(raw) == "null" {
+	if hp == nil {
 		return
 	}
+	hp.Known = map[string]bool{}
 	var fields map[string]any
-	if json.Unmarshal(raw, &fields) == nil && fields != nil {
-		value, present := fields["adblock"]
-		hp.AdblockState, _ = scopePolicyState("adblock", "device", value, present)
-	}
-	var p rawHostPolicy
-	if err := json.Unmarshal(raw, &p); err != nil {
+	if json.Unmarshal(raw, &fields) != nil || fields == nil {
 		return
 	}
-	if p.Monitor != nil {
-		hp.Monitor = *p.Monitor
-	}
-	if p.Isolation != nil {
-		hp.Isolated = p.Isolation.External
-	}
-	if p.ACL != nil {
-		hp.Emergency = !*p.ACL
-	}
-	if p.Adblock != nil {
-		hp.Adblock = *p.Adblock
-	}
-	if p.Family != nil {
-		hp.Family = *p.Family
-	}
-	hp.Note = strings.TrimSpace(p.Note)
-	if len(p.Tags) > 0 {
-		tags := make([]string, 0, len(p.Tags))
-		for _, t := range p.Tags {
-			id := strings.TrimSpace(string(t))
-			if id == "" {
-				continue
-			}
-			tags = append(tags, id)
+	hp.reported = map[string]any{}
+	for _, key := range []string{"monitor", "acl", "adblock", "family", "_note", "tags", "isolation"} {
+		if value, ok := fields[key]; ok {
+			hp.reported[key] = value
 		}
-		hp.Tags = tags
+	}
+	value, present := fields["adblock"]
+	hp.AdblockState, _ = scopePolicyState("adblock", "device", value, present)
+	if v, ok := fields["monitor"].(bool); ok {
+		hp.Monitor = v
+		hp.Known["monitor"] = true
+	}
+	if v, ok := fields["acl"].(bool); ok {
+		hp.Emergency = !v
+		hp.Known["emergency"] = true
+	}
+	if v, ok := fields["adblock"].(bool); ok {
+		hp.Adblock = v
+		hp.Known["adblock"] = true
+	}
+	if v, ok := fields["family"].(bool); ok {
+		hp.Family = v
+		hp.Known["family"] = true
+	}
+	if v, ok := fields["isolation"].(map[string]any); ok {
+		if external, ok := v["external"].(bool); ok {
+			hp.Isolated = external
+			hp.Known["isolation"] = true
+		}
+	}
+	if v, ok := fields["_note"].(string); ok {
+		hp.Note = strings.TrimSpace(v)
+		hp.Known["note"] = true
+	}
+	if v, ok := fields["tags"].([]any); ok {
+		tags := make([]string, 0, len(v))
+		valid := true
+		for _, tag := range v {
+			raw, _ := json.Marshal(tag)
+			var id flexString
+			if json.Unmarshal(raw, &id) != nil || strings.TrimSpace(string(id)) == "" {
+				valid = false
+				break
+			}
+			tags = append(tags, strings.TrimSpace(string(id)))
+		}
+		if valid {
+			hp.Tags = tags
+			hp.Known["tags"] = true
+		}
 	}
 }
 

@@ -489,8 +489,13 @@ func (c *Collector) attachDeviceTraffic(now time.Time, devs []inventory.Device) 
 		down, downErr := readTimedHits(c.Redis, "download:"+mac, granHour, 24, now, true)
 		devs[i].Upload = sumHits(up)
 		devs[i].Download = sumHits(down)
-		if upErr != nil || downErr != nil || len(up)+len(down) == 0 {
-			continue
+		// Keep the period even when a direction is unavailable. Otherwise the UI
+		// can fall back to legacy scalar totals and mistake a failed read for zero.
+		if upErr != nil {
+			up = nil
+		}
+		if downErr != nil {
+			down = nil
 		}
 		endHour := roundTime(hourSec, now.Unix())
 		history := &inventory.DeviceTraffic{Begin: endHour - 23*hourSec, End: now.Unix()}

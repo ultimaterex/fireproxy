@@ -31,7 +31,7 @@ func TestNetworkSettingsHandlersAllowlist(t *testing.T) {
 	}
 	svc := fwapp.NewServiceWithVault(vault, nil)
 	svc.SetFetchInit(func(context.Context, fwapp.Creds) (json.RawMessage, error) {
-		return json.RawMessage(`{"ddns":"synthetic.example.invalid","ddnsToken":"SECRET","dohConfig":{"selectedServers":["https://TOKEN@private.example/path"],"customizedServers":[{"stamp":"SECRET"}]},"policy":{"freeradius_server":{"radius":{"clients":[{"secret":"SECRET"}]}}}}`), nil
+		return json.RawMessage(`{"ddns":"synthetic.example.invalid","ddnsToken":"SECRET","dohConfig":{"selectedServers":["https://TOKEN@private.example/path"],"customizedServers":[{"stamp":"SECRET"}]},"policy":{"ddns":{"wanUUID":"wan-one","wanIP":"SECRET_ADDRESS"},"freeradius_server":{"radius":{"clients":[{"secret":"SECRET"}]}}},"networkProfiles":{"wan-one":{"type":"wan","intf":"eth0"}}}`), nil
 	})
 	s := &Server{FWApp: svc}
 	for _, handler := range []http.HandlerFunc{s.getFWAppNetworkServices, s.getFWAppDDNS} {
@@ -42,6 +42,9 @@ func TestNetworkSettingsHandlersAllowlist(t *testing.T) {
 		}
 		if strings.Contains(rr.Body.String(), "SECRET") || strings.Contains(rr.Body.String(), "TOKEN") {
 			t.Fatal("handler exposed secret")
+		}
+		if strings.Contains(rr.Body.String(), "synthetic.example.invalid") && (!strings.Contains(rr.Body.String(), `"wan_binding":{"mode":"wan"`) || !strings.Contains(rr.Body.String(), `"address_override":true`)) {
+			t.Fatal("DDNS configured binding missing from passive API")
 		}
 	}
 }

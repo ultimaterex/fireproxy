@@ -1,20 +1,24 @@
-import { useEffect, useState } from 'react'
+import { useInlineReviewFocus } from '@/lib/inline-review-focus'
+import { ContentSkeleton } from '@/components/Skeleton'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import type { Anon } from '@/lib/anonymity'
 import { api } from '@/lib/api'
-import { initialQueueDraft, queueDraftChanges, type QueueConfigView, type QueueDraft, type QueueWANDraft } from '@/lib/queue-config'
+import { initialQueueDraft, queueDraftChanges, isQueueConfigView, queuePatchConfirmed, type QueueConfigView, type QueueDraft, type QueueWANDraft } from '@/lib/queue-config'
 
 export function QueueConfigEditor({ anon }: { anon: Anon | null }) {
   const [view, setView] = useState<QueueConfigView | null>(null)
   const [draft, setDraft] = useState<QueueDraft>({ enabled: '', mode: '', discipline: '', upload: '', download: '' })
   const [busy, setBusy] = useState(true)
   const [saving, setSaving] = useState(false)
+  const applying = useRef(false)
   const [review, setReview] = useState(false)
   const [message, setMessage] = useState('')
   const [needsReload, setNeedsReload] = useState(false)
   const [revision, setRevision] = useState(0)
+  const reviewFocus = useInlineReviewFocus(review)
   const anonymous = !!anon
   useEffect(() => {
     const controller = new AbortController()
@@ -24,7 +28,8 @@ export function QueueConfigEditor({ anon }: { anon: Anon | null }) {
       try {
         const response = await api('/v1/fw-app/queue/config', { signal: controller.signal })
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as QueueConfigView
+        const next: unknown = await response.json()
+        if (!isQueueConfigView(next)) throw new Error('invalid observations')
         if (!controller.signal.aborted) { setView(next); setDraft(initialQueueDraft(next)); setNeedsReload(false); setReview(false) }
       } catch { if (!controller.signal.aborted) { setMessage('Queue configuration could not be loaded.'); setNeedsReload(true) } }
       finally { if (!controller.signal.aborted) setBusy(false) }
@@ -36,7 +41,8 @@ export function QueueConfigEditor({ anon }: { anon: Anon | null }) {
   const updateWAN = (id: string, key: Exclude<keyof QueueWANDraft, 'id'>, value: string) => { setDraft(current => ({ ...current, wans: current.wans?.map(wan => wan.id === id ? { ...wan, [key]: value } : wan) })); setMessage('') }
   const cancel = () => { if (view) setDraft(initialQueueDraft(view)); setReview(false); setMessage('') }
   const apply = async () => {
-    if (!view || !changes?.changed || !changes.valid || saving || busy || needsReload || !view.writable || anonymous) return
+    if (applying.current || !view || !changes?.changed || !changes.valid || saving || busy || needsReload || !view.writable || anonymous) return
+    applying.current = true
     setSaving(true); setMessage('')
     try {
       const response = await api('/v1/fw-app/queue/config', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes.patch) })
@@ -46,17 +52,18 @@ export function QueueConfigEditor({ anon }: { anon: Anon | null }) {
         return
       }
       const result = await response.json() as { view: QueueConfigView }
+      if (!isQueueConfigView(result.view) || !queuePatchConfirmed(result.view, changes.patch)) throw new Error('unconfirmed update')
       setView(result.view); setDraft(initialQueueDraft(result.view)); setReview(false); setMessage('Stored queue configuration verified by readback.')
     } catch { setNeedsReload(true); setMessage('Update outcome could not be confirmed. Reload before retrying; draft retained.') }
-    finally { setSaving(false) }
+    finally { applying.current = false; setSaving(false) }
   }
   if (anonymous) return <p className="text-sm text-muted-foreground">Queue editing is unavailable in anonymity mode.</p>
-  return <div className="space-y-3">
+  return <div {...reviewFocus} className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">Edit Smart Queue</h1><Button size="sm" variant="secondary" disabled={busy || saving} title="Reload discards the current draft" onClick={() => setRevision(value => value + 1)}>Reload configuration</Button></div>
     <p className="text-xs text-muted-foreground">Edit global defaults and existing WAN overrides. Unrelated policies are retained; WAN overrides may take precedence. Platform shaping is not verified by a configuration readback.</p>
     {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
-    {busy && !view ? <p className="text-sm text-muted-foreground">Reading current configuration…</p> : view ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
-      {review && changes ? <div className="space-y-3 px-4 py-3 text-sm"><h2 className="font-medium">Review queue configuration changes</h2><dl className="divide-y">{changes.rows.map(row => <div key={row.label} className="grid gap-1 py-2 sm:grid-cols-[12rem_minmax(0,1fr)]"><dt className="text-muted-foreground">{row.label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{row.before} → {row.after}</dd></div>)}</dl></div> : <fieldset disabled={busy || saving || !view.writable} className="grid gap-3 px-4 py-3 sm:grid-cols-2">
+    {busy && !view ? <ContentSkeleton label="Loading queue configuration" rows={3} /> : view ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
+      {review && changes ? <div className="space-y-3 px-4 py-3 text-sm"><h2 data-review-heading tabIndex={-1} className="font-medium">Review queue configuration changes</h2><dl className="divide-y">{changes.rows.map(row => <div key={row.label} className="grid gap-1 py-2 sm:grid-cols-[12rem_minmax(0,1fr)]"><dt className="text-muted-foreground">{row.label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{row.before} → {row.after}</dd></div>)}</dl></div> : <fieldset disabled={busy || saving || !view.writable} className="grid gap-3 px-4 py-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm"><span>Global state</span><select aria-label="Global queue state" className="block w-full rounded-md border bg-background px-2 py-1.5" value={draft.enabled} onChange={e => update('enabled', e.target.value)}><option value="" disabled>Unknown</option><option value="on">On</option><option value="off">Off</option></select></label>
         <label className="space-y-1 text-sm"><span>Mode</span><select aria-label="Queue mode" className="block w-full rounded-md border bg-background px-2 py-1.5" value={draft.mode} onChange={e => update('mode', e.target.value)}><option value="" disabled>Unknown</option><option value="adaptive">Adaptive</option><option value="static">Static</option></select></label>
         <label className="space-y-1 text-sm"><span>Queue discipline</span><select aria-label="Queue discipline" className="block w-full rounded-md border bg-background px-2 py-1.5" value={draft.discipline} onChange={e => update('discipline', e.target.value)}><option value="" disabled>Unknown</option><option value="fq_codel">FQ-CoDel</option><option value="cake">CAKE</option></select></label>

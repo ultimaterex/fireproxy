@@ -13,6 +13,8 @@ import (
 // ProtectionView contains allowlisted configuration and passive scan metadata from init.
 // It does not assert effective protection, enforcement, MSP entitlement or scan coverage.
 type ProtectionView struct {
+	ProtectInputs      *ProtectInputs    `json:"protect_inputs,omitempty"`
+	AdBlockStats       *AdBlockStats     `json:"adblock_stats,omitempty"`
 	DAPRuntimeEnabled  *bool             `json:"dap_runtime_enabled,omitempty"`
 	ExternalScan       *ExternalScanView `json:"external_scan,omitempty"`
 	Queue              *QueuePosture     `json:"queue,omitempty"`
@@ -62,13 +64,15 @@ type PassiveScan struct {
 	Latest        *PassiveScanTask `json:"latest,omitempty"`
 }
 type PassiveScanTask struct {
-	State         string   `json:"state,omitempty"`
-	Started       *float64 `json:"started,omitempty"`
-	Ended         *float64 `json:"ended,omitempty"`
-	ReportedHosts *int     `json:"reported_hosts,omitempty"`
-	PendingHosts  *int     `json:"pending_hosts,omitempty"`
-	Findings      *int     `json:"findings,omitempty"`
-	Truncated     *bool    `json:"truncated,omitempty"`
+	ResultRows     *[]PassiveScanHost `json:"result_rows,omitempty"`
+	ResultsOmitted int                `json:"results_omitted,omitempty"`
+	State          string             `json:"state,omitempty"`
+	Started        *float64           `json:"started,omitempty"`
+	Ended          *float64           `json:"ended,omitempty"`
+	ReportedHosts  *int               `json:"reported_hosts,omitempty"`
+	PendingHosts   *int               `json:"pending_hosts,omitempty"`
+	Findings       *int               `json:"findings,omitempty"`
+	Truncated      *bool              `json:"truncated,omitempty"`
 }
 type ProtectionEnvelope struct {
 	Status      Status          `json:"status"`
@@ -113,13 +117,17 @@ func parseProtectionInit(data []byte) *ProtectionView {
 	_, haveScan := root["weakPasswordScanResult"]
 	_, haveExternalScan := root["extScan"]
 	_, haveRules := root["policyRules"]
-	if !havePolicy && !haveRuntime && !haveDynamic && !haveSearch && !haveScan && !haveExternalScan && !haveRules {
+	stats := parseAdBlockStats(protectionObject(root["extension"])["adblockStats"])
+	_, haveGuardian := root["guardianBiz"]
+	if !havePolicy && !haveRuntime && !haveDynamic && !haveSearch && !haveScan && !haveExternalScan && !haveRules && stats == nil && !haveGuardian {
 		return nil
 	}
 	policy := protectionObject(root["policy"])
 	runtime := protectionObject(root["runtimeFeatures"])
 	dynamic := protectionObject(root["runtimeDynamicFeatures"])
 	out := &ProtectionView{Controls: []ControlPosture{}, ExternalScan: parseExternalScan(root["extScan"]), DAPRuntimeEnabled: protectionRuntimeFeature(runtime, dynamic, "dap")}
+	out.AdBlockStats = stats
+	out.ProtectInputs = parseProtectInputs(root, policy, runtime, dynamic)
 	for _, meta := range []struct{ id, label, policy string }{{"adblock", "Ad block", "adblock"}, {"safe_search", "Safe search", "safeSearch"}, {"family_protect", "Family protect", "family"}} {
 		enabled := protectionRuntimeFeature(runtime, dynamic, meta.id)
 		systemPolicy := policy[meta.policy]
@@ -257,6 +265,12 @@ func parsePassiveScan(raw json.RawMessage) *PassiveScan {
 		if raw, ok := task["results"]; ok && string(raw) != "null" && json.Unmarshal(raw, &results) == nil {
 			n := len(results)
 			latestTask.ReportedHosts = &n
+			// Init may reuse the literal "latest" task key. Include task time so
+			// a new scan cannot reuse a result URL when a target time is absent.
+			identity, _ := json.Marshal([]any{key, started})
+			rows, omitted := passiveScanHosts(string(identity), results)
+			latestTask.ResultRows = &rows
+			latestTask.ResultsOmitted = omitted
 			findings := 0
 			known := true
 			for _, raw := range results {

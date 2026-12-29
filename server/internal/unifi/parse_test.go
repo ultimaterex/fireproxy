@@ -1,6 +1,7 @@
 package unifi
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,92 @@ import (
 
 	"fireproxy/pkg/inventory"
 )
+
+func TestClientObservationPresenceSurvivesParseCloneAndJSON(t *testing.T) {
+	for _, test := range []struct {
+		body  []byte
+		known bool
+	}{{nil, false}, {[]byte(`{}`), false}, {[]byte(`{"data":null}`), false}, {[]byte(`{"data":[]}`), true}} {
+		snap, err := BuildSnapshot(mustRead(t, "info.json"), mustRead(t, "sites.json"), mustRead(t, "devices.json"), [][]byte{mustRead(t, "device-root.json")}, test.body)
+		if err != nil || len(snap.Switches) != 1 {
+			t.Fatalf("parse %v %+v", err, snap)
+		}
+		if (snap.Switches[0].Clients != nil) != test.known {
+			t.Fatalf("collection presence lost for %s", test.body)
+		}
+		cloned := cloneSwitches(snap.Switches)
+		encoded, err := json.Marshal(cloned[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var row map[string]json.RawMessage
+		if json.Unmarshal(encoded, &row) != nil {
+			t.Fatal("invalid serialized switch")
+		}
+		want := "null"
+		if test.known {
+			want = "[]"
+		}
+		if string(row["clients"]) != want {
+			t.Fatalf("known empty/unavailable collapsed: %s", encoded)
+		}
+	}
+}
+
+func TestKnownEmptyPortMACObservationSurvivesClone(t *testing.T) {
+	for _, known := range []bool{false, true} {
+		snap := Snapshot{Switches: []inventory.Switch{{MAC: "02:00:00:00:00:20", Ports: []inventory.SwitchPort{{ID: "1"}}}}}
+		macTable := ""
+		if known {
+			macTable = `,"mac_table":[]`
+		}
+		ApplyClassicUplinks(&snap, []byte(`{"data":[{"mac":"02:00:00:00:00:20"`+macTable+`}]}`))
+		cloned := cloneSwitches(snap.Switches)
+		encoded, _ := json.Marshal(cloned[0].Ports[0])
+		want := `"clients":null`
+		if known {
+			want = `"clients":[]`
+		}
+		if !strings.Contains(string(encoded), want) {
+			t.Fatalf("port presence collapsed %s", encoded)
+		}
+	}
+}
+
+func TestAssociationMetadataCannotFabricateLinkUp(t *testing.T) {
+	sw := inventory.Switch{Ports: []inventory.SwitchPort{{ID: "1", Up: false}}}
+	ensurePort(&sw, "1", true)
+	if sw.Ports[0].Up || !sw.Ports[0].Uplink {
+		t.Fatal("uplink role replaced reported down state")
+	}
+	ensurePort(&sw, "9", false)
+	if len(sw.Ports) != 2 || sw.Ports[1].Up || !sw.Ports[1].LinkUnknown || !sw.Ports[1].AssociationOnly {
+		t.Fatalf("association synthesized active physical link %+v", sw.Ports)
+	}
+	var d classicDev
+	if json.Unmarshal([]byte(`{"ethernet_table":[{"num_port":2}]}`), &d) != nil {
+		t.Fatal("invalid fixture")
+	}
+	ports := classicAPPorts(d)
+	if len(ports) != 1 || ports[0].Up || !ports[0].LinkUnknown || ports[0].AssociationOnly {
+		t.Fatalf("hardware-only identity synthesized link state %+v", ports)
+	}
+}
+
+func TestIntegrationAndClassicLinkUnknownIsNotDown(t *testing.T) {
+	ports := mapPorts([]portRow{{Idx: 1, State: "UP"}, {Idx: 2, State: "DOWN"}, {Idx: 3, State: ""}, {Idx: 4, State: "UNKNOWN"}})
+	if !ports[0].Up || ports[0].LinkUnknown || ports[1].Up || ports[1].LinkUnknown || !ports[2].LinkUnknown || !ports[3].LinkUnknown {
+		t.Fatalf("link states %+v", ports)
+	}
+	var d classicDev
+	if json.Unmarshal([]byte(`{"port_table":[{"port_idx":1,"up":false},{"port_idx":2}]}`), &d) != nil {
+		t.Fatal("fixture")
+	}
+	ports = classicAPPorts(d)
+	if len(ports) != 2 || ports[0].LinkUnknown || ports[0].Up || !ports[1].LinkUnknown {
+		t.Fatalf("classic presence lost %+v", ports)
+	}
+}
 
 func mustRead(t *testing.T, name string) []byte {
 	t.Helper()

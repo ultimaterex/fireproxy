@@ -402,7 +402,7 @@ func (s *Service) CreateRegionRule(ctx context.Context, request CreateRegionRequ
 		return result, ErrRegionUncertain
 	}
 	for _, rule := range after.view.Rules {
-		if rule.ScopeKnown && rule.Rule.ID == created.ID && rule.Rule.Action == "block" && rule.Rule.Type == "country" && rule.Rule.Target == request.Country && rule.Rule.Direction == request.Direction && !rule.Rule.Disabled && sameRegionScope(rule, *scope) {
+		if rule.ScopeKnown && rule.Rule.ID == created.ID && rule.Rule.Action == "block" && rule.Rule.Type == "country" && rule.Rule.Target == request.Country && rule.Rule.Direction == request.Direction && !rule.Rule.Disabled && !rule.Rule.ReadOnly && rule.Rule.CronTime == "" && rule.Rule.DurationSeconds == nil && rule.Rule.ExpireSeconds == nil && sameRegionScope(rule, *scope) {
 			s.mu.Lock()
 			if state.generation != s.pairGeneration {
 				s.mu.Unlock()

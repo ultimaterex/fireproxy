@@ -9,6 +9,54 @@ import (
 	"fireproxy/pkg/inventory"
 )
 
+func TestFwapcPortLinkAndEmptyMACObservationPresence(t *testing.T) {
+	for _, known := range []bool{false, true} {
+		macs := ""
+		if known {
+			macs = `,"mac_addresses":[]`
+		}
+		raw := []byte(`{"info":{"02:00:00:00:00:10":{"ports":[{"port":"1","linkUp":false},{"port":"2"}]` + macs + `}}}`)
+		switches, err := parseFwapcSwitch(raw)
+		if err != nil || len(switches) != 1 || len(switches[0].Ports) != 2 {
+			t.Fatalf("parse %v %+v", err, switches)
+		}
+		ports := switches[0].Ports
+		if ports[0].Up || ports[0].LinkUnknown || ports[1].Up || !ports[1].LinkUnknown {
+			t.Fatalf("missing linkUp became down: %+v", ports)
+		}
+		for _, port := range ports {
+			if (port.Clients != nil) != known {
+				t.Fatalf("empty/missing MAC observations collapsed %+v", port)
+			}
+		}
+	}
+}
+
+func TestWiredTreeKnownEmptyNodeClientsSurviveAttachment(t *testing.T) {
+	for _, known := range []bool{false, true} {
+		children := ""
+		if known {
+			children = `,"children":[]`
+		}
+		topo, err := parseWiredTree([]byte(`{"info":{"tree":[{"type":"switch","mac":"02:00:00:00:00:10"` + children + `}]}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := applyTreeToSwitches([]inventory.Switch{{MAC: "02:00:00:00:00:10"}}, topo)
+		if len(out) != 1 || (out[0].Clients != nil) != known {
+			t.Fatalf("tree empty observation collapsed: %+v", out)
+		}
+		encoded, _ := json.Marshal(out[0])
+		want := `"clients":null`
+		if known {
+			want = `"clients":[]`
+		}
+		if !strings.Contains(string(encoded), want) {
+			t.Fatalf("wrong wire state %s", encoded)
+		}
+	}
+}
+
 const fwapcSwitchFixture = `{
   "info": {
     "02:00:00:00:00:10": {

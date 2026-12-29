@@ -1,3 +1,4 @@
+import { switchPortStatus } from '@/lib/ports'
 import { EthernetPort, RectangleEllipsis } from 'lucide-react'
 
 import { makerLogo } from '@/lib/maker'
@@ -116,8 +117,8 @@ export function Faceplate({
         <Jack
           key={j.id}
           jack={j}
-          title={portTitles?.[j.id]}
-          up={!!byId.get(j.id)?.up}
+          title={portTitles?.[j.id] ?? `Port ${j.id} · ${switchPortStatus(byId.get(j.id))}`}
+          up={switchPortStatus(byId.get(j.id)) === 'Up'}
           lit={!!litPorts?.has(j.id)}
           onHover={onPortHover ? (on) => onPortHover(j.id, on) : undefined}
           onClick={() => onSelect(sw, j.id)}

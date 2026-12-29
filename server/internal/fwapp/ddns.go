@@ -11,10 +11,19 @@ import (
 // DDNSView contains reported name and explicit configuration only. WAN public
 // addresses are deliberately excluded: they do not establish published DNS.
 type DDNSView struct {
-	Hostname    string `json:"hostname,omitempty"`
-	Enabled     *bool  `json:"enabled,omitempty"`
-	IPv4Enabled *bool  `json:"ipv4_enabled,omitempty"`
-	IPv6Enabled *bool  `json:"ipv6_enabled,omitempty"`
+	Hostname    string       `json:"hostname,omitempty"`
+	Enabled     *bool        `json:"enabled,omitempty"`
+	IPv4Enabled *bool        `json:"ipv4_enabled,omitempty"`
+	IPv6Enabled *bool        `json:"ipv6_enabled,omitempty"`
+	WANBinding  *DDNSBinding `json:"wan_binding,omitempty"`
+}
+
+// DDNSBinding is configured selection, not observed routing or publication.
+// Only a selector resolved against the reported inventory exposes its identity.
+type DDNSBinding struct {
+	Mode            string   `json:"mode"`
+	WAN             *DDNSWAN `json:"wan,omitempty"`
+	AddressOverride bool     `json:"address_override"`
 }
 type DDNSResponse struct {
 	DDNS        *DDNSView `json:"ddns"`
@@ -37,6 +46,18 @@ func ParseDDNS(data []byte) *DDNSView {
 	var name string
 	if json.Unmarshal(root["ddns"], &name) == nil && validDDNSHostname(name) {
 		view.Hostname = strings.ToLower(strings.TrimSuffix(name, "."))
+	}
+	if state, err := parseDDNSConfig(data); err == nil {
+		binding := &DDNSBinding{Mode: state.view.WANMode, AddressOverride: state.view.AddressOverride}
+		if state.view.WANMode == "wan" {
+			for _, wan := range state.view.WANs {
+				if wan.ID == state.view.WANID {
+					value := wan
+					binding.WAN = &value
+				}
+			}
+		}
+		view.WANBinding = binding
 	}
 	return view
 }
@@ -70,5 +91,13 @@ func cloneDDNSView(in *DDNSView) *DDNSView {
 	out.Enabled = servicesCloneBool(in.Enabled)
 	out.IPv4Enabled = servicesCloneBool(in.IPv4Enabled)
 	out.IPv6Enabled = servicesCloneBool(in.IPv6Enabled)
+	if in.WANBinding != nil {
+		binding := *in.WANBinding
+		if in.WANBinding.WAN != nil {
+			wan := *in.WANBinding.WAN
+			binding.WAN = &wan
+		}
+		out.WANBinding = &binding
+	}
 	return &out
 }

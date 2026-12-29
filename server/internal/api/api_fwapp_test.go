@@ -521,6 +521,9 @@ func TestFWAppHostPolicyAdblockFamilyOK(t *testing.T) {
 	var lastValue map[string]any
 	svc.SetSendFn(func(ctx context.Context, creds fwapp.Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
 		lastValue, _ = data["value"].(map[string]any)
+		if mtype == fwapp.MTypeSet {
+			initRaw = applyHostPolicyTestWrite(t, initRaw, target, lastValue)
+		}
 		return json.RawMessage(`{"code":200}`), nil
 	})
 	if _, err := svc.RefreshRules(context.Background()); err != nil {
@@ -531,7 +534,7 @@ func TestFWAppHostPolicyAdblockFamilyOK(t *testing.T) {
 
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/fw-app/hosts/policy", strings.NewReader(`{
-		"mac":"AA:BB:CC:DD:EE:01","adblock":false,"family":true
+		"mac":"AA:BB:CC:DD:EE:01","baseline":{"mac":"AA:BB:CC:DD:EE:01","known":{"monitor":true,"isolation":true,"emergency":true,"adblock":true,"family":true},"monitor":true,"isolated":true,"emergency":false,"adblock":true,"family":true},"adblock":false,"family":true
 	}`))
 	req.Header.Set("Content-Type", "application/json")
 	mux.ServeHTTP(rr, req)

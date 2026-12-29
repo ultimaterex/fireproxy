@@ -25,6 +25,7 @@ import type {
   VPNPeer,
   WirelessView,
 } from './types'
+import { knownAlarmType } from './alarm-presentation'
 
 export const DEST_POOL = [
   { name: 'Cloudflare', domain: 'cloudflare.com' },
@@ -902,6 +903,7 @@ function fakeFlow(anon: Anon, r: RankedFlow, kind: 'device' | 'dest' | 'region',
 export function anonymizeAlarms(anon: Anon, alarms: AlarmSample[], cidrs: CidrMap[] = []): AlarmSample[] {
   return alarms.map((alarm) => ({
     ...alarm,
+    type: knownAlarmType(alarm.type) ? alarm.type : undefined,
     event: alarm.event ? {
       result: alarm.event.result,
       result_method: alarm.event.result_method,
@@ -957,6 +959,15 @@ export function anonymizeDevices(anon: Anon, devs: Device[], cidrs: CidrMap[] = 
       points: d.traffic_24h.points.map((point) => ({ ...point, ts: anon.shiftTS(point.ts) })),
     } : undefined,
     top_dests: d.top_dests?.map((t) => fakeFlow(anon, t, 'dest', cidrs)),
+    destinations_24h: d.destinations_24h ? {
+      ...d.destinations_24h,
+      begin: anon.shiftTS(d.destinations_24h.begin),
+      end: anon.shiftTS(d.destinations_24h.end),
+      rows: d.destinations_24h.rows.map((row) => {
+        const fake = anon.fakeDest(row.name)
+        return { ...row, id: fake.domain, name: fake.domain, country: undefined, region: undefined }
+      }),
+    } : undefined,
   }))
 }
 

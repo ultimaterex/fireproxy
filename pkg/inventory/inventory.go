@@ -52,24 +52,25 @@ type Tag struct {
 // Device extends the base device with LAN uuid for topology joins.
 type Device struct {
 	device.Device
-	IntfUUID     string         `json:"intf_uuid,omitempty"`
-	TagIDs       []string       `json:"tag_ids,omitempty"`        // group tags (policy "tags")
-	DeviceTagIDs []string       `json:"device_tag_ids,omitempty"` // device tags
-	UserTagIDs   []string       `json:"user_tag_ids,omitempty"`   // user tags
-	Upload       int64          `json:"upload,omitempty"`         // last 24h, timedTraffic upload:<mac>
-	Download     int64          `json:"download,omitempty"`       // last 24h, timedTraffic download:<mac>
-	TopDests     []RankedFlow   `json:"top_dests,omitempty"`      // sumflow sample destinations
-	Traffic24h   *DeviceTraffic `json:"traffic_24h,omitempty"`    // observed device-scoped hourly buckets; nil values are gaps
-	DAP          *DAP           `json:"dap,omitempty"`            // policy:mac dap JSON
-	Ports        *DevicePorts   `json:"ports,omitempty"`          // saved host.openports metadata; no active scan
-	Hostname     string         `json:"hostname,omitempty"`       // UniFi sta overlay
-	OS           string         `json:"os,omitempty"`
-	TxKbps       int            `json:"tx_kbps,omitempty"`
-	RxKbps       int            `json:"rx_kbps,omitempty"`
-	SSID         string         `json:"ssid,omitempty"`
-	Band         string         `json:"band,omitempty"`
-	APMAC        string         `json:"ap_mac,omitempty"`
-	APName       string         `json:"ap_name,omitempty"`
+	IntfUUID        string              `json:"intf_uuid,omitempty"`
+	TagIDs          []string            `json:"tag_ids,omitempty"`          // group tags (policy "tags")
+	DeviceTagIDs    []string            `json:"device_tag_ids,omitempty"`   // device tags
+	UserTagIDs      []string            `json:"user_tag_ids,omitempty"`     // user tags
+	Upload          int64               `json:"upload,omitempty"`           // last 24h, timedTraffic upload:<mac>
+	Download        int64               `json:"download,omitempty"`         // last 24h, timedTraffic download:<mac>
+	TopDests        []RankedFlow        `json:"top_dests,omitempty"`        // sumflow sample destinations
+	Traffic24h      *DeviceTraffic      `json:"traffic_24h,omitempty"`      // observed device-scoped hourly buckets; nil values are gaps
+	Destinations24h *DeviceDestinations `json:"destinations_24h,omitempty"` // bounded samples requested over the same hourly window
+	DAP             *DAP                `json:"dap,omitempty"`              // policy:mac dap JSON
+	Ports           *DevicePorts        `json:"ports,omitempty"`            // saved host.openports metadata; no active scan
+	Hostname        string              `json:"hostname,omitempty"`         // UniFi sta overlay
+	OS              string              `json:"os,omitempty"`
+	TxKbps          int                 `json:"tx_kbps,omitempty"`
+	RxKbps          int                 `json:"rx_kbps,omitempty"`
+	SSID            string              `json:"ssid,omitempty"`
+	Band            string              `json:"band,omitempty"`
+	APMAC           string              `json:"ap_mac,omitempty"`
+	APName          string              `json:"ap_name,omitempty"`
 }
 
 // DAP is Device Active Protect state from policy:mac:<MAC> field "dap".
@@ -95,6 +96,34 @@ type DeviceTraffic struct {
 
 type DeviceTrafficPoint struct {
 	TS       int64  `json:"ts"`
+	Upload   *int64 `json:"upload,omitempty"`
+	Download *int64 `json:"download,omitempty"`
+}
+
+// DeviceDestinations is a bounded aggregate sample, never a complete device log.
+// Begin/End match DeviceTraffic. Each direction samples at most 80 rows in each
+// of 24 system hourly sets; a missing set is not evidence of no device traffic.
+type DeviceDestinations struct {
+	Begin    int64               `json:"begin"`
+	End      int64               `json:"end"`
+	Upload   DestinationCoverage `json:"upload"`
+	Download DestinationCoverage `json:"download"`
+	Rows     []DeviceDestination `json:"rows"`
+}
+
+type DestinationCoverage struct {
+	Read           int `json:"read"`
+	Unavailable    int `json:"unavailable"`
+	EmptyOrMissing int `json:"empty_or_missing"`
+	LimitReached   int `json:"limit_reached"`
+	Invalid        int `json:"invalid"`
+}
+
+type DeviceDestination struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Country  string `json:"country,omitempty"`
+	Region   string `json:"region,omitempty"`
 	Upload   *int64 `json:"upload,omitempty"`
 	Download *int64 `json:"download,omitempty"`
 }
@@ -201,7 +230,7 @@ type Switch struct {
 	Radios       []Radio             `json:"radios,omitempty"`
 	PoE          *SwitchPoE          `json:"poe,omitempty"`
 	ACL          *SwitchACL          `json:"acl,omitempty"`
-	Clients      []string            `json:"clients,omitempty"`
+	Clients      []string            `json:"clients"`                // null: unreported; []: reported empty association list
 	ClientVLANs  map[string][]int    `json:"client_vlans,omitempty"` // uppercase MAC -> vlanIds from Switch X
 	Capabilities *SwitchCapabilities `json:"capabilities,omitempty"`
 }
@@ -222,27 +251,29 @@ type Radio struct {
 
 // SwitchPort is one physical port on a managed switch.
 type SwitchPort struct {
-	ID          string   `json:"id"`
-	Up          bool     `json:"up"`
-	SpeedMbps   int      `json:"speed_mbps,omitempty"`
-	PoEStatus   string   `json:"poe_status,omitempty"`
-	PoEW        float64  `json:"poe_w,omitempty"`
-	PoEMode     string   `json:"poe_mode,omitempty"`
-	SFP         bool     `json:"sfp,omitempty"`
-	Uplink      bool     `json:"uplink,omitempty"`
-	Clients     []string `json:"clients,omitempty"`
-	RxBytes     int64    `json:"rx_bytes,omitempty"`
-	TxBytes     int64    `json:"tx_bytes,omitempty"`
-	RxUnicast   int64    `json:"rx_unicast,omitempty"`
-	TxUnicast   int64    `json:"tx_unicast,omitempty"`
-	RxBroadcast int64    `json:"rx_broadcast,omitempty"`
-	TxBroadcast int64    `json:"tx_broadcast,omitempty"`
-	RxMulticast int64    `json:"rx_multicast,omitempty"`
-	TxMulticast int64    `json:"tx_multicast,omitempty"`
-	RxDiscard   int64    `json:"rx_discard,omitempty"`
-	TxDiscard   int64    `json:"tx_discard,omitempty"`
-	RxError     int64    `json:"rx_error,omitempty"`
-	TxError     int64    `json:"tx_error,omitempty"`
+	ID              string   `json:"id"`
+	Up              bool     `json:"up"`
+	LinkUnknown     bool     `json:"link_unknown,omitempty"`
+	AssociationOnly bool     `json:"association_only,omitempty"`
+	SpeedMbps       int      `json:"speed_mbps,omitempty"`
+	PoEStatus       string   `json:"poe_status,omitempty"`
+	PoEW            float64  `json:"poe_w,omitempty"`
+	PoEMode         string   `json:"poe_mode,omitempty"`
+	SFP             bool     `json:"sfp,omitempty"`
+	Uplink          bool     `json:"uplink,omitempty"`
+	Clients         []string `json:"clients"` // preserve reported empty versus unavailable
+	RxBytes         int64    `json:"rx_bytes,omitempty"`
+	TxBytes         int64    `json:"tx_bytes,omitempty"`
+	RxUnicast       int64    `json:"rx_unicast,omitempty"`
+	TxUnicast       int64    `json:"tx_unicast,omitempty"`
+	RxBroadcast     int64    `json:"rx_broadcast,omitempty"`
+	TxBroadcast     int64    `json:"tx_broadcast,omitempty"`
+	RxMulticast     int64    `json:"rx_multicast,omitempty"`
+	TxMulticast     int64    `json:"tx_multicast,omitempty"`
+	RxDiscard       int64    `json:"rx_discard,omitempty"`
+	TxDiscard       int64    `json:"tx_discard,omitempty"`
+	RxError         int64    `json:"rx_error,omitempty"`
+	TxError         int64    `json:"tx_error,omitempty"`
 }
 
 // SwitchPoE is aggregate PoE draw for a switch.

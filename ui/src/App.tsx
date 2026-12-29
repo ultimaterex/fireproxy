@@ -1,3 +1,6 @@
+import { HostPolicySafetyContext } from '@/lib/host-policy-safety'
+import { confirmsHostPolicy, isHostPolicy } from '@/lib/host-policy'
+import { hostTagsAdd, hostTagsRemove } from '@/lib/host-tags'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
@@ -99,6 +102,7 @@ import { GroupsTab } from '@/tabs/GroupsTab'
 import { LegacyTab, type LegacyPage } from '@/tabs/LegacyTab'
 import { alarmTypeLabel } from '@/lib/alarm-presentation'
 import { AlarmsTab } from '@/tabs/AlarmsTab'
+import { AlarmArchive } from '@/tabs/AlarmArchive'
 import { MetricsTab } from '@/tabs/MetricsTab'
 import { UsageDetail } from '@/components/UsageDetail'
 import { UsagePlanEditor } from '@/tabs/UsagePlanEditor'
@@ -112,8 +116,11 @@ import { QueueConfigEditor } from '@/tabs/QueueConfigEditor'
 import { QueueRuleEditor } from '@/tabs/QueueRuleEditor'
 import { SafeSearchConfigEditor } from '@/tabs/SafeSearchConfigEditor'
 import { AdBlockConfigEditor } from '@/tabs/AdBlockConfigEditor'
+import { PassiveScanResultDetail } from '@/components/PassiveScanResultDetail'
+import { DevicePolicyInputs } from '@/components/DevicePolicyInputs'
 import { ProtectionWorkspace } from '@/tabs/ProtectionWorkspace'
 import { ProtectionScopesEditor } from '@/tabs/ProtectionScopesEditor'
+import { AppBlockCreate } from '@/tabs/AppBlockCreate'
 import { RegionControls } from '@/tabs/RegionControls'
 import { CategoryRuleEditor } from '@/tabs/CategoryRuleEditor'
 import { CategoryControls } from '@/tabs/CategoryControls'
@@ -141,6 +148,7 @@ function App() {
   const debugOn = isDebugEnabled()
   const [savedUi] = useState(readUiSession)
   const [stack, setStack] = useState<NavFrame[]>(savedUi.stack)
+  const [categoryReturnRuleID, setCategoryReturnRuleID] = useState('')
   const tab = tabOf(stack)
   const [modes, setModes] = useState<Record<Tab, ViewMode>>(() => loadAllViewModes(TABS))
   const [wirelessMode, setWirelessMode] = useState<WirelessMode>(savedUi.wirelessMode)
@@ -179,6 +187,7 @@ function App() {
   const [alarmNotifCount, setAlarmNotifCount] = useState(0)
   const [alarmNotifLimited, setAlarmNotifLimited] = useState(false)
   const [alarmNotifFromApi, setAlarmNotifFromApi] = useState(false)
+  const [alarmNotifFailed, setAlarmNotifFailed] = useState(false)
   const [alarmNotifLoading, setAlarmNotifLoading] = useState(false)
   const [alarmPreview, setAlarmPreview] = useState<AlarmSample[]>([])
   const [initRefreshing, setInitRefreshing] = useState(false)
@@ -189,6 +198,7 @@ function App() {
   const previousAnonOn = useRef(anonOn)
   const [auth, setAuth] = useState<'checking' | 'needed' | 'ok'>('checking')
   const { contentRef, key: navigationViewKey } = useNavigationScroll(stack, auth === 'ok' && networkState !== 'loading')
+  const [hostPolicyLocks, setHostPolicyLocks] = useState(() => savedUi.hostPolicyLocks)
   const [viewStates] = useState(() => savedUi.viewStates)
   let navigationViewState = viewStates.get(navigationViewKey)
   if (!navigationViewState) {
@@ -197,7 +207,7 @@ function App() {
   }
   useEffect(() => {
     if (auth !== 'ok') return
-    const save = () => writeUiSession({ stack, query, wirelessMode, settingsOpen, seenId, chartRange, viewStates })
+    const save = () => writeUiSession({ stack, query, wirelessMode, settingsOpen, seenId, chartRange, viewStates, hostPolicyLocks })
     const hidden = () => { if (document.visibilityState === 'hidden') save() }
     save()
     window.addEventListener('pagehide', save)
@@ -206,7 +216,7 @@ function App() {
       window.removeEventListener('pagehide', save)
       document.removeEventListener('visibilitychange', hidden)
     }
-  }, [auth, stack, query, wirelessMode, settingsOpen, seenId, chartRange, viewStates])
+  }, [auth, stack, query, wirelessMode, settingsOpen, seenId, chartRange, viewStates, hostPolicyLocks])
   const [oidcEnabled, setOidcEnabled] = useState(false)
   const [oidcName, setOidcName] = useState('')
 
@@ -715,27 +725,22 @@ function App() {
     if (!notifOpen) return
     let cancelled = false
     setAlarmNotifLoading(true)
+    setAlarmNotifFailed(false)
     void (async () => {
       try {
         const r = await api('/v1/alarms')
         if (cancelled) return
-        if (r.status === 404 || !r.ok) {
-          setAlarmNotifCount(0)
-          setAlarmPreview([])
-          setAlarmNotifFromApi(true)
-          return
-        }
+        if (!r.ok) throw new Error('Alarm read unavailable')
         const data = (await r.json()) as AlarmsView
         if (cancelled) return
-        setAlarmNotifCount(data.active_alarm_count ?? 0)
+        if (!Number.isSafeInteger(data.active_alarm_count) || data.active_alarm_count < 0 || !Array.isArray(data.new_alarms)) throw new Error('Invalid alarm response')
+        setAlarmNotifCount(data.active_alarm_count)
         setAlarmNotifLimited(alarmCountLimited(data.source, data.active_alarm_count ?? 0))
         setAlarmPreview((data.new_alarms ?? []).slice(0, 5))
         setAlarmNotifFromApi(true)
       } catch {
         if (!cancelled) {
-          setAlarmNotifCount(0)
-          setAlarmPreview([])
-          setAlarmNotifFromApi(true)
+          setAlarmNotifFailed(true)
         }
       } finally {
         if (!cancelled) setAlarmNotifLoading(false)
@@ -793,27 +798,37 @@ function App() {
     ])
   }
 
-  async function setHostTags(mac: string, tags: string[]) {
+  async function reloadHostTags(mac: string) {
+    const res = await api(`/v1/fw-app/hosts/policy?mac=${encodeURIComponent(mac)}&refresh=1`, { cache: 'no-store' })
+    const body = await res.json().catch(() => ({})) as { policy?: unknown }
+    if (!res.ok || !isHostPolicy(body.policy, mac) || body.policy.known?.tags !== true) {
+      throw new Error('Group membership is not reported. No change submitted; reload policy before editing.')
+    }
+    return body.policy
+  }
+
+  function updateHostTags(mac: string, tags: string[]) {
+    setDevices((prev) => prev.map((d) => d.mac.toUpperCase() === mac.toUpperCase() ? { ...d, tag_ids: tags } : d))
+  }
+
+  async function reloadGroupMembership(mac: string) {
+    const policy = await reloadHostTags(mac)
+    updateHostTags(mac, policy.tags ?? [])
+  }
+
+  async function setHostTags(mac: string, groupId: string, member: boolean) {
+    const before = await reloadHostTags(mac)
+    const tags = member ? hostTagsAdd(before.tags ?? [], groupId) : hostTagsRemove(before.tags ?? [], groupId)
     const res = await api('/v1/fw-app/hosts/policy', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mac, tags }),
-      cache: 'no-store',
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mac, baseline: before, tags }), cache: 'no-store',
     })
-    const body = (await res.json().catch(() => ({}))) as {
-      error?: string
-      policy?: { tags?: string[] }
+    const body = await res.json().catch(() => ({})) as { policy?: unknown }
+    if (res.status === 409) throw new Error('Group policy changed; no change submitted. Reload policy before another edit.')
+    if (!res.ok || !confirmsHostPolicy(body.policy, mac, { tags })) {
+      throw new Error('Group update could not be confirmed. Reload policy before another edit.')
     }
-    if (!res.ok) {
-      const msg = body.error || `Update failed (${res.status})`
-      setError(msg)
-      throw new Error(msg)
-    }
-    const nextTags = body.policy?.tags ?? tags
-    const key = mac.toUpperCase()
-    setDevices((prev) =>
-      prev.map((d) => (d.mac.toUpperCase() === key ? { ...d, tag_ids: nextTags } : d)),
-    )
+    updateHostTags(mac, body.policy.tags ?? [])
   }
 
   const goDevicesSwitch = (info: { macs: string[]; switchMac: string; switchName: string }) => {
@@ -1015,6 +1030,7 @@ function App() {
                     <span className="font-mono text-xs tabular-nums text-muted-foreground">{formatAlarmCount(bellCount, alarmNotifFromApi && alarmNotifLimited)}</span>
                   ) : null}
                 </div>
+                {alarmNotifFailed ? <p role="status" className="border-b px-3 py-2 text-sm text-muted-foreground">Alarm reads are unavailable. {alarmNotifFromApi ? 'Showing the previous alarm count and any loaded preview.' : dashboard?.alarm_count != null ? 'Showing the dashboard alarm count; preview unavailable.' : 'The active alarm count is unknown.'}</p> : null}
                 {bellCount > 0 ? (
                   <div>
                     {alarmBellCount > 0 ? (
@@ -1026,8 +1042,8 @@ function App() {
                           </span>
                         </div>
                         <div className="px-1">
-                          {alarmNotifLoading && alarmPreview.length === 0 ? (
-                            <p className="px-1 py-2 text-sm text-muted-foreground">Loading…</p>
+                          {(alarmNotifLoading || alarmNotifFailed) && alarmPreview.length === 0 ? (
+                            <p className="px-1 py-2 text-sm text-muted-foreground">{alarmNotifLoading ? 'Loading…' : 'Alarm preview unavailable.'}</p>
                           ) : (
                             <AlarmInboxList
                               alarms={showAlarmPreview}
@@ -1104,7 +1120,7 @@ function App() {
                 ) : alarmNotifLoading ? (
                   <div className="px-3 py-2.5 text-sm text-muted-foreground">Loading…</div>
                 ) : (
-                  <div className="px-3 py-2.5 text-sm text-muted-foreground">No notifications</div>
+                  <div className="px-3 py-2.5 text-sm text-muted-foreground">{alarmNotifLoading ? 'Loading alarms…' : alarmNotifFailed ? 'No audit notifications. Alarm status unavailable.' : 'No notifications'}</div>
                 )}
                 <div className="border-t">
                   <button
@@ -1138,6 +1154,7 @@ function App() {
             tab === 'topology' ? 'min-w-full' : 'max-w-[1480px]',
           )}
         >
+          <HostPolicySafetyContext.Provider value={[hostPolicyLocks, setHostPolicyLocks]}>
           <NavigationViewStateContext.Provider key={navigationViewKey} value={navigationViewState}>
           {error && <p className="mb-4 text-sm text-destructive">{error}</p>}
 
@@ -1151,6 +1168,8 @@ function App() {
             <ContentSkeleton label="Loading…" variant={['metrics', 'inventory', 'topology'].includes(tab) ? 'cards' : 'rows'} />
           ) : findLast(stack, 'settings-module') ? (
             <SettingsTab openModule="unifi-sync" onOpenModule={(id) => { if (id == null) setStack((frames) => frames.slice(0, -1)) }} />
+          ) : stack[stack.length - 1]!.kind === 'scan-result' ? (
+            <PassiveScanResultDetail id={findLast(stack, 'scan-result')!.id} devices={devices} anon={anon} timeZone={showBox?.timezone} onDevice={openDevice} />
           ) : stack[stack.length - 1]!.kind === 'dns-create' ? (
             <DNSRecordCreate anon={anon} onCreated={id => setStack(frames => [...frames.slice(0, -1), { kind: 'dns-record', id, label: 'Created DNS rule' }])} />
           ) : stack[stack.length - 1]!.kind === 'queue-create' ? (
@@ -1158,9 +1177,11 @@ function App() {
           ) : stack[stack.length - 1]!.kind === 'category-config' ? (
             <CategoryRuleEditor id={findLast(stack, 'category-config')!.id} anon={anon} timeZone={showBox?.timezone} />
           ) : stack[stack.length - 1]!.kind === 'category-controls' ? (
-            <CategoryControls anon={anon} onEdit={id => setStack(frames => pushFrame(frames, { kind: 'category-config', id, label: 'Category metadata' }))} onRule={id => setStack(frames => pushFrame(frames, { kind: 'category-rule', id, label: 'Category rule' }))} />
+            <CategoryControls anon={anon} returnRuleID={categoryReturnRuleID} onReturnFocused={() => setCategoryReturnRuleID('')} onCreate={() => setStack(frames => pushFrame(frames, { kind: 'app-block-create', label: 'Add app block' }))} onEdit={id => setStack(frames => pushFrame(frames, { kind: 'category-config', id, label: 'Category metadata' }))} onRule={id => setStack(frames => pushFrame(frames, { kind: 'category-rule', id, label: 'Category rule' }))} />
+          ) : stack[stack.length - 1]!.kind === 'app-block-create' ? (
+            <AppBlockCreate anon={anon} onCancel={() => { setStack(frames => frames.slice(0, -1)); requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-app-block-trigger]')?.focus()) }} onRule={id => setStack(frames => pushFrame(frames, { kind: 'category-rule', id, label: 'Category rule' }))} />
           ) : stack[stack.length - 1]!.kind === 'category-rule' ? (
-            <RulesTab mode={modes.rules} devices={showDevices} tags={showTags} labelTag={labelTag} focusedRuleId={findLast(stack, 'category-rule')!.id} onCloseFocusedRule={() => setStack(frames => frames.slice(0, -1))} onOpenControl={() => { setSettingsOpen('fw-app'); selectTab('settings') }} />
+            <RulesTab mode={modes.rules} devices={showDevices} tags={showTags} labelTag={labelTag} focusedRuleId={findLast(stack, 'category-rule')!.id} onCloseFocusedRule={() => { const id = findLast(stack, 'category-rule')!.id; if (stack[stack.length - 2]?.kind === 'category-controls') setCategoryReturnRuleID(id); setStack(frames => frames.slice(0, -1)); requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-app-created-rule-trigger]')?.focus()) }} onOpenControl={() => { setSettingsOpen('fw-app'); selectTab('settings') }} />
           ) : stack[stack.length - 1]!.kind === 'region-controls' ? (
             <RegionControls anon={anon} onRules={() => selectTab('rules')} />
           ) : stack[stack.length - 1]!.kind === 'protection-scopes' || stack[stack.length - 1]!.kind === 'protection-scope' ? (
@@ -1175,9 +1196,11 @@ function App() {
               onOpen={selection => setStack(frames => pushFrame(frames, { kind: 'flow', ...selection, label: 'Flow observation' }))} />
           ) : selectedDevice ? (
             <DeviceDetail
+              timeZone={showBox?.timezone}
               trafficSource={devicesProv.source}
               writesAllowed={!anonOn}
               device={selectedDevice}
+              policyInputs={<DevicePolicyInputs device={devices.find(entry => entry.mac.toUpperCase() === selectedDeviceMac!.toUpperCase()) ?? { mac: '' }} anon={anon} timeZone={showBox?.timezone} catalogStale={devicesProv.stale} onOpenScope={selection => setStack(frames => pushFrame(frames, { kind: 'protection-scope', ...selection, label: 'Policy input scope' }))} />}
               onOpenFlows={() => setStack(frames => pushFrame(frames, { kind: 'device-flows', mac: selectedDeviceMac!, label: 'Device flows' }))}
               onOpenProtectionScope={service => setStack(frames => pushFrame(frames, { kind: 'protection-scope', service, scopeKind: 'device', id: selectedDeviceMac!.toUpperCase(), label: service === 'adblock' ? 'Ad Block override' : 'Safe Search override' }))}
               nowMs={showNowMs}
@@ -1306,7 +1329,7 @@ function App() {
             />
           )}
 
-          {tab === 'alarms' && (
+          {tab === 'alarms' && !findLast(stack, 'alarm-archive') && (
             <AlarmsTab
               timeZone={showBox?.timezone}
               nowMs={showNowMs}
@@ -1315,10 +1338,12 @@ function App() {
               onSelectDevice={openDevice}
               controlLanOk={controlLanOk}
               onAlarmCount={onAlarmCount}
+              onArchive={() => setStack(frames => pushFrame(frames, { kind: 'alarm-archive', label: 'Archived alarms' }))}
               anon={anon}
               cidrs={cidrs}
             />
           )}
+          {tab === 'alarms' && findLast(stack, 'alarm-archive') && <AlarmArchive anon={anon} cidrs={cidrs} timeZone={showBox?.timezone} nowMs={showNowMs} selectedAid={findLast(stack, 'archived-alarm')?.aid} onAlarm={alarm => setStack(frames => pushFrame(frames, { kind: 'archived-alarm', aid: alarm.aid, label: 'Archived alarm' }))} onDevice={openDevice} />}
 
           {tab === 'inventory' && (
             <InventoryTab
@@ -1335,10 +1360,10 @@ function App() {
             />
           )}
 
-          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'services' && <NetworkServicesDetail anon={anon} onFeatures={() => { selectTab('settings'); setSettingsOpen('features-dns') }} onResolvers={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'doh-resolvers', label: 'DoH resolvers' }))} onRecords={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'dns-records', label: 'Custom DNS records' }))} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'services' && <NetworkServicesDetail timeZone={showBox?.timezone} anon={anon} onFeatures={() => { selectTab('settings'); setSettingsOpen('features-dns') }} onResolvers={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'doh-resolvers', label: 'DoH resolvers' }))} onRecords={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'dns-records', label: 'Custom DNS records' }))} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'dns-records' && <DNSRecordsEditor anon={anon} selectedID={findLast(stack, 'dns-record')?.id} onCreate={() => setStack(frames => pushFrame(frames, { kind: 'dns-create', label: 'Create DNS rule' }))} onSelect={id => setStack(frames => pushFrame(frames, { kind: 'dns-record', id, label: 'DNS record' }))} onBack={() => setStack(frames => frames.slice(0, -1))} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'doh-resolvers' && <DoHResolverEditor anon={anon} />}
-          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns' && <DDNSDetail anon={anon} onEdit={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'ddns-editor', label: 'DDNS configuration' }))} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns' && <DDNSDetail timeZone={showBox?.timezone} anon={anon} onEdit={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'ddns-editor', label: 'DDNS configuration' }))} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns-editor' && <DDNSConfigEditor anon={anon} />}
           {tab === 'network' && findLast(stack, 'network-detail')?.section === 'queue' && !findLast(stack, 'queue-rule') && <ProtectionWorkspace section="queue" anon={anon} timeZone={showBox?.timezone} onRules={() => selectTab('rules')} onEditQueue={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'queue-editor', label: 'Queue configuration' }))} onEditQueueRule={id => setStack(frames => pushFrame(frames, { kind: 'queue-rule', id, label: 'Queue rule' }))} onCreateQueue={() => setStack(frames => pushFrame(frames, { kind: 'queue-create', label: 'Create queue rule' }))} />}
           {findLast(stack, 'queue-rule') && <QueueRuleEditor id={findLast(stack, 'queue-rule')!.id} anon={anon} timeZone={showBox?.timezone} />}
@@ -1416,6 +1441,7 @@ function App() {
 
           {tab === 'topology' && (
             <TopologyTab
+              timeZone={showBox?.timezone}
               view={showTopo}
               network={showNetwork}
               ifaces={showView?.snapshot.ifaces}
@@ -1479,7 +1505,7 @@ function App() {
           )}
 
           {tab === 'history' && <HistoryTab timeZone={showBox?.timezone} />}
-          {tab === 'protection' && (findLast(stack, 'network-detail')?.section === 'safe-search-editor' ? <SafeSearchConfigEditor anon={anon} /> : findLast(stack, 'network-detail')?.section === 'adblock-editor' ? <AdBlockConfigEditor anon={anon} /> : <ProtectionWorkspace anon={anon} timeZone={showBox?.timezone} devices={showDevices} deviceCatalogAvailable={!!devicesProv.source && devicesProv.source !== 'empty'} deviceCatalogStale={devicesProv.stale} onDevice={openDevice} onRules={() => selectTab('rules')} onEditSafeSearch={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'safe-search-editor', label: 'Safe Search preferences' }))} onEditAdBlock={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'adblock-editor', label: 'Ad Block filter mode' }))} onScopes={service => setStack(frames => pushFrame(frames, { kind: 'protection-scopes', service, label: service === 'adblock' ? 'Ad Block scopes' : 'Safe Search scopes' }))} onRegions={() => setStack(frames => pushFrame(frames, { kind: 'region-controls', label: 'Region rules' }))} onCategories={() => setStack(frames => pushFrame(frames, { kind: 'category-controls', label: 'Category rules' }))} />)}
+          {tab === 'protection' && (findLast(stack, 'network-detail')?.section === 'safe-search-editor' ? <SafeSearchConfigEditor anon={anon} /> : findLast(stack, 'network-detail')?.section === 'adblock-editor' ? <AdBlockConfigEditor anon={anon} /> : <ProtectionWorkspace onScanResult={id => setStack(frames => pushFrame(frames, { kind: 'scan-result', id, label: 'Scan result' }))} anon={anon} timeZone={showBox?.timezone} devices={showDevices} scanDevices={devices} deviceCatalogAvailable={!!devicesProv.source && devicesProv.source !== 'empty'} deviceCatalogStale={devicesProv.stale} onDevice={openDevice} onRules={() => selectTab('rules')} onEditSafeSearch={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'safe-search-editor', label: 'Safe Search preferences' }))} onEditAdBlock={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'adblock-editor', label: 'Ad Block filter mode' }))} onScopes={service => setStack(frames => pushFrame(frames, { kind: 'protection-scopes', service, label: service === 'adblock' ? 'Ad Block scopes' : 'Safe Search scopes' }))} onRegions={() => setStack(frames => pushFrame(frames, { kind: 'region-controls', label: 'Region rules' }))} onCategories={() => setStack(frames => pushFrame(frames, { kind: 'category-controls', label: 'Category rules' }))} />)}
           {tab === 'flows' && <FlowsTab anon={anon} timeZone={showBox?.timezone} devices={devices} selected={findLast(stack, 'flow')}
             onOpen={selection => setStack(frames => pushFrame(frames, { kind: 'flow', ...selection, label: 'Flow observation' }))}
             onDevice={openDevice} />}
@@ -1596,7 +1622,7 @@ function App() {
               canRenameTag={!!tagCaps['tag.rename']}
               canDeleteTag={!!tagCaps['tag.delete']}
               {...(!anonOn && controlLanOk && tagCaps['host.group']
-                ? { onSetHostTags: setHostTags }
+                ? { onSetHostTags: setHostTags, onReloadHostPolicy: reloadGroupMembership }
                 : {})}
               onViewInDevices={goDevicesGroup}
             />
@@ -1604,6 +1630,7 @@ function App() {
             </>
           )}
           </NavigationViewStateContext.Provider>
+          </HostPolicySafetyContext.Provider>
         </main>
         </div>
       </div>

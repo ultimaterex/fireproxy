@@ -2,6 +2,7 @@ package collect
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -76,7 +77,7 @@ type swPayload struct {
 	MACAddresses       []swMACAddr `json:"mac_addresses"`
 	Ports              []struct {
 		Port              string           `json:"port"`
-		LinkUp            bool             `json:"linkUp"`
+		LinkUp            *bool            `json:"linkUp"`
 		LinkSpeed         int              `json:"linkSpeed"`
 		PoE               bool             `json:"poe"`
 		PoEPower          int              `json:"poePower"`
@@ -140,7 +141,8 @@ func switchFromPayload(key string, p swPayload) inventory.Switch {
 	for _, port := range p.Ports {
 		sp := inventory.SwitchPort{
 			ID:          port.Port,
-			Up:          port.LinkUp,
+			Up:          port.LinkUp != nil && *port.LinkUp,
+			LinkUnknown: port.LinkUp == nil,
 			SpeedMbps:   port.LinkSpeed,
 			PoEStatus:   strings.TrimSpace(port.PoEStatus),
 			PoEMode:     strings.TrimSpace(port.PoEMode),
@@ -186,6 +188,13 @@ func switchFromPayload(key string, p swPayload) inventory.Switch {
 }
 
 func attachPortMACs(ports []inventory.SwitchPort, addrs []swMACAddr, switchMAC string) []inventory.SwitchPort {
+	if addrs != nil {
+		for i := range ports {
+			if ports[i].Clients == nil {
+				ports[i].Clients = []string{}
+			}
+		}
+	}
 	byPort := map[string][]string{}
 	for _, a := range addrs {
 		mac := strings.ToUpper(strings.TrimSpace(a.MAC))
@@ -328,6 +337,9 @@ func topoFromWired(n wiredTreeNode) inventory.TopoNode {
 	if typ != "box" && typ != "switch" {
 		return node
 	}
+	if n.Children != nil {
+		node.Clients = []string{}
+	}
 	for _, child := range n.Children {
 		ct := strings.ToLower(strings.TrimSpace(child.Type))
 		if ct == "device" {
@@ -367,8 +379,8 @@ func applyTreeToSwitches(switches []inventory.Switch, topo []inventory.TopoNode)
 		if link.name != "" {
 			out[i].Name = link.name
 		}
-		if len(link.clients) > 0 {
-			out[i].Clients = append([]string(nil), link.clients...)
+		if link.clients != nil {
+			out[i].Clients = slices.Clone(link.clients)
 		}
 		if len(link.byPort) > 0 {
 			out[i].Ports = mergePortMACs(out[i].Ports, link.byPort, out[i].MAC)
@@ -399,7 +411,7 @@ func collectTreeLinks(nodes []inventory.TopoNode, out map[string]treeLink) {
 				name:       n.Name,
 				parentPort: n.ParentPort,
 				childPort:  n.ChildPort,
-				clients:    append([]string(nil), n.Clients...),
+				clients:    slices.Clone(n.Clients),
 				byPort:     n.PortClients,
 			}
 		}

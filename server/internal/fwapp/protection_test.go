@@ -99,9 +99,14 @@ func TestProtectionCacheCloneIsolationAndUnpaired(t *testing.T) {
 	*view.Snapshot.Queue.UploadMbps = 999
 	*view.Snapshot.Controls[0].RuntimeEnabled = false
 	*view.Snapshot.Scan.Latest.Findings = 99
+	(*view.Snapshot.Scan.Latest.ResultRows)[0].Groups[0].Records = 999
+	*(*view.Snapshot.Scan.Latest.ResultRows)[0].FindingRecords = 999
 	cached, _, _ := svc.obsCache.Get()
 	if *cached.Protection.Queue.UploadMbps != 250 || !*cached.Protection.Controls[0].RuntimeEnabled || *cached.Protection.Scan.Latest.Findings != 1 {
 		t.Fatal("response changed shared cache")
+	}
+	if (*cached.Protection.Scan.Latest.ResultRows)[0].Groups[0].Records != 1 || *(*cached.Protection.Scan.Latest.ResultRows)[0].FindingRecords != 1 {
+		t.Fatal("passive result response changed shared cache")
 	}
 	if err := svc.Unpair(); err != nil {
 		t.Fatal(err)

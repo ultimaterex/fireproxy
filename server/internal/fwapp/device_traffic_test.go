@@ -16,3 +16,16 @@ func TestCloneDeviceTrafficIsolation(t *testing.T) {
 		t.Fatal("cached device data mutated through clone")
 	}
 }
+
+func TestCloneDeviceDestinationIsolation(t *testing.T) {
+	up, down := int64(42), int64(50)
+	source := inventory.Device{Destinations24h: &inventory.DeviceDestinations{Begin: 100, End: 200, Rows: []inventory.DeviceDestination{{ID: "synthetic.example", Upload: &up, Download: &down}}}}
+	cloned := cloneObservatoryDevice(source)
+	*cloned.Destinations24h.Rows[0].Upload = 99
+	*cloned.Destinations24h.Rows[0].Download = 99
+	cloned.Destinations24h.Begin = 1
+	cloned.Destinations24h.Rows[0].ID = "changed"
+	if up != 42 || down != 50 || source.Destinations24h.Begin != 100 || source.Destinations24h.Rows[0].ID != "synthetic.example" {
+		t.Fatal("cached destination sample mutated through returned clone")
+	}
+}

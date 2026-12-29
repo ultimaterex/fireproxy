@@ -346,15 +346,7 @@ func (s *Service) Ping(ctx context.Context) (Status, error) {
 // RefreshRules fetches fw-app init, parses Rules + observatory, and updates both caches.
 // Always refreshes (ignores InitCache TTL) so Rules mutations see fresh box state.
 func (s *Service) RefreshRules(ctx context.Context) (RulesSnapshot, error) {
-	var zero RulesSnapshot
-	if err := s.refreshInitForced(ctx); err != nil {
-		return zero, err
-	}
-	snap, _, ok := s.RulesSnapshot()
-	if !ok {
-		return zero, fmt.Errorf("fwapp: rules cache empty after refresh")
-	}
-	return snap, nil
+	return s.fetchAndApplyInitRules(ctx)
 }
 
 // RulesSnapshot returns the cached Rules read model. ok is false when empty or never refreshed.

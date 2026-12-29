@@ -19,3 +19,15 @@ export function searchDraftChanges(view: SafeSearchConfigView, draft: SafeSearch
   }
   return { patch: { revision: view.revision, platforms }, rows, valid, changed: rows.length > 0 }
 }
+
+export function isSafeSearchConfigView(value:unknown):value is SafeSearchConfigView {
+ if(!value||typeof value!=='object'||Array.isArray(value))return false
+ const v=value as Record<string,unknown>
+ if(typeof v.revision!=='string'||!v.revision.trim()||typeof v.writable!=='boolean'||!Array.isArray(v.platforms))return false
+ const ids=new Set<string>()
+ return v.platforms.every(row=>{if(!row||typeof row!=='object'||typeof row.id!=='string'||!row.id.trim()||ids.has(row.id)||row.mode!==undefined&&typeof row.mode!=='string')return false;ids.add(row.id);return true})
+}
+export function searchPatchConfirmed(before:SafeSearchConfigView,after:SafeSearchConfigView,patch:Record<string,string>):boolean {
+ const reported=new Map(after.platforms.map(row=>[row.id,row.mode]))
+ return Object.entries(patch).every(([id,mode])=>reported.get(id)===mode)&&before.platforms.every(row=>reported.get(row.id)===(Object.hasOwn(patch,row.id)?patch[row.id]:row.mode))
+}

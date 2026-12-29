@@ -1,18 +1,22 @@
+import { isAccessStatus, isAccessView, type AccessClient, type AccessView } from '@/lib/access'
+export type { AccessClient } from '@/lib/access'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { ContentSkeleton } from '@/components/Skeleton'
+import { Flame } from 'lucide-react'
+import { eventDate } from '@/lib/upstream-events'
+import { alarmZone } from '@/lib/alarm-summary'
 import { api } from '@/lib/api'
 import { isAnonymityOn, subscribeAnonymity } from '@/lib/anonymity-on'
 import type { FwAppStatus } from '@/lib/types'
 
-export type AccessClient = { id: string; name?: string; identity?: string; last_visit?: number; paired_at?: number; self?: boolean }
-type AccessView = { status: FwAppStatus; inventory?: { clients: AccessClient[]; omitted?: number }; refreshed_at?: string }
-
-export function AccessPane() {
+export function AccessPane({ timeZone }: { timeZone?: string }) {
   const [status, setStatus] = useState<FwAppStatus | null>(null)
   const [view, setView] = useState<AccessView | null>(null)
   const [busy, setBusy] = useState(true)
   const [failed, setFailed] = useState(false)
+  const [unsupported, setUnsupported] = useState(false)
   const [anonymous, setAnonymous] = useState(isAnonymityOn)
   useEffect(() => subscribeAnonymity(() => setAnonymous(isAnonymityOn())), [])
   const load = useCallback(async () => {
@@ -21,7 +25,9 @@ export function AccessPane() {
     try {
       const inventory = await api('/v1/fw-app/access')
       if (inventory.ok) {
-        const result = await inventory.json() as AccessView
+        const result: unknown = await inventory.json()
+        if (!isAccessView(result)) throw new Error('invalid inventory')
+        setUnsupported(false)
         setView(result)
         setStatus(result.status)
         return
@@ -29,8 +35,11 @@ export function AccessPane() {
       if (inventory.status !== 404) throw new Error('inventory unavailable')
       const response = await api('/v1/fw-app/status')
       if (!response.ok) throw new Error('status unavailable')
-      setStatus(await response.json() as FwAppStatus)
-      setView(null)
+      const result: unknown = await response.json()
+      if (!isAccessStatus(result)) throw new Error('invalid status')
+      setStatus(result)
+      setUnsupported(true)
+      if (!result.paired) setView(null)
     } catch {
       setFailed(true)
     } finally {
@@ -40,26 +49,29 @@ export function AccessPane() {
   useEffect(() => { void load() }, [load])
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="text-sm text-muted-foreground">{view?.inventory ? 'Paired apps reported by the router. Membership may be cached.' : 'Other paired apps and phones are unavailable from this source.'}</p>
+      <p className="text-sm text-muted-foreground">{busy && !status ? 'Reading paired app inventory.' : view?.inventory ? 'Paired apps reported by the router. Membership may be cached.' : 'Other paired apps and phones are unavailable from this source.'}</p>
       <Button size="sm" variant="secondary" disabled={busy} onClick={() => void load()}>Refresh</Button>
     </div>
-    {failed ? <p role="status" className="text-sm text-destructive">Connector status could not be refreshed{status ? '; showing the previous response.' : '.'}</p> : null}
-    {status ? <ConnectorStatus status={status} anonymous={anonymous} /> : <p className="text-sm text-muted-foreground">{busy ? 'Loading connector…' : 'Connector status unavailable'}</p>}
-    {view?.inventory ? <PairedClients clients={view.inventory.clients} anonymous={anonymous} refreshedAt={view.refreshed_at} omitted={view.inventory.omitted} /> : null}
+    {busy && view?.inventory ? <p role="status" className="text-sm text-muted-foreground">Refreshing access; showing the previous inventory.</p> : null}
+    {failed ? <p role="status" className="text-sm text-destructive">Access could not be refreshed{status ? '; showing previous observations.' : '. Connector and paired app status are unknown.'}</p> : null}
+    {unsupported ? <p role="status" className="text-sm text-muted-foreground">Paired app inventory is unavailable on this server.{view?.inventory ? ' Showing the previous inventory; connector status was read separately.' : ''}</p> : null}
+    {status ? <ConnectorStatus status={status} anonymous={anonymous} /> : busy ? <ContentSkeleton label="Loading connector access" rows={2} /> : <p className="text-sm text-muted-foreground">Connector status unavailable</p>}
+    {view?.inventory ? <PairedClients clients={view.inventory.clients} anonymous={anonymous} refreshedAt={view.refreshed_at} omitted={view.inventory.omitted} timeZone={timeZone} /> : null}
   </div>
 }
 
-export function PairedClients({ clients, anonymous, refreshedAt, omitted }: { clients: AccessClient[]; anonymous: boolean; refreshedAt?: string; omitted?: number }) {
-  const date = (seconds?: number) => !seconds || !Number.isFinite(seconds) || !Number.isFinite(new Date(seconds * 1000).getTime()) ? '—' : anonymous ? 'Hidden' : new Date(seconds * 1000).toLocaleString()
+export function PairedClients({ clients, anonymous, refreshedAt, omitted, timeZone }: { clients: AccessClient[]; anonymous: boolean; refreshedAt?: string; omitted?: number; timeZone?: string }) {
+  const zone = alarmZone(timeZone)
+  const date = (seconds?: number) => !seconds || !Number.isFinite(seconds) || !Number.isFinite(new Date(seconds * 1000).getTime()) ? '—' : anonymous ? 'Hidden' : eventDate(seconds, zone)
   const ordered = [...clients].sort((a, b) => Number(!!b.self) - Number(!!a.self) || a.id.localeCompare(b.id))
   return <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
     <div className="flex flex-wrap items-baseline justify-between gap-2 border-b px-4 py-3"><h2 className="text-sm font-medium">Reported paired apps · {clients.length}</h2>{refreshedAt ? <span className="text-xs text-muted-foreground">Snapshot {date(Date.parse(refreshedAt) / 1000)}</span> : null}</div>
     {clients.length ? <ul className="divide-y">{ordered.map(client => <li key={client.id} className="space-y-2 px-4 py-3 text-sm [overflow-wrap:anywhere]">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><span className="font-medium">{anonymous ? 'Paired app' : client.name || 'Unnamed app'}</span>{client.self ? <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">This installation</span> : null}</div>
-      <p className="text-xs text-muted-foreground">{anonymous ? 'Identity hidden' : client.id}{client.identity ? ` · ${anonymous ? 'user@example.com' : client.identity}` : ''}</p>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><span className="font-medium">{anonymous ? 'Paired app' : client.name || 'Unnamed app'}</span>{client.self ? <span className="inline-flex items-center gap-1 rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground"><Flame aria-hidden="true" className="size-3 text-orange-400" />This connector</span> : null}</div>
       <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs"><div className="flex flex-wrap gap-x-2"><dt className="text-muted-foreground">Last visit</dt><dd>{date(client.last_visit)}</dd></div><div className="flex flex-wrap gap-x-2"><dt className="text-muted-foreground">Last paired</dt><dd>{date(client.paired_at)}</dd></div></dl>
+      <details className="text-xs text-muted-foreground"><summary className="min-h-6 cursor-pointer rounded py-1 focus-visible:outline-2 focus-visible:outline-ring">Principal details</summary><dl className="space-y-1 pt-1"><div><dt>App ID</dt><dd>{anonymous ? 'Identity hidden' : client.id}</dd></div>{client.identity ? <div><dt>Account</dt><dd>{anonymous ? 'user@example.com' : client.identity}</dd></div> : null}</dl></details>
     </li>)}</ul> : <p className="px-4 py-3 text-sm text-muted-foreground">{omitted ? 'No readable paired app records in this snapshot.' : 'No paired apps reported in this snapshot.'}</p>}
-    <p className="border-t px-4 py-3 text-xs text-muted-foreground">Last visit records app requests, not continuous presence.{!clients.some(client => client.self) ? ' This connector was not identified in the reported inventory.' : ''}{omitted ? ` ${omitted} duplicate or invalid records omitted.` : ''}</p>
+    <p className="border-t px-4 py-3 text-xs text-muted-foreground">Times · {zone}. Last visit records app requests, not continuous presence. Client types and access levels are not reported.{!clients.some(client => client.self) ? ' This connector was not identified in the reported inventory.' : ''}{omitted ? ` ${omitted} duplicate or invalid records omitted.` : ''}</p>
   </CardContent></Card>
 }
 

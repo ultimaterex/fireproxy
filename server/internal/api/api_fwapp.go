@@ -333,6 +333,7 @@ func (s *Server) postFWAppHostDNS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getFWAppHostPolicy(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	svc := s.fwApp()
 	if svc == nil {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
@@ -343,15 +344,17 @@ func (s *Server) getFWAppHostPolicy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "mac required", http.StatusBadRequest)
 		return
 	}
-	if _, _, ok := svc.RulesSnapshot(); !ok {
-		if _, err := svc.RefreshRules(r.Context()); err != nil {
-			writeFWAppRulesErr(w, svc, err)
-			return
-		}
-	}
-	pol, ok := svc.LookupHostPolicy(mac)
-	if !ok {
+	if _, err := fwapp.ParseMAC(mac); err != nil {
 		http.Error(w, "invalid mac", http.StatusBadRequest)
+		return
+	}
+	pol, err := svc.ReadHostPolicy(r.Context(), mac, r.URL.Query().Get("refresh") == "1")
+	if err != nil {
+		if errors.Is(err, fwapp.ErrNotPaired) {
+			writeFWAppRulesErr(w, svc, err)
+		} else {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "Device policy observations could not be refreshed"})
+		}
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -369,14 +372,15 @@ func (s *Server) postFWAppHostPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	caps := fwapp.DefaultRulesCapabilities()
 	var body struct {
-		MAC       string    `json:"mac"`
-		Monitor   *bool     `json:"monitor"`
-		Isolation *bool     `json:"isolation"`
-		Emergency *bool     `json:"emergency"`
-		Adblock   *bool     `json:"adblock"`
-		Family    *bool     `json:"family"`
-		Note      *string   `json:"note"`
-		Tags      *[]string `json:"tags"`
+		Baseline  *fwapp.HostPolicy `json:"baseline"`
+		MAC       string            `json:"mac"`
+		Monitor   *bool             `json:"monitor"`
+		Isolation *bool             `json:"isolation"`
+		Emergency *bool             `json:"emergency"`
+		Adblock   *bool             `json:"adblock"`
+		Family    *bool             `json:"family"`
+		Note      *string           `json:"note"`
+		Tags      *[]string         `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
@@ -412,7 +416,8 @@ func (s *Server) postFWAppHostPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	kind, actor := s.controlActor(r)
 	before, _ := svc.LookupHostPolicy(body.MAC)
-	err := svc.SetHostPolicy(r.Context(), body.MAC, fwapp.HostPolicyPatch{
+	pol, err := svc.UpdateHostPolicy(r.Context(), body.MAC, fwapp.HostPolicyPatch{
+		Baseline:  body.Baseline,
 		Monitor:   body.Monitor,
 		Isolation: body.Isolation,
 		Emergency: body.Emergency,
@@ -498,7 +503,6 @@ func (s *Server) postFWAppHostPolicy(w http.ResponseWriter, r *http.Request) {
 		writeFWAppRulesErr(w, svc, err)
 		return
 	}
-	pol, _ := svc.LookupHostPolicy(mac)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,

@@ -13,6 +13,33 @@ function storage(raw: string | null = null) {
 }
 
 describe('reload UI session', () => {
+  it('restores archived alarm origins without accepting fractional identities', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'alarms' }, { kind: 'alarm-archive', label: 'Archived alarms' }, { kind: 'archived-alarm', aid: 42, label: 'Archived alarm' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+    storage(encodeUiSession({ ...session, stack: [session.stack[0], session.stack[1], { kind: 'archived-alarm', aid: 1.5, label: 'Invalid' }] }))
+    expect(readUiSession().stack).toEqual([{ kind: 'tab', tab: 'metrics' }])
+  })
+  it('restores exact scan results and device drilldown, rejecting malformed IDs', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'protection' }, { kind: 'scan-result', id: 'a'.repeat(64), label: 'Scan result' }, { kind: 'device', mac: '02:00:00:00:00:01', label: 'Test' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+    storage(encodeUiSession({ ...session, stack: [{ kind: 'tab', tab: 'protection' }, { kind: 'scan-result', id: '../wrong', label: 'Scan result' }] }))
+    expect(readUiSession().stack).toEqual([{ kind: 'tab', tab: 'metrics' }])
+  })
+  it('restores app creation and retained exact selections without restoring review', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'protection' }, { kind: 'category-controls', label: 'Category rules' }, { kind: 'app-block-create', label: 'Add app block' }]
+    session.viewStates = new Map([['app-block-create', new Map<string, unknown>([['app-block.app', 'video'], ['app-block.scope', '["tag","7","user"]'], ['app-block.needsReload', true]])]])
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+    expect(readUiSession().viewStates).toEqual(session.viewStates)
+  })
   it('restores category metadata under its original filtered list', () => {
     storage()
     const session = readUiSession()
@@ -93,4 +120,20 @@ describe('reload UI session', () => {
     vi.stubGlobal('sessionStorage', { getItem: () => { throw new Error('blocked') }, setItem: () => { throw new Error('quota') } })
     expect(() => writeUiSession(readUiSession())).not.toThrow()
   })
+})
+
+it('retains shared policy uncertainty while rejecting malformed identities or lock values', () => {
+  storage(encodeUiSession({ hostPolicyLocks: { '02:00:00:00:00:01': true, '02:00:00:00:00:02': false, '02:00:00:00:00:03': 'true', 'invalid': true } }))
+  expect(readUiSession().hostPolicyLocks).toEqual({ '02:00:00:00:00:01': true })
+})
+it('migrates view-local policy locks once without restoring a cleared shared lock', () => {
+  const views = new Map([
+    [JSON.stringify([{ kind: 'tab', tab: 'devices' }, { kind: 'device', mac: '02:00:00:00:00:01' }]), new Map<string, unknown>([['device.policyUncertain', true]])],
+    ['inventory', new Map<string, unknown>([['devices.policyLocks', { '02:00:00:00:00:02': true }]])],
+    ['groups', new Map<string, unknown>([['groups.policyLocks', { '02:00:00:00:00:03': true }]])],
+  ])
+  storage(encodeUiSession({ viewStates: views }))
+  expect(Object.keys(readUiSession().hostPolicyLocks)).toHaveLength(3)
+  storage(encodeUiSession({ viewStates: views, hostPolicyLocks: {} }))
+  expect(readUiSession().hostPolicyLocks).toEqual({})
 })

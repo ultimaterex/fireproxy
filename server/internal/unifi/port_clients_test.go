@@ -25,3 +25,22 @@ func TestApplyStationPortClients(t *testing.T) {
 		t.Fatalf("port5 clients: %+v", p5)
 	}
 }
+
+func TestStationPortClientsExcludeWirelessStaleBindings(t *testing.T) {
+	snap := Snapshot{Switches: []inventory.Switch{{MAC: "02:AB:CD:00:00:20", Ports: []inventory.SwitchPort{{ID: "3"}}}}}
+	stations := map[string]Station{
+		"wireless":          {MAC: "02:00:00:00:00:10", SWMAC: "02:AB:CD:00:00:20", SWPort: 3, Wired: false},
+		"wireless-new-port": {MAC: "02:00:00:00:00:11", SWMAC: "02:AB:CD:00:00:20", SWPort: 99, Wired: false},
+		"wired":             {MAC: "02:00:00:00:00:12", SWMAC: " 02:ab:cd:00:00:20 ", SWPort: 3, Wired: true},
+		"self":              {MAC: "02:AB:CD:00:00:20", SWMAC: "02:AB:CD:00:00:20", SWPort: 3, Wired: true},
+	}
+	ApplyStationPortClients(&snap, stations)
+	ApplyStationPortClients(&snap, stations)
+	if len(snap.Switches[0].Ports) != 1 {
+		t.Fatal("stale wireless station fabricated a physical port")
+	}
+	clients := snap.Switches[0].Ports[0].Clients
+	if len(clients) != 1 || clients[0] != "02:00:00:00:00:12" {
+		t.Fatalf("wireless/self/duplicate association escaped: %+v", clients)
+	}
+}

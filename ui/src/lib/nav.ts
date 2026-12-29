@@ -8,6 +8,9 @@ export type NavFrame =
   | { kind: 'tab'; tab: Tab }
   | { kind: 'settings-module'; module: 'unifi-sync'; label: string }
   | { kind: 'alarm'; aid: number; label: string }
+  | { kind: 'alarm-archive'; label: string }
+  | { kind: 'archived-alarm'; aid: number; label: string }
+  | { kind: 'scan-result'; id: string; label: string }
   | { kind: 'usage'; label: string }
   | { kind: 'usage-plan'; label: string }
   | { kind: 'queue-create'; label: string }
@@ -17,6 +20,7 @@ export type NavFrame =
   | { kind: 'protection-scopes'; service: ProtectionService; label: string }
   | { kind: 'region-controls'; label: string }
   | { kind: 'category-controls'; label: string }
+  | { kind: 'app-block-create'; label: string }
   | { kind: 'category-rule'; id: string; label: string }
   | { kind: 'category-config'; id: string; label: string }
   | ({ kind: 'protection-scope'; label: string } & ProtectionScopeSelection)
@@ -70,6 +74,9 @@ export function crumbLabel(f: NavFrame, tabLabel: (t: Tab) => string): string {
     case 'tab':
       return tabLabel(f.tab)
     case 'alarm':
+    case 'alarm-archive':
+    case 'archived-alarm':
+    case 'scan-result':
     case 'usage':
     case 'usage-plan':
     case 'queue-create':
@@ -78,6 +85,7 @@ export function crumbLabel(f: NavFrame, tabLabel: (t: Tab) => string): string {
     case 'dns-record':
     case 'protection-scopes':
     case 'region-controls':
+    case 'app-block-create':
     case 'category-controls':
     case 'category-config':
     case 'category-rule':

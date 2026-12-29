@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch as Toggle } from '@/components/ui/switch'
 import { fmtBytes, fmtCount, netLabel, preferredName } from '@/lib/format'
 import { makerLabel, makerLogo, switchMaker, type Maker } from '@/lib/maker'
-import { reportedRouterPorts, type RouterPort, managerKind, portChips, speedLabel, wanTypeLabel } from '@/lib/ports'
+import { reportedRouterPorts, type RouterPort, managerKind, portChips, speedLabel, switchPortStatus, wanTypeLabel } from '@/lib/ports'
 import type { BoxInfo, Device, IfaceStats, NetIface, Switch, SwitchPort, TopoNode, TopoView } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { VRack } from '@/vrack/VRack'
@@ -50,6 +50,7 @@ export function TopologyTab(props: Parameters<typeof TopologyContent>[0]) {
 }
 
 function TopologyContent({
+  timeZone,
   view,
   network,
   ifaces,
@@ -59,6 +60,7 @@ function TopologyContent({
   onSelectLan,
   onSelectDevice,
 }: {
+  timeZone?: string
   view: TopoView | null
   network: NetIface[]
   ifaces?: Record<string, IfaceStats>
@@ -154,6 +156,7 @@ function TopologyContent({
   if (namedSwitch) {
     return (
       <SwitchDetail
+        timeZone={timeZone}
         sw={namedSwitch}
         maker={switchMaker(namedSwitch, vendorOf(namedSwitch.mac, devices))}
         onBack={() => setSelectedMac(null)}
@@ -870,7 +873,8 @@ function openSwitchClients(
   sw: Switch,
   macs: string[],
 ) {
-  if (!clientsSupported(sw)) return
+  // Callers gate the exact node or port observation. A known port list can
+  // exist even when the independent node-level inventory was unavailable.
   onOpen({
     macs,
     switchMac: sw.mac,
@@ -879,7 +883,7 @@ function openSwitchClients(
 }
 
 function clientsSupported(sw: Switch): boolean {
-  return sw.capabilities?.clients !== false
+  return sw.capabilities?.clients !== false && sw.clients != null
 }
 
 function portClientsSupported(sw: Switch): boolean {
@@ -913,7 +917,7 @@ function ClientsMetaRow({
   onOpenClients: (info: { macs: string[]; switchMac: string; switchName: string }) => void
   onSelectDevice?: (mac: string, label: string) => void
 }) {
-  if (!supported) return <MetaRow label="Clients" value="Unsupported" />
+  if (!supported) return <MetaRow label="Clients" value="Unavailable" />
   if (macs.length === 1) {
     const mac = macs[0]
     const label = clientsLabel(macs, devices)
@@ -1057,7 +1061,7 @@ function APDetail({
         root="Topology"
         leaf={sw.name ?? sw.mac}
         onRoot={onBack}
-        trailing={<DeviceCount n={clients.length} onClick={() => openSwitchClients(onOpenClients, sw, clients)} />}
+        trailing={clientsSupported(sw) ? <DeviceCount n={clients.length} onClick={() => openSwitchClients(onOpenClients, sw, clients)} /> : undefined}
       />
       )}
       <Card className="gap-0 py-0">
@@ -1072,8 +1076,9 @@ function APDetail({
               name={sw.name ?? sw.mac}
               ip={sw.ip ?? '—'}
               model={sw.model}
-              devices={clients.length}
-              onDevices={() => openSwitchClients(onOpenClients, sw, clients)}
+              devices={clientsSupported(sw) ? clients.length : undefined}
+              clientsUnsupported={!clientsSupported(sw)}
+              onDevices={clientsSupported(sw) ? () => openSwitchClients(onOpenClients, sw, clients) : undefined}
             />
           </div>
         </CardContent>
@@ -1148,7 +1153,7 @@ function DeviceHead({
           <span className="font-medium">{name}</span>
         )}
         {clientsUnsupported ? (
-          <span className="text-xs text-muted-foreground/60">Clients unsupported</span>
+          <span className="text-xs text-muted-foreground/60">Client inventory unavailable</span>
         ) : devices != null && onDevices ? (
           <DeviceCount n={devices} onClick={onDevices} />
         ) : null}
@@ -1209,8 +1214,8 @@ function ChassisPorts({
             <PortJack
               key={p.id}
               id={p.id}
-              kind={uplink || down ? 'link' : p.up ? 'up' : 'down'}
-              speed={p.up ? speedLabel(p.speed_mbps) : ''}
+              kind={p.link_unknown ? 'idle' : uplink || down ? 'link' : p.up ? 'up' : 'down'}
+              speed={p.link_unknown ? 'Unknown' : p.up ? speedLabel(p.speed_mbps) : ''}
               sfp={p.sfp}
               title={portTitle(
                 p,
@@ -1382,7 +1387,7 @@ function goldLinkSpeed(port: RouterPort, switches: Switch[]): string {
 }
 
 function portTitle(port: SwitchPort, link: boolean | 'uplink' | 'downlink', lag?: string[], staticBind?: boolean): string {
-  const speed = port.up ? speedLabel(port.speed_mbps) : ''
+  const speed = switchPortStatus(port) === 'Up' ? speedLabel(port.speed_mbps) : ''
   const role =
     link === 'downlink'
       ? ' · downlink'
@@ -1392,7 +1397,7 @@ function portTitle(port: SwitchPort, link: boolean | 'uplink' | 'downlink', lag?
           : ' · uplink'
         : ''
   const bond = lag && lag.length > 1 ? ` · LAG ${lag.join('+')}` : ''
-  return `Port ${port.id}${port.sfp ? ' · SFP' : ''}${speed ? ` · ${speed}` : ''}${role}${bond}`
+  return `Port ${port.id}${port.sfp ? ' · SFP' : ''}${speed ? ` · ${speed}` : ''}${role}${bond}${port.link_unknown ? ' · Link unknown' : ''}${port.association_only ? ' · association only' : ''}`
 }
 
 function GoldChassis({
@@ -1664,7 +1669,8 @@ function modeLabel(mode?: string): string {
   }
 }
 
-function SwitchDetail({ sw, onBack, hideCrumb, onOpenClients, onSelectDevice, onOpenPort, devices }: {
+function SwitchDetail({ sw, onBack, hideCrumb, onOpenClients, onSelectDevice, onOpenPort, devices, timeZone }: {
+  timeZone?: string
   sw: Switch
   maker?: Maker
   onBack: () => void
@@ -1676,7 +1682,7 @@ function SwitchDetail({ sw, onBack, hideCrumb, onOpenClients, onSelectDevice, on
 }) {
   return <div className="min-w-0 space-y-4">
     {hideCrumb ? null : <DetailCrumb root="Topology" leaf={sw.name || sw.mac} onRoot={onBack} />}
-    <SwitchWorkspace sw={sw} model={switchModelSKU(sw.model)} devices={devices} onPortDetails={onOpenPort} onOpenClients={onOpenClients} onSelectDevice={onSelectDevice} />
+    <SwitchWorkspace timeZone={timeZone} sw={sw} model={switchModelSKU(sw.model)} devices={devices} onPortDetails={onOpenPort} onOpenClients={onOpenClients} onSelectDevice={onSelectDevice} />
   </div>
 }
 
@@ -1708,11 +1714,11 @@ function PortDetail({
   const [dir, setDir] = useNavigationViewState<'in' | 'out'>('topology.dir', 'in')
   const uplink = !!(port.uplink || (sw.uplink_port != null && port.id === sw.uplink_port))
   const staticBind = uplink && !!sw.uplink_static
-  const canPortClients = portClientsSupported(sw)
+  const canPortClients = portClientsSupported(sw) && port.clients != null
   const macs = (port.clients ?? []).filter(
     (m) => !boxMacs.has(m.toUpperCase()) && m.toUpperCase() !== sw.mac.toUpperCase(),
   )
-  const speed = port.up ? speedLabel(port.speed_mbps) : ''
+  const speed = switchPortStatus(port) === 'Up' ? speedLabel(port.speed_mbps) : ''
   const poeOn = port.poe_status === 'delivering' || (port.poe_w != null && port.poe_w > 0)
   const stats = portStats(port, dir)
   const lag = lagPeers(sw, port.id)
@@ -1755,7 +1761,8 @@ function PortDetail({
 
       <Card className="gap-0 py-0">
         <CardContent className="divide-y px-0">
-          <MetaRow label="Status" value={port.up ? 'Up' : 'Down'} />
+          <MetaRow label="Status" value={switchPortStatus(port)} />
+          {port.association_only ? <MetaRow label="Port record" value="Association only; physical inventory unverified" /> : null}
           {port.sfp ? <MetaRow label="Media" value="SFP" /> : null}
           {speed ? <MetaRow label="Port speed" value={gbpsLabel(port.speed_mbps)} /> : null}
           {lag ? <MetaRow label="LAG" value={lag.join(' + ')} /> : null}

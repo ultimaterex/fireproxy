@@ -9,6 +9,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"time"
 )
 
 const upstreamEventLimit = 500
@@ -32,6 +33,12 @@ type UpstreamEventsView struct {
 	Limit   int             `json:"limit"`
 	Events  []UpstreamEvent `json:"events"`
 	Omitted int             `json:"omitted,omitempty"`
+	// ResponseRows precedes local validation/deduplication and the defensive cap.
+	// A short response still cannot establish exhaustion: the source can hide rows.
+	ResponseRows         int    `json:"response_rows"`
+	ResponseLimitReached bool   `json:"response_limit_reached"`
+	RowsOmitted          int    `json:"rows_omitted,omitempty"`
+	ReadAt               string `json:"read_at"`
 	// Coverage is always bounded: upstream reads can hide records and swallow errors.
 	Coverage string `json:"coverage"`
 }
@@ -83,7 +90,10 @@ func (s *Service) GetUpstreamEvents(ctx context.Context, source string, begin, e
 	if string(data) == "null" || json.Unmarshal(data, &rows) != nil {
 		return view, fmt.Errorf("events unavailable")
 	}
+	view.ResponseRows = len(rows)
+	view.ResponseLimitReached = len(rows) >= upstreamEventLimit
 	if len(rows) > upstreamEventLimit {
+		view.RowsOmitted = len(rows) - upstreamEventLimit
 		rows = rows[:upstreamEventLimit]
 	}
 	seen := map[string]bool{}
@@ -106,6 +116,7 @@ func (s *Service) GetUpstreamEvents(ctx context.Context, source string, begin, e
 		}
 		return view.Events[i].Timestamp > view.Events[j].Timestamp
 	})
+	view.ReadAt = time.Now().UTC().Format(time.RFC3339Nano)
 	return view, nil
 }
 

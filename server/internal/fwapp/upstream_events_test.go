@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestUpstreamEventAllowlistAndIdentity(t *testing.T) {
@@ -100,5 +102,44 @@ func TestUpstreamEventUnavailableAndPairingBoundary(t *testing.T) {
 	})
 	if _, err := svc.GetUpstreamEvents(context.Background(), "system", 1699999999000, 1700000001000); !errors.Is(err, ErrNotPaired) {
 		t.Fatalf("pairing change not rejected: %v", err)
+	}
+}
+
+func TestUpstreamEventResponseCoverageBeforeLocalFiltering(t *testing.T) {
+	for _, source := range []string{"system", "activity"} {
+		for _, count := range []int{0, 1, upstreamEventLimit - 1, upstreamEventLimit, upstreamEventLimit + 3} {
+			t.Run(fmt.Sprintf("%s/%d", source, count), func(t *testing.T) {
+				svc, _ := pairedMutateService(t)
+				rows := make([]json.RawMessage, count)
+				for index := range rows {
+					// All records are supplied, but invalid; none is a displayed event.
+					rows[index] = json.RawMessage(`{"secret":"SECRET","ts":null}`)
+				}
+				body, _ := json.Marshal(rows)
+				if source == "activity" {
+					body = append(append([]byte(`{"actions":`), body...), '}')
+				}
+				svc.SetSendFn(func(context.Context, Creds, string, map[string]any, string) (json.RawMessage, error) {
+					return json.RawMessage(`{"code":200,"data":` + string(body) + `}`), nil
+				})
+				before := time.Now().Add(-time.Second)
+				view, err := svc.GetUpstreamEvents(context.Background(), source, 1699999999000, 1700000001000)
+				if err != nil || view.ResponseRows != count || view.ResponseLimitReached != (count >= upstreamEventLimit) || view.Coverage != "bounded" || len(view.Events) != 0 {
+					t.Fatalf("coverage %+v error %v", view, err)
+				}
+				kept := min(count, upstreamEventLimit)
+				if view.Omitted != kept || view.RowsOmitted != count-kept {
+					t.Fatal("local validation and bound omissions conflated")
+				}
+				readAt, parseErr := time.Parse(time.RFC3339Nano, view.ReadAt)
+				if parseErr != nil || readAt.Before(before) || readAt.After(time.Now()) {
+					t.Fatal("read timestamp missing or confused with old event/window time")
+				}
+				encoded, _ := json.Marshal(view)
+				if strings.Contains(string(encoded), "SECRET") {
+					t.Fatal("coverage metadata copied raw records")
+				}
+			})
+		}
 	}
 }

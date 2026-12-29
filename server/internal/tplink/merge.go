@@ -1,6 +1,7 @@
 package tplink
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -236,7 +237,7 @@ func attachTree(tree *[]inventory.TopoNode, sw inventory.Switch) {
 		IP:         sw.IP,
 		Type:       "switch",
 		ParentPort: sw.ParentPort,
-		Clients:    append([]string(nil), sw.Clients...),
+		Clients:    slices.Clone(sw.Clients),
 	}
 	if sw.ParentMAC != "" {
 		if graft(tree, sw.ParentMAC, node) {
@@ -287,11 +288,11 @@ func dropMAC(macs []string, want string) []string {
 func cloneSwitches(in []inventory.Switch) []inventory.Switch {
 	out := make([]inventory.Switch, len(in))
 	for i, s := range in {
-		s.Clients = append([]string(nil), s.Clients...)
+		s.Clients = slices.Clone(s.Clients)
 		if len(s.Ports) > 0 {
 			ports := make([]inventory.SwitchPort, len(s.Ports))
 			for j, p := range s.Ports {
-				p.Clients = append([]string(nil), p.Clients...)
+				p.Clients = slices.Clone(p.Clients)
 				ports[j] = p
 			}
 			s.Ports = ports
@@ -310,7 +311,7 @@ func cloneTree(in []inventory.TopoNode) []inventory.TopoNode {
 	}
 	out := make([]inventory.TopoNode, len(in))
 	for i, n := range in {
-		n.Clients = append([]string(nil), n.Clients...)
+		n.Clients = slices.Clone(n.Clients)
 		n.Children = cloneTree(n.Children)
 		out[i] = n
 	}

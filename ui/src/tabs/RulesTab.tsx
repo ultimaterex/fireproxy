@@ -836,7 +836,7 @@ export function RulesTab({
           }}
         />
       ) : null}
-      {focusedRuleId && !selectedRule && indexBusy ? <p role="status" className="text-sm text-muted-foreground">Reading active-index rule details…</p> : null}
+      {focusedRuleId && !selectedRule && indexBusy ? <ContentSkeleton label="Loading active-index rule details" rows={3} /> : null}
       {focusedRuleId && !selectedRule && !busy && !indexBusy ? <p role="status" className="text-sm text-muted-foreground">The selected rule is unavailable in this Rules response. <Button size="sm" variant="ghost" onClick={onCloseFocusedRule}>Back to category rules</Button></p> : null}
       {selectedRule ? (
         <RuleDetailSheet

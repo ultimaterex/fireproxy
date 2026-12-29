@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ddnsDraftChanges, initialDDNSDraft, type DDNSConfigView } from './ddns-config'
+import { isDDNSConfigView, ddnsPatchConfirmed, ddnsDraftChanges, initialDDNSDraft, type DDNSConfigView } from './ddns-config'
 const view: DDNSConfigView = { enabled: true, v4_enabled: false, revision: 'a'.repeat(64), writable: true }
 describe('DDNS policy drafts', () => {
   it('retains unspecified family state and emits only explicit changed fields', () => {
@@ -40,4 +40,21 @@ describe('DDNS WAN selection', () => {
     expect(changes.valid).toBe(true)
     expect(changes.patch.wan_selection).toEqual({ mode: 'automatic' })
   })
+})
+
+
+describe('DDNS observation and requested configuration confirmation',()=>{
+ it('rejects malformed booleans, WAN identities and revisions while preserving omitted family flags',()=>{
+  expect(isDDNSConfigView(view)).toBe(true)
+  const wan={id:'synthetic-wan',name:'Synthetic WAN'}
+  for(const bad of [null,{}, {...view,enabled:'false'},{...view,revision:''},{...view,wans:[wan,wan]},{...view,wans:[null]},{...view,wan_mode:'wan'},{...view,wan_mode:'invalid'}])expect(isDDNSConfigView(bad)).toBe(false)
+ })
+ it('compares exact flags and selected WAN without interpreting missing observations as false',()=>{
+  expect(ddnsPatchConfirmed(view,{...view,enabled:false},{revision:'old',enabled:false})).toBe(true)
+  expect(ddnsPatchConfirmed(view,view,{revision:'old',v6_enabled:false})).toBe(false)
+  const before={...view,wan_mode:'automatic' as const,address_override:true}
+  expect(ddnsPatchConfirmed(before,{...before,wan_mode:'wan',wan_id:'synthetic-wan',address_override:false},{revision:'old',wan_selection:{mode:'wan',id:'synthetic-wan'},clear_address_override:true})).toBe(true)
+  expect(ddnsPatchConfirmed(before,{...before,wan_mode:'wan',wan_id:'other',address_override:false},{revision:'old',wan_selection:{mode:'wan',id:'synthetic-wan'},clear_address_override:true})).toBe(false)
+  expect(ddnsPatchConfirmed(before,{...before,address_override:false},{revision:'old',enabled:true})).toBe(false)
+ })
 })

@@ -17,10 +17,10 @@ func ApplyStationPortClients(snap *Snapshot, sta map[string]Station) {
 		byMAC[strings.ToUpper(snap.Switches[i].MAC)] = &snap.Switches[i]
 	}
 	for _, s := range sta {
-		if s.SWMAC == "" || s.SWPort <= 0 || s.MAC == "" {
+		if !s.Wired || strings.TrimSpace(s.SWMAC) == "" || s.SWPort <= 0 || strings.TrimSpace(s.MAC) == "" {
 			continue
 		}
-		sw := byMAC[s.SWMAC]
+		sw := byMAC[strings.ToUpper(strings.TrimSpace(s.SWMAC))]
 		if sw == nil {
 			continue
 		}
@@ -33,7 +33,7 @@ func ApplyStationPortClients(snap *Snapshot, sta map[string]Station) {
 			if sw.Ports[i].ID != id {
 				continue
 			}
-			sw.Ports[i].Clients = appendClient(sw.Ports[i].Clients, strings.ToUpper(s.MAC))
+			sw.Ports[i].Clients = appendClient(sw.Ports[i].Clients, strings.ToUpper(strings.TrimSpace(s.MAC)))
 			break
 		}
 	}

@@ -98,16 +98,24 @@ func parseUsage(data json.RawMessage) (UsageView, error) {
 			if len(series) > 64 {
 				return UsageView{}, fmt.Errorf("invalid daily bucket count")
 			}
+			seen := map[int64]bool{}
 			for _, pair := range series {
 				if len(pair) != 2 {
 					continue
 				}
 				ts := usageTime(pair[0])
-				value := usageNumber(pair[1])
-				if ts == nil || value == nil {
+				if ts == nil {
 					continue
 				}
 				stamp := int64(*ts)
+				if seen[stamp] {
+					return UsageView{}, fmt.Errorf("ambiguous daily usage bucket")
+				}
+				seen[stamp] = true
+				value := usageNumber(pair[1])
+				if value == nil {
+					continue
+				}
 				p := points[stamp]
 				if p == nil {
 					p = &UsagePoint{Timestamp: stamp}
@@ -141,7 +149,7 @@ func usageNumber(raw json.RawMessage) *float64 {
 		}
 	}
 	var n flexFloat
-	if json.Unmarshal(raw, &n) != nil || n < 0 || math.IsNaN(float64(n)) || math.IsInf(float64(n), 0) {
+	if json.Unmarshal(raw, &n) != nil || n < 0 || float64(n) > 1<<53-1 || math.IsNaN(float64(n)) || math.IsInf(float64(n), 0) {
 		return nil
 	}
 	value := float64(n)
@@ -149,7 +157,7 @@ func usageNumber(raw json.RawMessage) *float64 {
 }
 func usageTime(raw json.RawMessage) *float64 {
 	n := usageNumber(raw)
-	if n == nil || *n <= 0 || *n >= 253402300800 {
+	if n == nil || *n <= 0 || *n >= 253402300800 || math.Trunc(*n) != *n {
 		return nil
 	}
 	return n

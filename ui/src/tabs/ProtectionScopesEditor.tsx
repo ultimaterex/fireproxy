@@ -1,3 +1,5 @@
+import { useInlineReviewFocus } from '@/lib/inline-review-focus'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -5,10 +7,11 @@ import { Card, CardContent } from '@/components/ui/card'
 import type { Anon } from '@/lib/anonymity'
 import { api } from '@/lib/api'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
-import { protectionOverrideLabel, protectionScopeChanges, protectionScopeLabel, protectionServiceLabel, type ProtectionScope, type ProtectionScopeSelection, type ProtectionScopesView, type ProtectionService } from '@/lib/protection-scopes'
+import { isProtectionScope, isProtectionScopesView, protectionOverrideLabel, protectionScopeChanges, protectionScopeLabel, protectionServiceLabel, type ProtectionScope, type ProtectionScopeSelection, type ProtectionScopesView, type ProtectionService } from '@/lib/protection-scopes'
 
 export function ProtectionScopesEditor({ service, selected, anon, onSelect, onBack }: { service: ProtectionService; selected?: ProtectionScopeSelection; anon: Anon | null; onSelect: (selection: ProtectionScopeSelection) => void; onBack: () => void }) {
   const [view, setView] = useState<ProtectionScopesView | null>(null)
+  const [loadedFor, setLoadedFor] = useState('')
   const [busy, setBusy] = useState(true)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -22,8 +25,10 @@ export function ProtectionScopesEditor({ service, selected, anon, onSelect, onBa
   const [state, setState] = useNavigationViewState('protectionScopes.state', 'all')
   const [page, setPage] = useNavigationViewState('protectionScopes.page', 0)
   const applying = useRef(false)
+ const reviewFocus = useInlineReviewFocus(review)
   const anonymous = !!anon
   const selectedKind = selected?.scopeKind, selectedID = selected?.id
+  const observationKey = JSON.stringify([service, selectedKind, selectedID])
   useEffect(() => {
     const controller = new AbortController()
     if (anonymous) return () => controller.abort()
@@ -32,9 +37,10 @@ export function ProtectionScopesEditor({ service, selected, anon, onSelect, onBa
       try {
         const response = await api(`/v1/fw-app/protection/scopes?service=${service}`, { signal: controller.signal })
         if (!response.ok) throw new Error('unavailable')
-        const next = await response.json() as ProtectionScopesView
+        const next: unknown = await response.json()
+        if (!isProtectionScopesView(next,service)) throw new Error('invalid observations')
         if (!controller.signal.aborted) {
-          setView(next); setNeedsReload(false); setReview(false)
+          setView(next); setLoadedFor(observationKey); setNeedsReload(false); setReview(false)
           const scope = next.scopes.find(scope => scope.kind === selectedKind && scope.id === selectedID)
           const choices = selectedKind === 'system' ? ['on', 'off'] : ['on', 'inherit', 'exclude']
           setDraft(scope && choices.includes(scope.state) ? scope.state : '')
@@ -43,8 +49,8 @@ export function ProtectionScopesEditor({ service, selected, anon, onSelect, onBa
       finally { if (!controller.signal.aborted) setBusy(false) }
     })()
     return () => controller.abort()
-  }, [service, selectedKind, selectedID, anonymous, revision])
-  const current = view?.service === service ? view : null
+  }, [service, selectedKind, selectedID, anonymous, revision, observationKey])
+  const current = loadedFor === observationKey && view?.service === service ? view : null
   const scope = current?.scopes.find(scope => scope.kind === selectedKind && scope.id === selectedID)
   const changes = scope ? protectionScopeChanges(service, scope, draft) : null
   const rows = (current?.scopes ?? []).filter(scope => (kind === 'all' || scope.kind === kind) && (state === 'all' || scope.state === state) && (!query.trim() || [scope.label, scope.id, protectionScopeLabel(scope)].join(' ').toLowerCase().includes(query.trim().toLowerCase())))
@@ -62,22 +68,23 @@ export function ProtectionScopesEditor({ service, selected, anon, onSelect, onBa
         return
       }
       const result = await response.json() as { scope: ProtectionScope }
+      if (!isProtectionScope(result.scope) || result.scope.kind !== scope.kind || result.scope.id !== scope.id || result.scope.state !== changes.patch.state) throw new Error('unconfirmed scope')
       setView(current => current ? { ...current, scopes: current.scopes.map(scope => scope.kind === result.scope.kind && scope.id === result.scope.id ? result.scope : scope) } : current)
       setDraft(result.scope.state); setReview(false); setMessage('Stored scope override verified by readback.')
     } catch { setNeedsReload(true); setMessage('Update outcome could not be confirmed. Reload before retrying; draft retained.') }
     finally { applying.current = false; setSaving(false) }
   }
   if (anonymous) return <p className="text-sm text-muted-foreground">Protection scope editing is unavailable in anonymity mode.</p>
-  return <div className="space-y-3">
+  return <div {...reviewFocus} className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">{protectionServiceLabel(service)} · {selected ? 'scope override' : 'policy scopes'}</h1><Button size="sm" variant="secondary" disabled={busy || saving} title="Reload discards the current draft" onClick={() => setRevision(value => value + 1)}>Reload scope policies</Button></div>
     <p className="text-xs text-muted-foreground">Stored overrides only. Inherit removes this scope's override; Excluded explicitly opts this scope out. Missing settings remain Not configured. Global service activation and overlapping device, group or network policies can change effective behavior; enforcement is not verified.</p>
     <p className="text-xs text-muted-foreground">Reported global service: {current?.runtime_enabled == null ? 'Unknown' : current.runtime_enabled ? 'On' : 'Off'} · unchanged by scope edits</p>
     {failed ? <p role="status" className="text-sm text-destructive">Scope policies could not be loaded{current ? '; showing the previous response.' : '.'}</p> : null}
     {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
     {selected ? <Button size="sm" variant="ghost" disabled={saving} onClick={onBack}>Back</Button> : null}
-    {busy && !current ? <p className="text-sm text-muted-foreground">Reading scope policies…</p> : selected ? scope ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
+    {busy && !current ? <ContentSkeleton label="Loading scope policies" rows={3} /> : selected ? scope ? <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
       <div className="space-y-1 border-b px-4 py-3 text-sm"><h2 className="font-medium [overflow-wrap:anywhere]">{scope.label}</h2><p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{protectionScopeLabel(scope)} · {scope.id}</p><p>Stored setting: {protectionOverrideLabel(scope.state)}</p></div>
-      {review && changes ? <div className="space-y-2 px-4 py-3 text-sm"><h3 className="font-medium">Review scope override</h3><p className="[overflow-wrap:anywhere]">{protectionServiceLabel(service)} · {scope.label}: {protectionOverrideLabel(scope.state)} → {protectionOverrideLabel(draft)}</p><p className="text-xs text-muted-foreground">Only this scope's {protectionServiceLabel(service)} policy changes. Other settings and scope memberships are retained. Stored readback does not establish effective protection.</p></div> : <fieldset className="px-4 py-3" disabled={busy || saving || !scope.writable}><label className="space-y-1 text-sm"><span>Scope setting</span><select aria-label="Protection scope setting" className="block w-full rounded-md border bg-background px-2 py-1.5" value={draft} onChange={event => setDraft(event.target.value)}><option value="" disabled>Choose explicit setting</option><option value="on">On override</option>{scope.kind === 'system' ? <option value="off">Off default</option> : <><option value="inherit">Inherit</option><option value="exclude">Excluded</option></>}</select></label></fieldset>}
+      {review && changes ? <div className="space-y-2 px-4 py-3 text-sm"><h3 data-review-heading tabIndex={-1} className="font-medium">Review scope override</h3><p className="[overflow-wrap:anywhere]">{protectionServiceLabel(service)} · {scope.label}: {protectionOverrideLabel(scope.state)} → {protectionOverrideLabel(draft)}</p><p className="text-xs text-muted-foreground">Only this scope's {protectionServiceLabel(service)} policy changes. Other settings and scope memberships are retained. Stored readback does not establish effective protection.</p></div> : <fieldset className="px-4 py-3" disabled={busy || saving || !scope.writable}><label className="space-y-1 text-sm"><span>Scope setting</span><select aria-label="Protection scope setting" className="block w-full rounded-md border bg-background px-2 py-1.5" value={draft} onChange={event => setDraft(event.target.value)}><option value="" disabled>Choose explicit setting</option><option value="on">On override</option>{scope.kind === 'system' ? <option value="off">Off default</option> : <><option value="inherit">Inherit</option><option value="exclude">Excluded</option></>}</select></label></fieldset>}
       {!scope.writable ? <p className="px-4 py-2 text-xs text-muted-foreground">This policy is missing or has an unsupported shape; editing cannot preserve it.</p> : null}
       <div className="flex flex-wrap justify-end gap-2 border-t px-4 py-3"><Button size="sm" variant="ghost" disabled={saving || !changes?.changed && !review} onClick={cancel}>Cancel draft</Button>{review ? <><Button size="sm" variant="ghost" disabled={saving} onClick={() => setReview(false)}>Edit draft</Button><Button size="sm" disabled={saving || busy || needsReload || !changes?.valid || !changes.changed} onClick={() => void apply()}>{saving ? 'Applying…' : 'Apply scope override'}</Button></> : <Button size="sm" disabled={saving || busy || needsReload || !changes?.valid || !changes.changed} onClick={() => setReview(true)}>Review changes</Button>}</div>
     </CardContent></Card> : <p className="text-sm text-muted-foreground">Selected scope is unavailable in the returned inventory.</p> : current ? <>
@@ -85,7 +92,7 @@ export function ProtectionScopesEditor({ service, selected, anon, onSelect, onBa
       <p className="text-xs text-muted-foreground">{rows.length} matching · {current.scopes.length} scopes returned{current.omitted ? ` · ${current.omitted} additional scopes omitted` : ''}. Counts describe stored settings, not protected devices.</p>
       <Card className="min-w-0 gap-0 py-0"><CardContent className="divide-y px-0">{rows.slice(activePage * 25, (activePage + 1) * 25).map(scope => <button key={`${scope.kind}/${scope.id}`} type="button" title={`${scope.kind}: ${scope.id}`} onClick={() => onSelect({ service, scopeKind: scope.kind, id: scope.id })} className="block w-full space-y-1 px-4 py-3 text-left text-sm hover:bg-muted/30"><span className="block [overflow-wrap:anywhere]">{scope.label}</span><span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{protectionScopeLabel(scope)} · {protectionOverrideLabel(scope.state)}{duplicate(scope) ? ` · ${scope.id}` : ''}{scope.writable ? '' : ' · Read-only'}</span></button>)}{!rows.length ? <p className="px-4 py-3 text-sm text-muted-foreground">No matching returned scopes.</p> : null}</CardContent></Card>
       {pages > 1 ? <div className="flex flex-wrap items-center justify-between gap-2 text-xs"><Button size="sm" variant="ghost" disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>Previous scopes</Button><span>Page {activePage + 1} of {pages}</span><Button size="sm" variant="ghost" disabled={activePage + 1 >= pages} onClick={() => setPage(activePage + 1)}>Next scopes</Button></div> : null}
-      {current.missing_inventories?.length ? <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Some scope inventories were not supplied</summary><p className="pt-1">{current.missing_inventories.map(id => ({ devices: 'Devices', tags: 'Groups', userTags: 'User tags', deviceTags: 'Device tags', ssidTags: 'SSID tags', networkProfiles: 'Networks' }[id] || 'Other scopes')).join(' · ')}. Their absence does not mean no overrides exist.</p></details> : null}
+      {current.missing_inventories?.length ? <details className="text-xs text-muted-foreground"><summary className="min-h-6 cursor-pointer">Some scope inventories were not supplied</summary><p className="pt-1">{current.missing_inventories.map(id => ({ devices: 'Devices', tags: 'Groups', userTags: 'User tags', deviceTags: 'Device tags', ssidTags: 'SSID tags', networkProfiles: 'Networks' }[id] || 'Other scopes')).join(' · ')}. Their absence does not mean no overrides exist.</p></details> : null}
     </> : <p className="text-sm text-muted-foreground">Scoped policy reads are unavailable from this source.</p>}
   </div>
 }

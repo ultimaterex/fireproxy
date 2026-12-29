@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useHostPolicySafety } from '@/lib/host-policy-safety'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { ArrowLeft, MonitorSmartphone, Tag as TagIcon, User } from 'lucide-react'
 
@@ -25,7 +26,6 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { preferredName } from '@/lib/format'
-import { hostTagsAdd, hostTagsRemove } from '@/lib/host-tags'
 import type { Device, Tag } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -82,6 +82,7 @@ export function GroupsTab({
   canRenameTag = false,
   canDeleteTag = false,
   onSetHostTags,
+  onReloadHostPolicy,
   onViewInDevices,
 }: {
   groups: GroupRow[]
@@ -90,13 +91,16 @@ export function GroupsTab({
   canCreateTag?: boolean
   canRenameTag?: boolean
   canDeleteTag?: boolean
-  onSetHostTags?: (mac: string, tags: string[]) => Promise<void>
+  onSetHostTags?: (mac: string, groupId: string, member: boolean) => Promise<void>
+  onReloadHostPolicy?: (mac: string) => Promise<void>
   onViewInDevices: (id: string, tagType: TagKind) => void
 }) {
   const [typeFilter, setTypeFilter] = useNavigationViewState<TypeFilter>('groups.typeFilter', 'all')
   const [selectedKey, setSelectedKey] = useNavigationViewState<string | null>('groups.selectedKey', null)
+  const [policyLocks, setPolicyLocks] = useHostPolicySafety()
   const [busyMac, setBusyMac] = useState<string | null>(null)
   const [addKey, setAddKey] = useState(0)
+  const focusPolicy = useRef<{ mac: string; recover: boolean } | null>(null)
   const [mutationError, setMutationError] = useState<string | null>(null)
 
   const filtered = useMemo(() => {
@@ -130,13 +134,24 @@ export function GroupsTab({
       .sort((a, b) => preferredName(a).localeCompare(preferredName(b)))
   }, [writable, selected, members, devices])
 
-  async function setMembership(device: Device, next: string[]) {
-    if (!onSetHostTags) return
+  useEffect(() => {
+    const pending = focusPolicy.current
+    if (!pending || busyMac) return
+    const visible = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector)).find((element) => element.getClientRects().length > 0 && (!element.dataset.policyMac || element.dataset.policyMac === pending.mac) && !element.matches(':disabled'))
+    const target = pending.recover ? visible('[data-policy-recover]')
+      : visible('[data-policy-remove]') ?? visible('[data-policy-add]') ?? visible('[data-group-detail-heading]')
+    if (target) { target.focus(); focusPolicy.current = null }
+  }, [busyMac, policyLocks, members])
+
+  async function setMembership(device: Device, member: boolean) {
+    if (!onSetHostTags || !selected || busyMac || policyLocks[device.mac]) return
     setBusyMac(device.mac)
     setMutationError(null)
     try {
-      await onSetHostTags(device.mac, next)
+      await onSetHostTags(device.mac, selected.id, member)
     } catch (err) {
+      focusPolicy.current = { mac: device.mac, recover: true }
+      setPolicyLocks((prev) => ({ ...prev, [device.mac]: true }))
       setMutationError(err instanceof Error ? err.message : 'Group update failed')
     } finally {
       setBusyMac(null)
@@ -147,13 +162,25 @@ export function GroupsTab({
     if (!selected || !writable) return
     const device = devices.find((d) => d.mac.toUpperCase() === mac.toUpperCase())
     if (!device) return
-    await setMembership(device, hostTagsAdd(device.tag_ids ?? [], selected.id))
+    await setMembership(device, true)
     setAddKey((k) => k + 1)
   }
 
   async function unassign(device: Device) {
     if (!selected || !writable) return
-    await setMembership(device, hostTagsRemove(device.tag_ids ?? [], selected.id))
+    await setMembership(device, false)
+  }
+
+  async function reloadMembership(mac: string) {
+    if (!onReloadHostPolicy || busyMac) return
+    setBusyMac(mac)
+    try {
+      await onReloadHostPolicy(mac)
+      focusPolicy.current = { mac, recover: false }
+      setPolicyLocks((prev) => ({ ...prev, [mac]: false }))
+      setMutationError(null)
+    } catch { focusPolicy.current = { mac, recover: true }; setMutationError('Policy could not be reloaded. Further edits remain locked.') }
+    finally { setBusyMac(null) }
   }
 
   const list = (
@@ -239,7 +266,7 @@ export function GroupsTab({
             Back
           </Button>
           <div className="min-w-0 flex-1 basis-40">
-            <CardTitle className="flex min-w-0 items-center gap-1.5 text-base">
+            <CardTitle data-group-detail-heading="" tabIndex={-1} className="flex min-w-0 items-center gap-1.5 text-base">
               <KindIcon kind={tagKind(selected)} className="size-4 shrink-0 text-muted-foreground" />
               <span className="[overflow-wrap:anywhere]">{selected.name}</span>
             </CardTitle>
@@ -267,6 +294,10 @@ export function GroupsTab({
         </div>
       </CardHeader>
       <CardContent className="px-0 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:overscroll-contain">
+        {writable ? Object.entries(policyLocks).filter(([, locked]) => locked).map(([mac]) => <div key={mac} className="flex flex-wrap items-center justify-between gap-2 border-b px-6 py-3">
+          <p role="status" className="min-w-0 text-sm [overflow-wrap:anywhere]">{devices.find((d) => d.mac === mac)?.name || 'Device'}: policy requires a fresh read before editing.</p>
+          <Button data-policy-recover="" data-policy-mac={mac} aria-label={`Reload policy for ${preferredName(devices.find((d) => d.mac === mac) ?? { mac, name: "Device" })} (${mac})`} size="sm" variant="secondary" disabled={!!busyMac || !onReloadHostPolicy} onClick={() => void reloadMembership(mac)}>Reload policy</Button>
+        </div>) : null}
         {mutationError ? <p role="alert" className="px-6 py-3 text-sm text-destructive">{mutationError}</p> : null}
         {writable ? (
           <div className="flex items-center gap-2 border-b px-6 py-3">
@@ -275,12 +306,12 @@ export function GroupsTab({
               disabled={!!busyMac || candidates.length === 0}
               onValueChange={(mac) => void assign(mac)}
             >
-              <SelectTrigger size="sm" className="w-full max-w-xs">
+              <SelectTrigger data-policy-add="" aria-label="Add device to group" size="sm" className="w-full max-w-xs">
                 <SelectValue placeholder="Add device" />
               </SelectTrigger>
               <SelectContent position="popper">
                 {candidates.map((d) => (
-                  <SelectItem key={d.mac} value={d.mac}>
+                  <SelectItem key={d.mac} value={d.mac} disabled={!!policyLocks[d.mac]}>
                     {preferredName(d)}
                   </SelectItem>
                 ))}
@@ -310,7 +341,10 @@ export function GroupsTab({
                         type="button"
                         size="xs"
                         variant="outline"
-                        disabled={!!busyMac}
+                        data-policy-remove=""
+                        data-policy-mac={d.mac}
+                        aria-label={`Remove ${preferredName(d)} from group`}
+                        disabled={!!busyMac || !!policyLocks[d.mac]}
                         onClick={() => void unassign(d)}
                       >
                         Remove

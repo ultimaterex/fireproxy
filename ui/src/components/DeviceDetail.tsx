@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useHostPolicySafety } from '@/lib/host-policy-safety'
+import { confirmsHostPolicy, isHostPolicy } from '@/lib/host-policy'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 import { DeviceTrafficCard, DeviceProtectionSummary } from '@/components/DeviceActivity'
+import { DeviceDestinationsCard } from '@/components/DeviceDestinations'
 import { ReportedDevicePorts } from '@/components/ReportedDevicePorts'
 import { protectionOverrideLabel, type ProtectionService } from '@/lib/protection-scopes'
 import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { DeviceIcon } from '@/components/DeviceIcon'
 import { Flag } from '@/components/Flag'
+import { ContentSkeleton } from '@/components/Skeleton'
 import { IndeterminateBar } from '@/components/IndeterminateBar'
 import { Toast } from '@/components/Toast'
 import { Badge } from '@/components/ui/badge'
@@ -83,6 +87,7 @@ export type DeviceDetailModel = {
   upload?: number
   download?: number
   traffic_24h?: Device['traffic_24h']
+  destinations_24h?: Device['destinations_24h']
   top_dests?: RankedFlow[]
   tx_kbps?: number
   rx_kbps?: number
@@ -133,6 +138,7 @@ export function deviceFromCatalog(
     download: cat.download,
     top_dests: cat.top_dests,
     traffic_24h: cat.traffic_24h,
+    destinations_24h: cat.destinations_24h,
     tx_kbps: cat.tx_kbps || wifi?.tx_kbps,
     rx_kbps: cat.rx_kbps || wifi?.rx_kbps,
     ssid: cat.ssid || wifi?.ssid,
@@ -181,11 +187,13 @@ export function DeviceDetail({
   unifi,
   domainSuffix,
   trafficSource,
+  timeZone,
   onRenamed,
   onDNSUpdated,
   onGroupUpdated,
   onOpenFlows,
   onOpenProtectionScope,
+  policyInputs,
 }: {
   device: DeviceDetailModel
   nowMs: number
@@ -197,12 +205,14 @@ export function DeviceDetail({
   labelTag?: (id: string, preferType?: string) => string
   unifi?: ModuleInfo | null
   trafficSource?: string
+  timeZone?: string
   domainSuffix?: string | null
   onRenamed?: (mac: string, name: string) => void
   onDNSUpdated?: (mac: string, hostname: string) => void
   onGroupUpdated?: (mac: string, tagIds: string[]) => void
   onOpenFlows?: () => void
   onOpenProtectionScope?: (service: ProtectionService) => void
+  policyInputs?: ReactNode
 }) {
   const [sectionValue, setSection] = useNavigationViewState('device.section', 'activity')
   const section = ['protection', 'details'].includes(sectionValue) ? sectionValue : 'activity'
@@ -227,8 +237,12 @@ export function DeviceDetail({
   const [pushUnifi, setPushUnifi] = useState(false)
   const [renameBusy, setRenameBusy] = useState(false)
   const [dnsBusy, setDnsBusy] = useState(false)
-  const [hostPol, setHostPol] = useState<FwAppHostPolicy | null>(null)
+  const [hostPolValue, setHostPol] = useState<FwAppHostPolicy | null>(null)
+  const hostPol = isHostPolicy(hostPolValue, device.mac) ? hostPolValue : null
   const [polBusy, setPolBusy] = useState(false)
+  const [policyLocks, setPolicyLocks] = useHostPolicySafety()
+  const polUncertain = !!policyLocks[device.mac]
+  const setPolUncertain = (locked: boolean) => setPolicyLocks((prev) => ({ ...prev, [device.mac]: locked }))
   const [draftNote, setDraftNote] = useState('')
 
   const groupTags = useMemo(
@@ -283,25 +297,25 @@ export function DeviceDetail({
       setHostPol(null)
       return
     }
-    let cancelled = false
-    ;(async () => {
+    const controller = new AbortController()
+    setPolBusy(true)
+    void (async () => {
       try {
         const r = await api(`/v1/fw-app/hosts/policy?mac=${encodeURIComponent(device.mac)}`, {
-          cache: 'no-store',
+          cache: 'no-store', signal: controller.signal,
         })
-        if (!r.ok || cancelled) return
-        const body = (await r.json()) as { policy?: FwAppHostPolicy }
-        if (!cancelled && body.policy) {
+        if (!r.ok) throw new Error('unavailable')
+        const body = await r.json() as { policy?: unknown }
+        if (!isHostPolicy(body.policy, device.mac)) throw new Error('invalid policy response')
+        if (!controller.signal.aborted) {
           setHostPol(body.policy)
           setDraftNote(body.policy.note ?? '')
         }
       } catch {
-        if (!cancelled) setHostPol(null)
-      }
+        if (!controller.signal.aborted) setHostPol(null)
+      } finally { if (!controller.signal.aborted) setPolBusy(false) }
     })()
-    return () => {
-      cancelled = true
-    }
+    return () => controller.abort()
   }, [controlReady, device.mac])
 
   function startRename() {
@@ -418,51 +432,54 @@ export function DeviceDetail({
     note?: string
     tags?: string[]
   }) {
-    if (!controlReady || polBusy || !hostPol) return
+    if (!controlReady || polBusy || polUncertain || !hostPol || Object.keys(patch).some((field) => hostPol.known?.[field] !== true)) return
     const prev = hostPol
-    setHostPol(applyPolicyPatchOptimistic(hostPol, patch))
     setPolBusy(true)
     try {
       const r = await api('/v1/fw-app/hosts/policy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mac: device.mac, ...patch }),
+        body: JSON.stringify({ mac: device.mac, baseline: prev, ...patch }),
         cache: 'no-store',
       })
       const body = (await r.json().catch(() => ({}))) as {
         error?: string
         policy?: FwAppHostPolicy
       }
-      if (!r.ok) {
+      if (!r.ok || !confirmsHostPolicy(body.policy, device.mac, patch)) {
         setHostPol(prev)
-        setToast(body.error || 'Policy failed')
+        setPolUncertain(true)
+        setToast(r.status === 409 ? 'Policy changed; no change submitted. Reload policy before another edit.' : 'Policy outcome could not be confirmed. Reload policy before another edit.')
         return
       }
-      if (body.policy) {
-        setHostPol(body.policy)
-        setDraftNote(body.policy.note ?? '')
-        if (patch.tags) onGroupUpdated?.(device.mac, body.policy.tags ?? patch.tags)
-      }
-      const get = await api(`/v1/fw-app/hosts/policy?mac=${encodeURIComponent(device.mac)}`, {
-        cache: 'no-store',
-      })
-      const got = (await get.json().catch(() => ({}))) as { policy?: FwAppHostPolicy }
-      const next = pickHostPolicy(got.policy, body.policy, patch)
-      if (next) {
-        setHostPol(next)
-        setDraftNote(next.note ?? '')
-        if (patch.tags) onGroupUpdated?.(device.mac, next.tags ?? patch.tags)
-      }
+      setHostPol(body.policy)
+      setDraftNote(body.policy.note ?? '')
+      if (patch.tags) onGroupUpdated?.(device.mac, body.policy.tags ?? [])
     } catch {
       setHostPol(prev)
-      setToast('Policy failed')
+      setPolUncertain(true)
+      setToast('Policy outcome could not be confirmed. Reload policy before another edit.')
     } finally {
       setPolBusy(false)
     }
   }
 
+  async function reloadPolicy() {
+    if (polBusy) return
+    setPolBusy(true)
+    try {
+      const r = await api(`/v1/fw-app/hosts/policy?mac=${encodeURIComponent(device.mac)}&refresh=1`, { cache: 'no-store' })
+      const body = await r.json() as { policy?: FwAppHostPolicy }
+      if (!r.ok || !isHostPolicy(body.policy, device.mac)) throw new Error('unavailable')
+      setHostPol(body.policy)
+      if (!polUncertain || draftNote === (hostPol?.note ?? '')) setDraftNote(body.policy.note ?? '')
+      setPolUncertain(false)
+    } catch { setToast('Policy could not be reloaded. Previous observations retained.') }
+    finally { setPolBusy(false) }
+  }
+
   async function saveNote() {
-    if (!controlReady || polBusy) return
+    if (!controlReady || polBusy || polUncertain) return
     await setPolicy({ note: draftNote.trim() })
   }
 
@@ -577,7 +594,7 @@ export function DeviceDetail({
         ? createPortal(<Toast message={toast} onDismiss={() => setToast(null)} />, document.body)
         : null}
 
-      <DeviceTrafficCard showHistory={section === 'activity'} history={device.traffic_24h} upload={device.upload} download={device.download} periodKnown={trafficSource === 'agent'} />
+      <DeviceTrafficCard timeZone={timeZone} showHistory={section === 'activity'} history={device.traffic_24h} upload={device.upload} download={device.download} periodKnown={trafficSource === 'agent'} />
       {section === 'activity' && onOpenFlows ? <div><Button size="sm" variant="secondary" onClick={onOpenFlows}>Explore device flows</Button></div> : null}
       <div className="grid grid-cols-3 gap-1 rounded-lg border p-1 sm:flex" role="group" aria-label="Device sections">
         {(['activity', 'protection', 'details'] as const).map((tab) => <Button key={tab} type="button" className="min-w-0 text-xs transition-colors sm:text-sm" variant={section === tab ? 'secondary' : 'ghost'} size="sm" aria-pressed={section === tab} onClick={() => setSection(tab)}>{tab[0].toUpperCase() + tab.slice(1)}</Button>)}
@@ -644,7 +661,13 @@ export function DeviceDetail({
             <FactRows rows={identity} empty={!showDomainRow} />
           </CardContent>
         </Card>) : null}
-        {section === 'protection' && device.dap ? <DeviceProtectionSummary dap={device.dap} /> : null}
+        {section === 'protection' && device.dap ? <DeviceProtectionSummary timeZone={timeZone} dap={device.dap} /> : null}
+        {section === 'protection' ? policyInputs : null}
+        {section === 'protection' && controlReady ? <div className="flex flex-wrap items-center justify-between gap-2">
+          <p role="status" className="text-sm text-muted-foreground">{polUncertain ? hostPol ? 'Policy needs reloading. Previous observations shown; reload before another edit.' : 'Policy needs reloading before another edit.' : polBusy && !hostPol ? 'Reading device policy observations…' : !hostPol ? 'Device policy observations are unavailable. Reload policy to try again.' : 'Device policy observations; inherited enforcement may differ.'}</p>
+          <Button size="sm" variant="secondary" disabled={polBusy} onClick={() => void reloadPolicy()}>Reload policy</Button>
+        </div> : null}
+        {section === 'protection' && controlReady && polBusy && !hostPol ? <ContentSkeleton label="Loading device policy" rows={2} /> : null}
         {section === 'protection' && controlReady && hostPol ? (
           <Card className="@container gap-0 py-0">
             <CardHeader className={SECTION_HEADER}>
@@ -655,43 +678,43 @@ export function DeviceDetail({
               <div className={ROW}>
                 <div className="text-muted-foreground">Monitoring</div>
                 <div className="flex justify-end">
-                  <Toggle
+                  {hostPol.known?.monitor === true ? <Toggle
                     aria-label="Monitoring"
                     checked={hostPol.monitor}
-                    disabled={polBusy}
+                    disabled={polBusy || polUncertain}
                     onCheckedChange={(v) => void setPolicy({ monitor: v })}
-                  />
+                  /> : <span className="text-sm text-muted-foreground">Not reported</span>}
                 </div>
               </div>
               <div className={ROW}>
                 <div className="text-muted-foreground">Ad Block device override<div className="text-xs">{protectionOverrideLabel(hostPol.adblock_state || (hostPol.adblock ? 'on' : 'unknown'))}</div></div>
                 <div className="flex justify-end">
-                  {onOpenProtectionScope ? <Button size="sm" variant="secondary" disabled={polBusy} onClick={() => onOpenProtectionScope('adblock')}>Edit scope</Button> : <Toggle
+                  {onOpenProtectionScope ? <Button size="sm" variant="secondary" disabled={polBusy || polUncertain} onClick={() => onOpenProtectionScope('adblock')}>Edit scope</Button> : hostPol.known?.adblock === true ? <Toggle
                     aria-label={hostPol.adblock ? 'Adblock: use inherited policy' : 'Adblock: enable device override'}
                     checked={!!hostPol.adblock}
-                    disabled={polBusy}
+                    disabled={polBusy || polUncertain}
                     onCheckedChange={(v) => void setPolicy({ adblock: v })}
-                  />}
+                  /> : <span className="text-sm text-muted-foreground">Not reported</span>}
                 </div>
               </div>
               <div className={ROW}>
-                <div className="text-muted-foreground">Family device override<div className="text-xs">{hostPol.family ? 'Enabled on this device' : 'Inherited or excluded; effective protection may differ'}</div></div>
+                <div className="text-muted-foreground">Family device override<div className="text-xs">{hostPol.known?.family !== true ? 'Not reported; effective protection is unknown' : hostPol.family ? 'Enabled on this device' : 'Inherited or excluded; effective protection may differ'}</div></div>
                 <div className="flex justify-end">
-                  <Toggle
+                  {hostPol.known?.family === true ? <Toggle
                     aria-label={hostPol.family ? 'Family: use inherited policy' : 'Family: enable device override'}
                     checked={!!hostPol.family}
-                    disabled={polBusy}
+                    disabled={polBusy || polUncertain}
                     onCheckedChange={(v) => void setPolicy({ family: v })}
-                  />
+                  /> : <span className="text-sm text-muted-foreground">Not reported</span>}
                 </div>
               </div>
               <div className={ROW}>
                 <div className="text-muted-foreground">Device Isolation</div>
                 <div className="flex justify-end">
-                  <Toggle
+                  {hostPol.known?.isolation === true ? <Toggle
                     aria-label="Device isolation"
                     checked={hostPol.isolated}
-                    disabled={polBusy}
+                    disabled={polBusy || polUncertain}
                     onCheckedChange={(v) => {
                       const ok = window.confirm(
                         v
@@ -701,16 +724,16 @@ export function DeviceDetail({
                       if (!ok) return
                       void setPolicy({ isolation: v })
                     }}
-                  />
+                  /> : <span className="text-sm text-muted-foreground">Not reported</span>}
                 </div>
               </div>
               <div className={ROW}>
                 <div className="text-muted-foreground">Emergency Access</div>
                 <div className="flex justify-end">
-                  <Toggle
+                  {hostPol.known?.emergency === true ? <Toggle
                     aria-label="Device emergency access"
                     checked={!!hostPol.emergency}
-                    disabled={polBusy}
+                    disabled={polBusy || polUncertain}
                     onCheckedChange={(v) => {
                       const ok = window.confirm(
                         v
@@ -720,15 +743,15 @@ export function DeviceDetail({
                       if (!ok) return
                       void setPolicy({ emergency: v })
                     }}
-                  />
+                  /> : <span className="text-sm text-muted-foreground">Not reported</span>}
                 </div>
               </div>
               <div className={ROW}>
                 <div className="text-muted-foreground">Group</div>
                 <div className="min-w-0">
                   <Select
-                    value={selectedGroupId || '__none__'}
-                    disabled={polBusy}
+                    value={hostPol.known?.tags === true ? selectedGroupId || '__none__' : '__unknown__'}
+                    disabled={polBusy || polUncertain || hostPol.known?.tags !== true}
                     onValueChange={(v) => {
                       const tags = v === '__none__' ? [] : [v]
                       void setPolicy({ tags })
@@ -738,6 +761,7 @@ export function DeviceDetail({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent position="popper">
+                      {hostPol.known?.tags !== true ? <SelectItem value="__unknown__">Not reported</SelectItem> : null}
                       <SelectItem value="__none__">None</SelectItem>
                       {groupTags.map((t) => (
                         <SelectItem key={t.id} value={t.id}>
@@ -754,16 +778,19 @@ export function DeviceDetail({
                   <Input
                     className="h-8 min-w-0 flex-1"
                     aria-label="Device note"
+                    aria-describedby={draftNote !== (hostPol.note ?? '') ? 'device-policy-note-source' : undefined}
                     value={draftNote}
+                    placeholder={hostPol.known?.note === true ? undefined : "Not reported"}
                     onChange={(e) => setDraftNote(e.target.value)}
-                    disabled={polBusy}
+                    disabled={polBusy || polUncertain || hostPol.known?.note !== true}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') void saveNote()
                     }}
                   />
-                  <Button type="button" size="xs" disabled={polBusy} onClick={() => void saveNote()}>
+                  <Button type="button" size="xs" disabled={polBusy || polUncertain || hostPol.known?.note !== true} onClick={() => void saveNote()}>
                     Save
                   </Button>
+                  {draftNote !== (hostPol.note ?? '') ? <p id="device-policy-note-source" className="basis-full text-xs text-muted-foreground [overflow-wrap:anywhere]">Reported note: {hostPol.note || 'Empty'}</p> : null}
                 </div>
               </div>
             </CardContent>
@@ -778,7 +805,8 @@ export function DeviceDetail({
           </CardContent>
         </Card>) : null}
 
-        {section === 'activity' && device.top_dests?.length ? (
+        {section === 'activity' && device.destinations_24h ? <DeviceDestinationsCard value={device.destinations_24h} history={device.traffic_24h} timeZone={timeZone} /> : null}
+        {section === 'activity' && !device.destinations_24h && device.top_dests?.length ? (
           <Card className="@container min-w-0 gap-0 py-0">
             <CardHeader className={SECTION_HEADER}>
               <CardTitle className={SECTION_TITLE}>Top destinations</CardTitle>
@@ -834,10 +862,10 @@ export function DeviceDetail({
           </Card>
         ) : null}
         {section === 'activity' ? <>
-          {!device.top_dests?.length ? <Card className="gap-0 py-0"><CardContent className="px-4 py-4 text-sm text-muted-foreground">No destination sample reported.</CardContent></Card> : null}
+          {!device.destinations_24h && !device.top_dests?.length ? <Card className="gap-0 py-0"><CardContent className="px-4 py-4 text-sm text-muted-foreground">No destination sample reported.</CardContent></Card> : null}
           <div className="hidden min-w-0 space-y-4 lg:block">
             <Card className="@container gap-0 py-0"><CardHeader className="px-4 pt-4 pb-2"><CardTitle className="text-sm font-medium">Device</CardTitle></CardHeader><CardContent className="px-0 pb-2"><FactRows rows={[...identity.slice(0, 3), ...link.filter((row) => row.label === 'Network' || row.label === 'Port')]} /><div className="px-4 pt-2"><Button size="xs" variant="ghost" onClick={() => setSection('details')}>All details</Button></div></CardContent></Card>
-            {device.dap ? <div className="space-y-1"><DeviceProtectionSummary dap={device.dap} /><Button size="xs" variant="ghost" onClick={() => setSection('protection')}>Open protection</Button></div> : null}
+            {device.dap ? <div className="space-y-1"><DeviceProtectionSummary timeZone={timeZone} dap={device.dap} /><Button size="xs" variant="ghost" onClick={() => setSection('protection')}>Open protection</Button></div> : null}
           </div>
         </> : null}
         {section === 'protection' ? <>
@@ -848,67 +876,6 @@ export function DeviceDetail({
       </div>
     </div>
   )
-}
-
-type HostPolicyPatch = {
-  monitor?: boolean
-  isolation?: boolean
-  emergency?: boolean
-  adblock?: boolean
-  family?: boolean
-  note?: string
-  tags?: string[]
-}
-
-function applyPolicyPatchOptimistic(cur: FwAppHostPolicy, patch: HostPolicyPatch): FwAppHostPolicy {
-  let monitor = cur.monitor
-  let emergency = !!cur.emergency
-  if (patch.emergency === true) {
-    emergency = true
-    monitor = false
-  } else if (patch.emergency === false) {
-    emergency = false
-  }
-  if (patch.monitor === true) {
-    monitor = true
-    emergency = false
-  } else if (patch.monitor === false) {
-    monitor = false
-  }
-  return {
-    ...cur,
-    monitor,
-    emergency,
-    isolated: patch.isolation ?? cur.isolated,
-    adblock: patch.adblock ?? cur.adblock,
-    adblock_state: patch.adblock == null ? cur.adblock_state : patch.adblock ? 'on' : 'inherit',
-    family: patch.family ?? cur.family,
-    note: patch.note ?? cur.note,
-    tags: patch.tags ?? cur.tags,
-  }
-}
-
-function pickHostPolicy(
-  fetched: FwAppHostPolicy | undefined,
-  posted: FwAppHostPolicy | undefined,
-  patch: HostPolicyPatch,
-): FwAppHostPolicy | undefined {
-  if (fetched && hostPolicyMatchesPatch(fetched, patch)) return fetched
-  if (posted && hostPolicyMatchesPatch(posted, patch)) return posted
-  return posted ?? fetched
-}
-
-function hostPolicyMatchesPatch(pol: FwAppHostPolicy, patch: HostPolicyPatch): boolean {
-  if (patch.emergency != null && !!pol.emergency !== patch.emergency) return false
-  if (patch.emergency === true && patch.monitor == null && pol.monitor) return false
-  if (patch.monitor === true && patch.emergency == null && pol.emergency) return false
-  if (patch.monitor != null && pol.monitor !== patch.monitor) return false
-  if (patch.isolation != null && pol.isolated !== patch.isolation) return false
-  if (patch.adblock != null && !!pol.adblock !== patch.adblock) return false
-  if (patch.family != null && !!pol.family !== patch.family) return false
-  if (patch.note != null && (pol.note ?? '') !== patch.note) return false
-  if (patch.tags != null && (pol.tags ?? []).join('\0') !== patch.tags.join('\0')) return false
-  return true
 }
 
 export function groupNameFor(

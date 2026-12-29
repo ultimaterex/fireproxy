@@ -130,6 +130,7 @@ export type Device = {
   upload?: number
   download?: number
   traffic_24h?: DeviceTraffic
+  destinations_24h?: DeviceDestinations
   top_dests?: RankedFlow[]
   dap?: DAP
   ports?: DevicePorts
@@ -157,6 +158,8 @@ export type DevicePorts = { observed_at?: number; protocols: { protocol: 'tcp' |
 
 export type DeviceTrafficPoint = { ts: number; upload?: number; download?: number }
 export type DeviceTraffic = { begin: number; end: number; upload?: number; download?: number; points: DeviceTrafficPoint[] }
+export type DestinationCoverage = { read: number; unavailable: number; empty_or_missing: number; limit_reached: number; invalid: number }
+export type DeviceDestinations = { begin: number; end: number; upload: DestinationCoverage; download: DestinationCoverage; rows: { id: string; name: string; country?: string; region?: string; upload?: number; download?: number }[] }
 
 export type NetIface = {
   name: string
@@ -265,13 +268,15 @@ export type VPNInventory = Provenance & {
 export type SwitchPort = {
   id: string
   up: boolean
+  link_unknown?: boolean
+  association_only?: boolean
   speed_mbps?: number
   poe_status?: string
   poe_w?: number
   poe_mode?: string
   sfp?: boolean
   uplink?: boolean
-  clients?: string[]
+  clients?: string[] | null
   rx_bytes?: number
   tx_bytes?: number
   rx_unicast?: number
@@ -320,7 +325,7 @@ export type Switch = {
   radios?: { band: string; channel?: number; width_mhz?: number }[]
   poe?: SwitchPoE
   acl?: SwitchACL
-  clients?: string[]
+  clients?: string[] | null
   capabilities?: { clients?: boolean; port_clients?: boolean }
 }
 
@@ -443,6 +448,7 @@ export type FwAppCreateRuleRequest = {
 }
 
 export type FwAppHostPolicy = {
+  known?: Record<string, boolean> | null
   mac: string
   label?: string
   monitor: boolean
