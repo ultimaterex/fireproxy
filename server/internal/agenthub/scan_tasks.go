@@ -33,9 +33,9 @@ type scanTasksPending struct {
 func (h *Hub) QueryScanTasks(ctx context.Context) (scantasks.Snapshot, uint64, error) {
 	var err error
 	h.mu.Lock()
-	c, generation, capable, identityCapable, online := h.conn, h.connectionGeneration, h.info.ScanTasksV1, h.info.ScanSourceIdentityV1, h.online
+	c, generation, capable, identityCapable, online, ready := h.conn, h.connectionGeneration, h.info.ScanTasksV1, h.info.ScanSourceIdentityV1, h.online, h.helloReady
 	h.mu.Unlock()
-	if c == nil || !online {
+	if c == nil || !online || !ready {
 		return scantasks.Snapshot{}, 0, ErrScanTasksOffline
 	}
 	if !capable {

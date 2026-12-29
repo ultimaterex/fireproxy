@@ -33,9 +33,9 @@ type sourceIdentityPending struct {
 func (h *Hub) QuerySourceIdentity(ctx context.Context) (sourceidentity.Snapshot, uint64, error) {
 	var err error
 	h.mu.Lock()
-	c, generation, capable, online := h.conn, h.connectionGeneration, h.info.SourceIdentityV1, h.online
+	c, generation, capable, online, ready := h.conn, h.connectionGeneration, h.info.SourceIdentityV1, h.online, h.helloReady
 	h.mu.Unlock()
-	if c == nil || !online {
+	if c == nil || !online || !ready {
 		return sourceidentity.Snapshot{}, 0, ErrSourceIdentityOffline
 	}
 	if !capable {

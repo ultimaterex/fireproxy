@@ -28,6 +28,7 @@ type Module struct {
 
 	mu         sync.Mutex
 	cancel     context.CancelFunc
+	done       chan struct{}
 	started    bool
 	status     string
 	detail     string
@@ -85,25 +86,33 @@ func (m *Module) Start() error {
 	m.cancel = cancel
 	m.started = true
 	ready := make(chan struct{})
+	done := make(chan struct{})
 	m.ready = ready
+	m.done = done
 	m.mu.Unlock()
-	go m.loop(ctx, ready)
+	go m.loop(ctx, ready, done)
 	return nil
 }
 
 func (m *Module) Stop() error {
 	m.mu.Lock()
 	cancel := m.cancel
+	done := m.done
 	m.started = false
 	m.cancel = nil
+	m.done = nil
 	m.mu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
+	if done != nil {
+		<-done
+	}
 	return nil
 }
 
-func (m *Module) loop(ctx context.Context, ready chan struct{}) {
+func (m *Module) loop(ctx context.Context, ready chan struct{}, done chan struct{}) {
+	defer close(done)
 	m.poll()
 	close(ready)
 	tick := time.NewTicker(m.interval)
@@ -261,6 +270,7 @@ func (m *Module) setDown(detail string) {
 	m.status = "down"
 	m.detail = detail
 	m.snapOK = false
+	m.consoleOK = false
 	if m.wirelessOK {
 		m.wireless.Meta.Error = detail
 	}

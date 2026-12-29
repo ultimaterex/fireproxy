@@ -262,3 +262,36 @@ func TestGetAgentEvents(t *testing.T) {
 		t.Fatalf("page %+v", body.Events)
 	}
 }
+
+func TestPostEnrollDoesNotBurnCodeWhenPersistMissing(t *testing.T) {
+	cs := &enroll.CodeStore{}
+	code, _, err := cs.Mint("http://fw.lan:3080", time.Now(), enroll.DefaultTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &api.Server{Enroll: cs}
+	mux := http.NewServeMux()
+	s.Routes(mux)
+
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/agent/enroll", strings.NewReader(`{"code":"`+code+`"}`))
+	mux.ServeHTTP(rr, req)
+	if rr.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 when persist missing, got %d %s", rr.Code, rr.Body.String())
+	}
+
+	// Attach persist and retry with the same code: must succeed because code was not burned.
+	p, err := store.OpenPersist(filepath.Join(t.TempDir(), "fp.db"), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Close() })
+	s.Persist = p
+
+	rr = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/v1/agent/enroll", strings.NewReader(`{"code":"`+code+`"}`))
+	mux.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("retry with same code should succeed, got %d %s", rr.Code, rr.Body.String())
+	}
+}

@@ -14,7 +14,7 @@ import (
 // Transport delivery IDs are fresh for every attempt. Source EventIDs remain
 // unchanged so a lost ACK can replay durable events without duplicating rows.
 func (c *Client) sendBatch(conn *websocket.Conn, batch agentws.LogsBatch) error {
-	return c.sendBatchContext(context.Background(), conn, batch)
+	return c.sendBatchContext(c.connSessionCtx(conn), conn, batch)
 }
 func (c *Client) sendBatchContext(ctx context.Context, conn *websocket.Conn, batch agentws.LogsBatch) error {
 	return c.sendLogBatchContext(ctx, conn, batch, 10*time.Second)

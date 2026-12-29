@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"fireproxy/agent/internal/agentevents"
@@ -27,6 +28,15 @@ import (
 	"fireproxy/pkg/sourceidentity"
 
 	"github.com/gorilla/websocket"
+)
+
+type logMode int
+
+const (
+	modeIdle logMode = iota
+	modeCatchup
+	modeLiveStarting
+	modeLive
 )
 
 // Client maintains the agent WebSocket session.
@@ -57,16 +67,26 @@ type Client struct {
 	Follow                *svclogs.Follow
 	ReadJournalAnchor     func(context.Context) (string, error)
 	OnUpdate              func(*agentws.AgentUpdate)
-	OnCatalog             func() error
-	Events                *agentevents.Store
+	OnCatalog  func() error
+	Events     *agentevents.Store
 
-	mu             sync.Mutex
-	inflight       bool
-	conn           *websocket.Conn
-	acks           map[string]chan struct{}
+	// Optional reconnect tuning (zero values use production defaults: 1s, 30s, 10s).
+	InitialBackoff          time.Duration
+	MaxBackoff              time.Duration
+	HealthySessionThreshold time.Duration
+
+	mu              sync.Mutex
+	inflight        bool
+	logMode         logMode
+	modeNotify      chan struct{}
+	conn            *websocket.Conn
+	sessionCtx      context.Context
+	lastConnectedAt time.Time
+	acks            map[string]chan struct{}
 	liveCtx        context.Context
 	liveGeneration uint64
 	liveStartMu    sync.Mutex
+	updating       atomic.Bool
 
 	// writeMu serializes conn.WriteMessage calls. gorilla/websocket permits at
 	// most one concurrent writer, but the hello, heartbeat, log batches, agent
@@ -77,19 +97,44 @@ type Client struct {
 
 // Run reconnects forever until ctx is cancelled.
 func (c *Client) Run(ctx context.Context) {
+	c.mu.Lock()
 	c.acks = map[string]chan struct{}{}
 	c.liveCtx = ctx
-	backoff := time.Second
+	c.mu.Unlock()
+
+	initialBackoff := c.InitialBackoff
+	if initialBackoff <= 0 {
+		initialBackoff = time.Second
+	}
+	maxBackoff := c.MaxBackoff
+	if maxBackoff <= 0 {
+		maxBackoff = 30 * time.Second
+	}
+	healthyThreshold := c.HealthySessionThreshold
+	if healthyThreshold <= 0 {
+		healthyThreshold = 10 * time.Second
+	}
+
+	backoff := initialBackoff
 	for {
 		if ctx.Err() != nil {
 			return
 		}
+		c.mu.Lock()
+		c.lastConnectedAt = time.Time{}
+		c.mu.Unlock()
 		err := c.session(ctx)
 		if c.Follow != nil {
 			c.Follow.Stop()
 		}
 		if ctx.Err() != nil {
 			return
+		}
+		c.mu.Lock()
+		connectedAt := c.lastConnectedAt
+		c.mu.Unlock()
+		if !connectedAt.IsZero() && time.Since(connectedAt) >= healthyThreshold {
+			backoff = initialBackoff
 		}
 		log.Printf("fireproxy-agent: ws disconnected: %v; retry in %s", err, backoff)
 		timer := time.NewTimer(backoff)
@@ -99,10 +144,39 @@ func (c *Client) Run(ctx context.Context) {
 			return
 		case <-timer.C:
 		}
-		if backoff < 30*time.Second {
+		if backoff < maxBackoff {
 			backoff *= 2
+			if backoff > maxBackoff {
+				backoff = maxBackoff
+			}
 		}
 	}
+}
+
+func (c *Client) notifyModeLocked() {
+	if c.modeNotify != nil {
+		close(c.modeNotify)
+		c.modeNotify = nil
+	}
+}
+
+func (c *Client) modeWaitChLocked() <-chan struct{} {
+	if c.modeNotify == nil {
+		c.modeNotify = make(chan struct{})
+	}
+	return c.modeNotify
+}
+
+func (c *Client) connSessionCtx(conn *websocket.Conn) context.Context {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.conn == conn && c.sessionCtx != nil {
+		return c.sessionCtx
+	}
+	if c.liveCtx != nil {
+		return c.liveCtx
+	}
+	return context.Background()
 }
 
 // HourlySync triggers a coalesced sync on the active connection (no-op if offline).
@@ -143,7 +217,7 @@ func (c *Client) syncOnceWhile(conn *websocket.Conn, sinceDays int, requestID st
 		c.mu.Unlock()
 		return fmt.Errorf("log connection changed")
 	}
-	if c.inflight {
+	if c.inflight || c.logMode != modeIdle {
 		c.mu.Unlock()
 		return fmt.Errorf("log sync already in progress")
 	}
@@ -152,13 +226,22 @@ func (c *Client) syncOnceWhile(conn *websocket.Conn, sinceDays int, requestID st
 		return fmt.Errorf("live log follow is active")
 	}
 	c.inflight = true
+	c.logMode = modeCatchup
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
 		c.inflight = false
+		if c.logMode == modeCatchup {
+			c.logMode = modeIdle
+		}
+		c.notifyModeLocked()
 		c.mu.Unlock()
 	}()
 
+	return c.runCatchup(conn, sinceDays, requestID, keepGoing)
+}
+
+func (c *Client) runCatchup(conn *websocket.Conn, sinceDays int, requestID string, keepGoing func() bool) error {
 	if c.Collector == nil || c.Collector.Store == nil {
 		return fmt.Errorf("log collector unavailable")
 	}
@@ -207,15 +290,30 @@ func (c *Client) session(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	connectedAt := time.Now()
 	defer conn.Close()
+
+	sessionCtx, sessionCancel := context.WithCancel(ctx)
+	defer sessionCancel()
 
 	c.mu.Lock()
 	c.conn = conn
+	c.sessionCtx = sessionCtx
+	c.lastConnectedAt = connectedAt
+	if c.acks == nil {
+		c.acks = map[string]chan struct{}{}
+	}
 	c.mu.Unlock()
 	defer func() {
+		sessionCancel()
 		c.mu.Lock()
 		if c.conn == conn {
 			c.conn = nil
+			c.sessionCtx = nil
+			if c.logMode == modeLive {
+				c.logMode = modeIdle
+			}
+			c.notifyModeLocked()
 		}
 		c.mu.Unlock()
 	}()
@@ -243,7 +341,7 @@ func (c *Client) session(ctx context.Context) error {
 			SHA256:                update.SelfSHA256(),
 		},
 	})
-	go c.flushAgentEvents(conn)
+	go c.flushAgentEvents(sessionCtx, conn)
 
 	heartbeat := time.NewTicker(45 * time.Second)
 	defer heartbeat.Stop()
@@ -263,23 +361,23 @@ func (c *Client) session(ctx context.Context) error {
 			switch env.Type {
 			case agentws.TypeSourceIdentityRead:
 				if env.SourceIdentityRead != nil {
-					go c.readSourceIdentity(ctx, conn, *env.SourceIdentityRead)
+					go c.readSourceIdentity(sessionCtx, conn, *env.SourceIdentityRead)
 				}
 			case agentws.TypeEventRead:
 				if env.EventRead != nil {
-					go c.readEvents(ctx, conn, *env.EventRead)
+					go c.readEvents(sessionCtx, conn, *env.EventRead)
 				}
 			case agentws.TypeAlarmArchiveRead:
 				if env.AlarmArchiveRead != nil {
-					go c.readAlarmArchive(ctx, conn, *env.AlarmArchiveRead)
+					go c.readAlarmArchive(sessionCtx, conn, *env.AlarmArchiveRead)
 				}
 			case agentws.TypeScanTasksRead:
 				if env.ScanTasksRead != nil {
-					go c.readScanTasks(ctx, conn, *env.ScanTasksRead)
+					go c.readScanTasks(sessionCtx, conn, *env.ScanTasksRead)
 				}
 			case agentws.TypeFlowRead:
 				if env.FlowRead != nil {
-					go c.readFlows(ctx, conn, *env.FlowRead)
+					go c.readFlows(sessionCtx, conn, *env.FlowRead)
 				}
 			case agentws.TypeLogsFetch:
 				since := 0
@@ -304,11 +402,16 @@ func (c *Client) session(ctx context.Context) error {
 				c.mu.Lock()
 				c.liveGeneration++
 				generation := c.liveGeneration
+				c.notifyModeLocked()
 				c.mu.Unlock()
 				go c.startLive(conn, since, generation)
 			case agentws.TypeLogsLiveStop:
 				c.mu.Lock()
 				c.liveGeneration++
+				if c.logMode == modeLive {
+					c.logMode = modeIdle
+				}
+				c.notifyModeLocked()
 				c.mu.Unlock()
 				if c.Follow != nil {
 					c.Follow.Stop()
@@ -328,7 +431,12 @@ func (c *Client) session(ctx context.Context) error {
 				if !c.SelfUpdate || env.AgentUpdate == nil {
 					continue
 				}
+				if !c.updating.CompareAndSwap(false, true) {
+					log.Printf("fireproxy-agent: ignoring overlapping update %s", env.AgentUpdate.Version)
+					continue
+				}
 				go func(u *agentws.AgentUpdate) {
+					defer c.updating.Store(false)
 					if c.OnUpdate != nil {
 						c.OnUpdate(u)
 					}
@@ -367,21 +475,48 @@ func (c *Client) startLive(conn *websocket.Conn, sinceDays int, generation uint6
 	if c.Follow != nil {
 		c.Follow.Stop()
 	}
-	c.mu.Lock()
-	current = c.conn == conn && c.liveGeneration == generation
-	c.mu.Unlock()
-	if !current {
-		return
+	parent := c.connSessionCtx(conn)
+	// Atomically claim modeIdle -> modeLiveStarting so HourlySync / TypeLogsFetch
+	// cannot race into the catchup-to-live handoff window.
+	for {
+		c.mu.Lock()
+		if c.conn != conn || c.liveGeneration != generation {
+			c.mu.Unlock()
+			return
+		}
+		if c.logMode == modeLive {
+			c.logMode = modeIdle
+		}
+		if c.logMode == modeIdle && !c.inflight {
+			c.logMode = modeLiveStarting
+			c.mu.Unlock()
+			break
+		}
+		waitCh := c.modeWaitChLocked()
+		c.mu.Unlock()
+		select {
+		case <-parent.Done():
+			return
+		case <-waitCh:
+		}
 	}
+	promoted := false
+	defer func() {
+		if !promoted {
+			c.mu.Lock()
+			if c.logMode == modeLiveStarting {
+				c.logMode = modeIdle
+				c.notifyModeLocked()
+			}
+			c.mu.Unlock()
+		}
+	}()
+
 	// Capture a global source position before catchup. Follow replays from that
 	// position, covering the transition without relying on wall-clock order.
 	if c.ReadJournalAnchor == nil {
 		_ = conn.Close()
 		return
-	}
-	parent := c.liveCtx
-	if parent == nil {
-		parent = context.Background()
 	}
 	anchor, err := c.ReadJournalAnchor(parent)
 	if err != nil {
@@ -394,8 +529,8 @@ func (c *Client) startLive(conn *websocket.Conn, sinceDays int, generation uint6
 		}
 		return
 	}
-	// Seed catch-up before follow.
-	if err := c.syncOnceWhile(conn, sinceDays, "", func() bool {
+	// Seed catch-up before follow while holding modeLiveStarting.
+	if err := c.runCatchup(conn, sinceDays, "", func() bool {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		return c.conn == conn && c.liveGeneration == generation
@@ -410,12 +545,6 @@ func (c *Client) startLive(conn *websocket.Conn, sinceDays int, generation uint6
 		return
 	}
 	if c.Follow == nil {
-		return
-	}
-	c.mu.Lock()
-	current = c.conn == conn && c.liveGeneration == generation
-	c.mu.Unlock()
-	if !current {
 		return
 	}
 	sink := func(ctx context.Context, b agentws.LogsBatch) error {
@@ -440,19 +569,18 @@ func (c *Client) startLive(conn *websocket.Conn, sinceDays int, generation uint6
 	}
 	c.mu.Lock()
 	current = c.conn == conn && c.liveGeneration == generation
-	busy := c.inflight
-	if current && !busy {
+	if current {
 		c.Follow.StartDeliveryAfter(parent, anchor, sink, commit, func(error) { _ = conn.Close() })
+		c.logMode = modeLive
+		promoted = true
 	}
 	c.mu.Unlock()
-	if current && busy {
-		_ = conn.Close()
-		return
+	if current {
+		log.Printf("fireproxy-agent: live logs started")
 	}
-	log.Printf("fireproxy-agent: live logs started")
 }
 
-func (c *Client) flushAgentEvents(conn *websocket.Conn) {
+func (c *Client) flushAgentEvents(ctx context.Context, conn *websocket.Conn) {
 	if c.Events == nil {
 		return
 	}
@@ -463,6 +591,13 @@ func (c *Client) flushAgentEvents(conn *websocket.Conn) {
 	id := fmt.Sprintf("ae-%d", time.Now().UnixNano())
 	ch := make(chan struct{}, 1)
 	c.mu.Lock()
+	if ctx.Err() != nil || c.conn != conn {
+		c.mu.Unlock()
+		return
+	}
+	if c.acks == nil {
+		c.acks = map[string]chan struct{}{}
+	}
 	c.acks[id] = ch
 	c.mu.Unlock()
 	defer func() {
@@ -482,6 +617,7 @@ func (c *Client) flushAgentEvents(conn *websocket.Conn) {
 	timer := time.NewTimer(15 * time.Second)
 	defer timer.Stop()
 	select {
+	case <-ctx.Done():
 	case <-ch:
 		_ = c.Events.Drop(len(lines))
 	case <-timer.C:

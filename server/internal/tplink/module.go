@@ -29,6 +29,7 @@ type Module struct {
 
 	mu      sync.Mutex
 	cancel  context.CancelFunc
+	done    chan struct{}
 	started bool
 	status  string
 	detail  string
@@ -64,21 +65,28 @@ func (m *Module) Start() error {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
 	m.cancel = cancel
+	m.done = done
 	m.started = true
 	m.mu.Unlock()
-	go m.loop(ctx)
+	go m.loop(ctx, done)
 	return nil
 }
 
 func (m *Module) Stop() error {
 	m.mu.Lock()
 	cancel := m.cancel
+	done := m.done
 	m.started = false
 	m.cancel = nil
+	m.done = nil
 	m.mu.Unlock()
 	if cancel != nil {
 		cancel()
+	}
+	if done != nil {
+		<-done
 	}
 	return nil
 }
@@ -107,7 +115,8 @@ func (m *Module) TestOne(ip, user, pass string) (inventory.Switch, error) {
 	return ToSwitch(res.Info, res.Ports, res.Poe), nil
 }
 
-func (m *Module) loop(ctx context.Context) {
+func (m *Module) loop(ctx context.Context, done chan struct{}) {
+	defer close(done)
 	m.poll()
 	iv := m.currentInterval()
 	tick := time.NewTicker(iv)

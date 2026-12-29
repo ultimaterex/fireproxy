@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"fireproxy/pkg/agentws"
+	"fireproxy/pkg/eventread"
+	"fireproxy/pkg/flowread"
 	"fireproxy/server/internal/agentpkg"
 	"fireproxy/server/internal/auth"
 	"fireproxy/server/internal/store"
@@ -528,5 +531,61 @@ func TestLogPersistenceFailureRetryAndDedup(t *testing.T) {
 	rows, err = p.QueryLogs(now-1, now+1, "", "", 10)
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("replay duplicated/lost rows %+v %v", rows, err)
+	}
+}
+
+func TestHubPreHelloDoesNotReportUnsupported(t *testing.T) {
+	h := &Hub{Auth: auth.StaticToken("secret")}
+	srv := httptest.NewServer(http.HandlerFunc(h.ServeWS))
+	defer srv.Close()
+
+	hdr := http.Header{"Authorization": []string{"Bearer secret"}}
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), hdr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	deadline := time.Now().Add(time.Second)
+	for !h.Online() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if !h.Online() {
+		t.Fatal("hub did not mark online")
+	}
+	if h.Ready() {
+		t.Fatal("hub should not be Ready before TypeHello")
+	}
+
+	end := time.Now().UnixMilli()
+	if _, _, err := h.QueryFlows(context.Background(), flowread.Query{Scope: "network", Outcome: "all", Begin: end - 60000, End: end}); !errors.Is(err, ErrFlowOffline) {
+		t.Fatalf("pre-hello QueryFlows want ErrFlowOffline, got %v", err)
+	}
+	if _, _, err := h.QueryEvents(context.Background(), eventread.Query{Source: "system", Scope: "retained"}); !errors.Is(err, ErrEventOffline) {
+		t.Fatalf("pre-hello QueryEvents want ErrEventOffline, got %v", err)
+	}
+	if _, _, err := h.QueryScanTasks(context.Background()); !errors.Is(err, ErrScanTasksOffline) {
+		t.Fatalf("pre-hello QueryScanTasks want ErrScanTasksOffline, got %v", err)
+	}
+	if _, _, err := h.QueryAlarmArchive(context.Background()); !errors.Is(err, ErrAlarmArchiveOffline) {
+		t.Fatalf("pre-hello QueryAlarmArchive want ErrAlarmArchiveOffline, got %v", err)
+	}
+	if _, _, err := h.QuerySourceIdentity(context.Background()); !errors.Is(err, ErrSourceIdentityOffline) {
+		t.Fatalf("pre-hello QuerySourceIdentity want ErrSourceIdentityOffline, got %v", err)
+	}
+
+	// Send Hello without capabilities: now Ready() is true and unsupported is returned accurately.
+	if err := conn.WriteJSON(agentws.Envelope{Type: agentws.TypeHello, Hello: &agentws.Hello{Host: "fw"}}); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(time.Second)
+	for !h.Ready() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if !h.Ready() {
+		t.Fatal("hub did not become Ready after TypeHello")
+	}
+	if _, _, err := h.QueryFlows(context.Background(), flowread.Query{Scope: "network", Outcome: "all", Begin: end - 60000, End: end}); !errors.Is(err, ErrFlowUnsupported) {
+		t.Fatalf("post-hello QueryFlows want ErrFlowUnsupported, got %v", err)
 	}
 }

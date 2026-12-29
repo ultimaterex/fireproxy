@@ -19,6 +19,8 @@ import (
 type Service struct {
 	mu             sync.Mutex
 	pairGeneration uint64 // invalidates in-flight init and pairing on credential changes
+	pairCtx        context.Context
+	pairCancel     context.CancelFunc
 	vault          *CredentialVault
 	lan            *LANClient
 	pairFn         func(ctx context.Context, req PairRequest) (Creds, error) // test hook; nil = PairWithCloud
@@ -60,11 +62,11 @@ func NewService(store Store, secretsKeyEnv string) *Service {
 	if secretsKeyEnv == "" {
 		key, _ = tplink.KeyFromEnv(os.Getenv("FIREPROXY_SECRETS_KEY"))
 	}
-	return &Service{
+	return initServiceState(&Service{
 		vault: &CredentialVault{Store: store, Key: key},
 		lan:   NewLANClient(),
 		state: "unpaired",
-	}
+	})
 }
 
 // NewServiceWithVault is for tests.
@@ -72,7 +74,91 @@ func NewServiceWithVault(v *CredentialVault, lan *LANClient) *Service {
 	if lan == nil {
 		lan = NewLANClient()
 	}
-	return &Service{vault: v, lan: lan, state: "unpaired"}
+	return initServiceState(&Service{vault: v, lan: lan, state: "unpaired"})
+}
+
+func initServiceState(s *Service) *Service {
+	s.state = "unpaired"
+	if s.secretsReady() {
+		if c, ok, err := s.vault.Load(); err == nil && ok && c.SymKey != "" {
+			s.state = "ready"
+			s.pairCtx, s.pairCancel = context.WithCancel(context.Background())
+		}
+	}
+	return s
+}
+
+func (s *Service) pairCtxLocked() context.Context {
+	if s.pairCtx == nil {
+		s.pairCtx, s.pairCancel = context.WithCancel(context.Background())
+	}
+	return s.pairCtx
+}
+
+func (s *Service) resetPairCtxLocked(paired bool) {
+	if s.pairCancel != nil {
+		s.pairCancel()
+		s.pairCancel = nil
+		s.pairCtx = nil
+	}
+	s.speedJobs = nil
+	if paired {
+		s.pairCtx, s.pairCancel = context.WithCancel(context.Background())
+	}
+}
+
+func (s *Service) loadPairedCreds() (Creds, uint64, context.Context, error) {
+	if !s.secretsReady() {
+		return Creds{}, 0, nil, fmt.Errorf("FIREPROXY_SECRETS_KEY required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok, err := s.vault.Load()
+	if err != nil {
+		return Creds{}, 0, nil, err
+	}
+	if !ok || c.SymKey == "" {
+		return Creds{}, 0, nil, ErrNotPaired
+	}
+	return c, s.pairGeneration, s.pairCtxLocked(), nil
+}
+
+func (s *Service) recordLANSuccess(gen uint64, at time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.recordLANSuccessLocked(gen, at)
+}
+
+func (s *Service) recordLANSuccessLocked(gen uint64, at time.Time) bool {
+	if s.pairGeneration != gen {
+		return false
+	}
+	s.lastPingOK = true
+	s.lastPingAt = at.UTC()
+	s.state = "lan-ok"
+	s.lastErr = ""
+	return true
+}
+
+func (s *Service) recordLANError(gen uint64, err error, at time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.recordLANErrorLocked(gen, err, at)
+}
+
+func (s *Service) recordLANErrorLocked(gen uint64, err error, at time.Time) bool {
+	if s.pairGeneration != gen {
+		return false
+	}
+	s.lastPingOK = false
+	s.lastPingAt = at.UTC()
+	s.state = "lan-down"
+	if err != nil {
+		s.lastErr = err.Error()
+	} else {
+		s.lastErr = ""
+	}
+	return true
 }
 
 func (s *Service) secretsReady() bool {
@@ -161,38 +247,27 @@ func (s *Service) Pair(ctx context.Context, req PairRequest) (Status, error) {
 	}
 	s.pairGeneration++
 	generation = s.pairGeneration
+	s.resetPairCtxLocked(true)
 	s.rules.Clear()
 	s.obsCache.Clear()
 	s.features.Clear()
 	s.clearPersistedRulesCache()
 	s.clearPersistedObservatoryCache()
+	s.lastPingOK = false
+	s.lastPingAt = time.Time{}
 	s.state = "ready"
 	s.lastErr = ""
 	s.mu.Unlock()
 
 	if err := s.lan.PingInitReady(ctx, creds); err != nil {
-		s.mu.Lock()
-		if generation != s.pairGeneration {
-			s.mu.Unlock()
+		if !s.recordLANError(generation, err, time.Now()) {
 			return s.Status(), ErrNotPaired
 		}
-		s.lastPingOK = false
-		s.lastPingAt = time.Now().UTC()
-		s.state = "lan-down"
-		s.lastErr = err.Error()
-		s.mu.Unlock()
 		return s.Status(), fmt.Errorf("paired but LAN verify failed: %w", err)
 	}
-	s.mu.Lock()
-	if generation != s.pairGeneration {
-		s.mu.Unlock()
+	if !s.recordLANSuccess(generation, time.Now()) {
 		return s.Status(), ErrNotPaired
 	}
-	s.lastPingOK = true
-	s.lastPingAt = time.Now().UTC()
-	s.state = "lan-ok"
-	s.lastErr = ""
-	s.mu.Unlock()
 	return s.Status(), nil
 }
 
@@ -202,32 +277,20 @@ func (s *Service) Wake(ctx context.Context, mac string) (Status, error) {
 	if err != nil {
 		return s.Status(), err
 	}
-	if !s.secretsReady() {
-		return s.Status(), fmt.Errorf("FIREPROXY_SECRETS_KEY required")
-	}
-	c, ok, err := s.vault.Load()
+	c, gen, _, err := s.loadPairedCreds()
 	if err != nil {
 		return s.Status(), err
-	}
-	if !ok || c.SymKey == "" {
-		return s.Status(), ErrNotPaired
 	}
 	_, err = s.lan.SendTo(ctx, c, MTypeCmd, map[string]any{"item": "wol:wake"}, mac)
 	if err != nil {
-		s.mu.Lock()
-		s.lastPingOK = false
-		s.lastPingAt = time.Now().UTC()
-		s.state = "lan-down"
-		s.lastErr = err.Error()
-		s.mu.Unlock()
+		if !s.recordLANError(gen, err, time.Now()) {
+			return s.Status(), ErrNotPaired
+		}
 		return s.Status(), err
 	}
-	s.mu.Lock()
-	s.lastPingOK = true
-	s.lastPingAt = time.Now().UTC()
-	s.state = "lan-ok"
-	s.lastErr = ""
-	s.mu.Unlock()
+	if !s.recordLANSuccess(gen, time.Now()) {
+		return s.Status(), ErrNotPaired
+	}
 	return s.Status(), nil
 }
 
@@ -244,35 +307,23 @@ func (s *Service) RenameHost(ctx context.Context, mac, name string) (Status, err
 	if len([]rune(name)) > 64 {
 		return s.Status(), fmt.Errorf("name too long")
 	}
-	if !s.secretsReady() {
-		return s.Status(), fmt.Errorf("FIREPROXY_SECRETS_KEY required")
-	}
-	c, ok, err := s.vault.Load()
+	c, gen, _, err := s.loadPairedCreds()
 	if err != nil {
 		return s.Status(), err
-	}
-	if !ok || c.SymKey == "" {
-		return s.Status(), ErrNotPaired
 	}
 	_, err = s.lan.SendTo(ctx, c, MTypeSet, map[string]any{
 		"item":  "host",
 		"value": map[string]any{"name": name},
 	}, mac)
 	if err != nil {
-		s.mu.Lock()
-		s.lastPingOK = false
-		s.lastPingAt = time.Now().UTC()
-		s.state = "lan-down"
-		s.lastErr = err.Error()
-		s.mu.Unlock()
+		if !s.recordLANError(gen, err, time.Now()) {
+			return s.Status(), ErrNotPaired
+		}
 		return s.Status(), err
 	}
-	s.mu.Lock()
-	s.lastPingOK = true
-	s.lastPingAt = time.Now().UTC()
-	s.state = "lan-ok"
-	s.lastErr = ""
-	s.mu.Unlock()
+	if !s.recordLANSuccess(gen, time.Now()) {
+		return s.Status(), ErrNotPaired
+	}
 	return s.Status(), nil
 }
 
@@ -287,67 +338,43 @@ func (s *Service) SetHostDNS(ctx context.Context, mac, hostname string) (Status,
 	if err != nil {
 		return s.Status(), err
 	}
-	if !s.secretsReady() {
-		return s.Status(), fmt.Errorf("FIREPROXY_SECRETS_KEY required")
-	}
-	c, ok, err := s.vault.Load()
+	c, gen, _, err := s.loadPairedCreds()
 	if err != nil {
 		return s.Status(), err
-	}
-	if !ok || c.SymKey == "" {
-		return s.Status(), ErrNotPaired
 	}
 	_, err = s.lan.SendTo(ctx, c, MTypeSet, map[string]any{
 		"item":  "hostDomain",
 		"value": map[string]any{"customizeDomainName": hostname},
 	}, mac)
 	if err != nil {
-		s.mu.Lock()
-		s.lastPingOK = false
-		s.lastPingAt = time.Now().UTC()
-		s.state = "lan-down"
-		s.lastErr = err.Error()
-		s.mu.Unlock()
+		if !s.recordLANError(gen, err, time.Now()) {
+			return s.Status(), ErrNotPaired
+		}
 		return s.Status(), err
 	}
-	s.mu.Lock()
-	s.lastPingOK = true
-	s.lastPingAt = time.Now().UTC()
-	s.state = "lan-ok"
-	s.lastErr = ""
-	s.mu.Unlock()
+	if !s.recordLANSuccess(gen, time.Now()) {
+		return s.Status(), ErrNotPaired
+	}
 	return s.Status(), nil
 }
 
 // Ping verifies LAN-only control (never cloud).
 func (s *Service) Ping(ctx context.Context) (Status, error) {
-	if !s.secretsReady() {
-		return s.Status(), fmt.Errorf("FIREPROXY_SECRETS_KEY required")
-	}
-	c, ok, err := s.vault.Load()
+	c, gen, _, err := s.loadPairedCreds()
 	if err != nil {
 		return s.Status(), err
-	}
-	if !ok || c.SymKey == "" {
-		return s.Status(), ErrNotPaired
 	}
 	// Fail fast: Test connection should surface errors immediately.
 	// Pair still uses PingInitReady for post-join box init.
 	if err := s.lan.PingInit(ctx, c); err != nil {
-		s.mu.Lock()
-		s.lastPingOK = false
-		s.lastPingAt = time.Now().UTC()
-		s.state = "lan-down"
-		s.lastErr = err.Error()
-		s.mu.Unlock()
+		if !s.recordLANError(gen, err, time.Now()) {
+			return s.Status(), ErrNotPaired
+		}
 		return s.Status(), err
 	}
-	s.mu.Lock()
-	s.lastPingOK = true
-	s.lastPingAt = time.Now().UTC()
-	s.state = "lan-ok"
-	s.lastErr = ""
-	s.mu.Unlock()
+	if !s.recordLANSuccess(gen, time.Now()) {
+		return s.Status(), ErrNotPaired
+	}
 	return s.Status(), nil
 }
 
@@ -376,34 +403,20 @@ func (s *Service) fetchInit(ctx context.Context, creds Creds) (json.RawMessage, 
 // RunSpeedtest runs an internet speedtest on the given WAN via LAN only.
 func (s *Service) RunSpeedtest(ctx context.Context, wanUUID, serverID string) (SpeedtestResult, Status, error) {
 	var zero SpeedtestResult
-	if !s.secretsReady() {
-		return zero, s.Status(), fmt.Errorf("FIREPROXY_SECRETS_KEY required")
-	}
-	c, ok, err := s.vault.Load()
+	c, gen, _, err := s.loadPairedCreds()
 	if err != nil {
 		return zero, s.Status(), err
-	}
-	if !ok || c.SymKey == "" {
-		return zero, s.Status(), ErrNotPaired
 	}
 	res, err := s.lan.RunSpeedtest(ctx, c, wanUUID, serverID)
 	if err != nil {
-		s.mu.Lock()
 		if errorsIsLocal(err) {
-			s.lastPingOK = false
-			s.state = "lan-down"
-			s.lastErr = err.Error()
-			s.lastPingAt = time.Now().UTC()
+			s.recordLANError(gen, err, time.Now())
 		}
-		s.mu.Unlock()
 		return zero, s.Status(), err
 	}
-	s.mu.Lock()
-	s.lastPingOK = true
-	s.lastPingAt = time.Now().UTC()
-	s.state = "lan-ok"
-	s.lastErr = ""
-	s.mu.Unlock()
+	if !s.recordLANSuccess(gen, time.Now()) {
+		return zero, s.Status(), ErrNotPaired
+	}
 	return res, s.Status(), nil
 }
 
@@ -465,15 +478,9 @@ func (s *Service) pruneSpeedJobsLocked(now time.Time) {
 // StartSpeedtest queues a background speedtest and returns immediately.
 func (s *Service) StartSpeedtest(wanUUID, serverID string) (SpeedtestJob, Status, error) {
 	var zero SpeedtestJob
-	if !s.secretsReady() {
-		return zero, s.Status(), fmt.Errorf("FIREPROXY_SECRETS_KEY required")
-	}
-	c, ok, err := s.vault.Load()
+	c, gen, pairCtx, err := s.loadPairedCreds()
 	if err != nil {
 		return zero, s.Status(), err
-	}
-	if !ok || c.SymKey == "" {
-		return zero, s.Status(), ErrNotPaired
 	}
 	wanUUID = strings.TrimSpace(wanUUID)
 	if wanUUID == "" {
@@ -487,6 +494,10 @@ func (s *Service) StartSpeedtest(wanUUID, serverID string) (SpeedtestJob, Status
 	// Keep the response independent of the job mutated by the worker.
 	queuedResponse := job
 	s.mu.Lock()
+	if s.pairGeneration != gen {
+		s.mu.Unlock()
+		return zero, s.Status(), ErrNotPaired
+	}
 	if s.speedJobs == nil {
 		s.speedJobs = map[string]*SpeedtestJob{}
 	}
@@ -498,20 +509,28 @@ func (s *Service) StartSpeedtest(wanUUID, serverID string) (SpeedtestJob, Status
 		queued(id)
 	}
 
-	go func(creds Creds, jobID, wan, server string) {
+	go func(creds Creds, generation uint64, parentCtx context.Context, jobID, wan, server string) {
 		s.mu.Lock()
+		if s.pairGeneration != generation {
+			s.mu.Unlock()
+			return
+		}
 		if j := s.speedJobs[jobID]; j != nil {
 			j.State = "running"
 			j.updatedAt = time.Now()
 		}
 		s.mu.Unlock()
 
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		ctx, cancel := context.WithTimeout(parentCtx, 3*time.Minute)
 		defer cancel()
 		res, err := s.lan.RunSpeedtest(ctx, creds, wan, server)
 		if err != nil {
 			var done SpeedtestJob
 			s.mu.Lock()
+			if s.pairGeneration != generation {
+				s.mu.Unlock()
+				return
+			}
 			j := s.speedJobs[jobID]
 			if j != nil {
 				j.State = "error"
@@ -520,10 +539,7 @@ func (s *Service) StartSpeedtest(wanUUID, serverID string) (SpeedtestJob, Status
 				done = *j
 			}
 			if errorsIsLocal(err) {
-				s.lastPingOK = false
-				s.state = "lan-down"
-				s.lastErr = err.Error()
-				s.lastPingAt = time.Now().UTC()
+				s.recordLANErrorLocked(generation, err, time.Now())
 			}
 			cb := s.OnSpeedtestDone
 			s.mu.Unlock()
@@ -533,10 +549,17 @@ func (s *Service) StartSpeedtest(wanUUID, serverID string) (SpeedtestJob, Status
 			return
 		}
 
-		s.indexAfterRun(creds, &res, server)
+		if parentCtx.Err() != nil {
+			return
+		}
+		s.indexAfterRun(parentCtx, creds, &res, server)
 
 		var done SpeedtestJob
 		s.mu.Lock()
+		if s.pairGeneration != generation {
+			s.mu.Unlock()
+			return
+		}
 		j := s.speedJobs[jobID]
 		if j != nil {
 			cp := res
@@ -545,53 +568,38 @@ func (s *Service) StartSpeedtest(wanUUID, serverID string) (SpeedtestJob, Status
 			j.updatedAt = time.Now()
 			done = *j
 		}
-		s.lastPingOK = true
-		s.lastPingAt = time.Now().UTC()
-		s.state = "lan-ok"
-		s.lastErr = ""
+		s.recordLANSuccessLocked(generation, time.Now())
 		cb := s.OnSpeedtestDone
 		s.mu.Unlock()
 		if j != nil && cb != nil {
 			cb(done)
 		}
-	}(c, id, wanUUID, serverID)
+	}(c, gen, pairCtx, id, wanUUID, serverID)
 
 	return queuedResponse, s.Status(), nil
 }
 
 // SyncSpeedtestHistory pulls get internetSpeedtestResults and indexes server metadata.
 func (s *Service) SyncSpeedtestHistory(ctx context.Context) (n int, st Status, err error) {
-	st = s.Status()
-	if !s.secretsReady() {
-		return 0, st, fmt.Errorf("FIREPROXY_SECRETS_KEY required")
-	}
-	c, ok, err := s.vault.Load()
+	c, gen, _, err := s.loadPairedCreds()
 	if err != nil {
-		return 0, st, err
-	}
-	if !ok || c.SymKey == "" {
-		return 0, st, ErrNotPaired
+		return 0, s.Status(), err
 	}
 	begin := time.Now().Add(-90 * 24 * time.Hour).Unix()
 	hist, err := s.lan.GetSpeedtestResults(ctx, c, begin)
 	if err != nil {
-		s.mu.Lock()
 		if errorsIsLocal(err) {
-			s.lastPingOK = false
-			s.state = "lan-down"
-			s.lastErr = err.Error()
-			s.lastPingAt = time.Now().UTC()
+			s.recordLANError(gen, err, time.Now())
 		}
-		s.mu.Unlock()
 		return 0, s.Status(), err
 	}
 	s.enrichResults(ctx, hist)
 	s.mu.Lock()
+	if !s.recordLANSuccessLocked(gen, time.Now()) {
+		s.mu.Unlock()
+		return 0, s.Status(), ErrNotPaired
+	}
 	index := s.IndexSpeedtest
-	s.lastPingOK = true
-	s.lastPingAt = time.Now().UTC()
-	s.state = "lan-ok"
-	s.lastErr = ""
 	s.mu.Unlock()
 	if index != nil && len(hist) > 0 {
 		index(hist)
@@ -600,14 +608,17 @@ func (s *Service) SyncSpeedtestHistory(ctx context.Context) (n int, st Status, e
 }
 
 // indexAfterRun writes the cmd result, then reconciles from get internetSpeedtestResults.
-func (s *Service) indexAfterRun(creds Creds, run *SpeedtestResult, requestedServerID string) {
+func (s *Service) indexAfterRun(parentCtx context.Context, creds Creds, run *SpeedtestResult, requestedServerID string) {
 	if run == nil {
 		return
 	}
 	if run.ServerID == "" && requestedServerID != "" {
 		run.ServerID = requestedServerID
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parentCtx, 45*time.Second)
 	defer cancel()
 
 	seed := []SpeedtestResult{*run}
@@ -702,6 +713,7 @@ func (s *Service) Unpair() error {
 		return err
 	}
 	s.pairGeneration++
+	s.resetPairCtxLocked(false)
 	s.rules.Clear()
 	s.obsCache.Clear()
 	s.features.Clear()
