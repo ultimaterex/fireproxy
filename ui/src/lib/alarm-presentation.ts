@@ -1,3 +1,5 @@
+import { alarmZone } from './alarm-summary'
+
 export function alarmTypeLabel(type?: string): string {
   const key = type?.replace(/^ALARM_/i, '').toUpperCase() || ''
   const labels: Record<string, string> = {
@@ -11,8 +13,8 @@ export function alarmTypeLabel(type?: string): string {
   return labels[key] || (key ? key.toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : 'Alarm')
 }
 
-export function alarmTime(timestamp?: number): string {
-  if (timestamp == null || !Number.isFinite(timestamp)) return 'Time unavailable'
+export function alarmTime(timestamp?: number, timeZone?: string): string {
+  if (timestamp == null || !Number.isFinite(timestamp) || timestamp <= 0) return 'Time unavailable'
   const date = new Date(timestamp > 1e12 ? timestamp : timestamp * 1000)
-  return Number.isNaN(date.getTime()) ? 'Time unavailable' : date.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  return Number.isNaN(date.getTime()) ? 'Time unavailable' : date.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...(timeZone === undefined ? {} : { timeZone: alarmZone(timeZone) }) })
 }

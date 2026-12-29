@@ -1,0 +1,112 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { ContentSkeleton } from '@/components/Skeleton'
+import { PassiveExternalScan, type ExternalScanView } from '@/components/PassiveExternalScan'
+import { QueueRulesPanel } from '@/components/QueueRulesPanel'
+import { DAPCatalogSummary } from '@/components/DAPCatalogSummary'
+import type { Device } from '@/lib/types'
+import { api } from '@/lib/api'
+import type { Anon } from '@/lib/anonymity'
+import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { eventDate } from '@/lib/upstream-events'
+import type { ProtectionService } from '@/lib/protection-scopes'
+
+export type ProtectionSection = 'queue' | 'controls' | 'adblock' | 'protect' | 'scan'
+export type ProtectionView = {
+  dap_runtime_enabled?: boolean
+  external_scan?: ExternalScanView
+  queue?: { enabled?: boolean; mode?: string; discipline?: string; default_rules?: boolean; dscp_override?: boolean; upload_mbps?: number; download_mbps?: number; reported_rules?: number; wans?: QueueWAN[]; wans_omitted?: number }
+  controls: { id: string; label: string; runtime_enabled?: boolean; system_policy?: boolean }[]
+  safe_search?: { id: string; mode?: string }[]
+  adblock_mode?: string; family_mode?: string; active_protect_rules?: number
+  country_rules?: { country: string; rule_id?: string }[]
+  scan?: { last_completed?: number; latest?: { state?: string; started?: number; ended?: number; reported_hosts?: number; pending_hosts?: number; findings?: number; truncated?: boolean } }
+}
+type QueueWAN = { id: string; upload_enabled?: boolean; download_enabled?: boolean; upload_mbps?: number; download_mbps?: number }
+type ProtectionEnvelope = { status: { paired: boolean }; snapshot?: ProtectionView; refreshed_at?: string }
+
+const SECTIONS: { id: ProtectionSection; label: string }[] = [{ id: 'controls', label: 'Controls' }, { id: 'adblock', label: 'Ad block' }, { id: 'protect', label: 'Protect' }, { id: 'scan', label: 'Scan results' }]
+const TITLE: Record<ProtectionSection, string> = { queue: 'Smart Queue', controls: 'Controls', adblock: 'Ad block', protect: 'Protect', scan: 'Scan results' }
+const status = (value?: boolean) => value == null ? 'Unknown' : value ? 'On' : 'Off'
+const count = (value?: number) => value == null ? '—' : value.toLocaleString()
+const rate = (value?: number) => value == null ? '—' : `${value.toLocaleString()} Mbps`
+const mode = (value?: string) => value ? ({ adaptive: 'Adaptive', static: 'Static', fq_codel: 'FQ-CoDel', cake: 'CAKE', native: 'Native', cloud: 'Cloud', on: 'On', off: 'Off', strict: 'Strict', default: 'Default', moderate: 'Moderate', queued: 'Queued', scanning: 'Scanning', complete: 'Complete', stopped: 'Stopped' }[value] ?? 'Unknown') : 'Unknown'
+
+export function ProtectionWorkspace({ section: fixedSection, anon = null, timeZone, onRules, onEditQueue, onCreateQueue, onEditSafeSearch, onEditAdBlock, onEditQueueRule, onScopes, onRegions, onCategories, devices = [], deviceCatalogAvailable = false, deviceCatalogStale = false, onDevice }: { section?: ProtectionSection; anon?: Anon | null; timeZone?: string; onRules?: () => void; onEditQueue?: () => void; onCreateQueue?: () => void; onEditSafeSearch?: () => void; onEditAdBlock?: () => void; onEditQueueRule?: (id: string) => void; onScopes?: (service: ProtectionService) => void; onRegions?: () => void; onCategories?: () => void; devices?: Device[]; deviceCatalogAvailable?: boolean; deviceCatalogStale?: boolean; onDevice?: (mac: string, label: string) => void }) {
+  const [storedSection, setSection] = useNavigationViewState<ProtectionSection>('protection.section', 'controls')
+  const section = fixedSection ?? (SECTIONS.some(item => item.id === storedSection) ? storedSection : 'controls')
+  const [view, setView] = useState<ProtectionEnvelope | null>(null)
+  const [busy, setBusy] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const [unsupported, setUnsupported] = useState(false)
+  const [revision, setRevision] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    void (async () => {
+      setBusy(true); setFailed(false); setUnsupported(false)
+      try {
+        const response = await api('/v1/fw-app/protection', { signal: controller.signal })
+        if (response.status === 404) { if (!controller.signal.aborted) { setView(null); setUnsupported(true) }; return }
+        if (!response.ok) throw new Error('unavailable')
+        const next = await response.json() as ProtectionEnvelope
+        if (!controller.signal.aborted) setView(next)
+      } catch { if (!controller.signal.aborted) setFailed(true) }
+      finally { if (!controller.signal.aborted) setBusy(false) }
+    })()
+    return () => controller.abort()
+  }, [revision])
+  const shownTime = view?.refreshed_at ? Date.parse(view.refreshed_at) / 1000 : undefined
+  return <div className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">{TITLE[section]}</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Refresh</Button></div>
+    {!fixedSection ? <div className="flex flex-wrap gap-1" role="group" aria-label="Protection sections">{SECTIONS.map(item => <Button key={item.id} size="sm" variant={section === item.id ? 'secondary' : 'ghost'} aria-pressed={section === item.id} onClick={() => setSection(item.id)}>{item.label}</Button>)}</div> : null}
+    {fixedSection === 'queue' && onEditQueue ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onEditQueue}>Edit configuration</Button> : null}
+    {fixedSection === 'queue' && onCreateQueue ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onCreateQueue}>Add queue rule</Button> : null}
+    {section === 'controls' && onEditSafeSearch ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onEditSafeSearch}>Edit Safe Search preferences</Button> : null}
+    {section === 'adblock' && onEditAdBlock ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onEditAdBlock}>Edit filter mode</Button> : null}
+    {onScopes && (section === 'adblock' || section === 'controls') ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={() => onScopes(section === 'adblock' ? 'adblock' : 'safe_search')}>{section === 'adblock' ? 'Ad Block policy scopes' : 'Safe Search policy scopes'}</Button> : null}
+    {section === 'controls' && onCategories ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onCategories}>Category rules</Button> : null}
+    {section === 'controls' && onRegions ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onRegions}>Region rules</Button> : null}
+    {failed ? <p role="status" className="text-sm text-destructive">Settings could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
+    {view?.refreshed_at ? <p className="text-xs text-muted-foreground">Control snapshot · {eventDate(shownTime && anon ? anon.shiftTS(shownTime) : shownTime, timeZone)}</p> : null}
+    {busy && !view ? <ContentSkeleton label="Loading reported settings" /> : unsupported ? <p className="text-sm text-muted-foreground">These read-only settings are unavailable on this server.</p> : view?.snapshot ? <ProtectionContent view={view.snapshot} section={section} anon={anon} timeZone={timeZone} onRules={onRules} /> : <p className="text-sm text-muted-foreground">{view && !view.status.paired ? 'Pairing is unavailable for this connector.' : 'Reported settings are unavailable from the current source.'}</p>}
+    {section === 'protect' ? <DAPCatalogSummary devices={devices} available={deviceCatalogAvailable} stale={deviceCatalogStale} anon={anon} timeZone={timeZone} onDevice={onDevice} /> : null}
+    {section === 'queue' ? <QueueRulesPanel anon={anon} onEdit={onEditQueueRule} /> : null}
+  </div>
+}
+
+export function ProtectionContent({ view, section, anon = null, timeZone, onRules }: { view: ProtectionView; section: ProtectionSection; anon?: Anon | null; timeZone?: string; onRules?: () => void }) {
+  const at = (value?: number) => value ? eventDate(anon ? anon.shiftTS(value) : value, timeZone) : 'Unknown'
+  const adblock = view.controls.find(item => item.id === 'adblock')
+  if (section === 'queue') return <div className="space-y-3">
+    <p className="text-xs text-muted-foreground">Configured queue settings and bandwidth. These are not measured throughput or speed-test results.</p>
+    <Facts title="Global configuration" rows={[
+      ['State', status(view.queue?.enabled)], ['Mode', mode(view.queue?.mode)], ['Queue discipline', mode(view.queue?.discipline)],
+      ['Configured upload', rate(view.queue?.upload_mbps)], ['Configured download', rate(view.queue?.download_mbps)], ['Default QoS rules', status(view.queue?.default_rules)], ['DSCP override', status(view.queue?.dscp_override)], ['Reported QoS rules', count(view.queue?.reported_rules)],
+    ]} />
+    {view.queue?.wans?.length ? <Card className="min-w-0 gap-0 py-0"><CardContent className="divide-y px-0"><h2 className="px-4 py-3 text-sm font-medium">Explicit WAN overrides</h2>{view.queue.wans.map((wan, index) => <div key={wan.id} className="space-y-2 px-4 py-3 text-sm"><p className="min-w-0 font-medium [overflow-wrap:anywhere]">{anon ? `WAN ${index + 1}` : wan.id}</p><dl className="flex flex-wrap gap-x-6 gap-y-2">{[['Upload policy', status(wan.upload_enabled)], ['Download policy', status(wan.download_enabled)], ['Configured upload', rate(wan.upload_mbps)], ['Configured download', rate(wan.download_mbps)]].map(([label, value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd>{value}</dd></div>)}</dl></div>)}</CardContent></Card> : null}
+    <p className="text-xs text-muted-foreground">Effective WAN fallback, live shaping, rule priority, schedules and caps are not supplied by this view.{view.queue?.wans_omitted ? ` ${view.queue.wans_omitted} additional WAN overrides omitted.` : ''}</p>
+    {onRules ? <Button size="sm" variant="ghost" onClick={onRules}>Open Rules</Button> : null}
+  </div>
+  if (section === 'adblock') return <div className="space-y-3"><Facts title="Reported Ad Block settings" rows={[
+    ['Global service', status(adblock?.runtime_enabled)], ['System policy override', status(adblock?.system_policy)], ['Filter mode', mode(view.adblock_mode)],
+  ]} /><p className="text-xs text-muted-foreground">Global service and system policy are separate. Effective device, group and network scope is unavailable here; a global On state does not establish protection for a device.</p>{onRules ? <Button size="sm" variant="ghost" onClick={onRules}>Open Rules</Button> : null}</div>
+  if (section === 'protect') return <div className="space-y-3"><Facts title="Router engine" rows={[
+    ['Reported Active Protect rules', count(view.active_protect_rules)], ['Effective enforcement', 'Unavailable'], ['Engine mode', 'Unavailable'],
+  ]} /><Facts title="Device Active Protect runtime" rows={[["Global DAP feature", status(view.dap_runtime_enabled)]]} /><p className="text-xs text-muted-foreground">Reported rule count includes configured rules and does not establish active enforcement. The global DAP runtime feature is separate from device state and does not establish enforcement. Global DAP mode, MSP engine, optimizer and Firewalla AI state are unavailable from this source.</p></div>
+  if (section === 'scan') return <div className="space-y-3"><Facts title="Latest reported weak-password scan" rows={[
+    ['Last completed scan', at(view.scan?.last_completed)], ['Task state', mode(view.scan?.latest?.state)], ['Started', at(view.scan?.latest?.started)], ['Ended', at(view.scan?.latest?.ended)], ['Reported device results', count(view.scan?.latest?.reported_hosts)], ['Pending device results', count(view.scan?.latest?.pending_hosts)], ['Reported finding records', count(view.scan?.latest?.findings)], ['Source truncated', status(view.scan?.latest?.truncated)],
+  ]} /><p className="text-xs text-muted-foreground">Passive init metadata only; latest task and findings can be limited. Complete or zero finding records does not establish a clean vulnerability scan. Finding credentials are excluded. Device-port results are unavailable here.</p><PassiveExternalScan view={view.external_scan} anon={anon} timeZone={timeZone} /></div>
+  return <div className="space-y-3">
+    {view.controls.map(control => <Facts key={control.id} title={control.label} rows={[["Global service", status(control.runtime_enabled)], ["System policy override", status(control.system_policy)]]} />)}
+    <Facts title="Content filtering" rows={[["Configured backend", mode(view.family_mode)], ["Effective scope", 'Unavailable']]} />
+    <Facts title="Safe Search platforms" rows={view.safe_search?.length ? view.safe_search.map(platform => [({ google: 'Google', bing: 'Bing', duckduckgo: 'DuckDuckGo', youtube: 'YouTube', brave: 'Brave', startpage: 'Startpage' }[platform.id] ?? 'Platform'), mode(platform.mode)]) : [['Configuration', 'Unavailable']]} />
+    {view.country_rules?.length ? <Facts title="Reported country block rules" rows={view.country_rules.map((rule, index) => [anon ? `Rule ${index + 1}` : rule.rule_id ? `Rule ${rule.rule_id}` : `Rule ${index + 1}`, anon ? 'Region hidden' : rule.country])} /> : null}
+    <p className="text-xs text-muted-foreground">Reported global settings and policy overrides are separate. Effective inheritance, category scope, bypass prevention and lookalike/new-domain controls are unavailable here. Country rules may be disabled or scoped; this view does not claim global blocking.</p>
+    {onRules ? <Button size="sm" variant="ghost" onClick={onRules}>Open Rules</Button> : null}
+  </div>
+}
+
+function Facts({ title, rows }: { title: string; rows: [string, ReactNode][] }) {
+  return <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0"><h2 className="border-b px-4 py-3 text-sm font-medium">{title}</h2><dl className="divide-y">{rows.map(([label, value], index) => <div key={`${label}-${index}`} className="flex flex-wrap justify-between gap-x-5 gap-y-1 px-4 py-2 text-sm"><dt className="text-muted-foreground">{label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{value}</dd></div>)}</dl></CardContent></Card>
+}

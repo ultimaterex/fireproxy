@@ -84,6 +84,18 @@ func cloneRule(r Rule) Rule {
 	if r.Tags != nil {
 		out.Tags = append([]string(nil), r.Tags...)
 	}
+	for _, field := range []struct {
+		source *float64
+		target **float64
+	}{
+		{r.Priority, &out.Priority}, {r.RateLimitMbps, &out.RateLimitMbps},
+		{r.DurationSeconds, &out.DurationSeconds}, {r.ExpireSeconds, &out.ExpireSeconds},
+	} {
+		if field.source != nil {
+			value := *field.source
+			*field.target = &value
+		}
+	}
 	return out
 }
 

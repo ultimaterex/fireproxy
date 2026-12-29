@@ -58,12 +58,16 @@ func TestCreateRuleAllowBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	initRaw = createScopeFixture(t, initRaw)
 	var refreshes atomic.Int32
 	svc.SetFetchInit(func(ctx context.Context, creds Creds) (json.RawMessage, error) {
 		refreshes.Add(1)
 		return json.RawMessage(initRaw), nil
 	})
 	svc.SetSendFn(func(ctx context.Context, creds Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		if mtype == MTypeGet {
+			return ruleInventoryFixture(t, initRaw), nil
+		}
 		if mtype != MTypeCmd {
 			t.Fatalf("mtype %q", mtype)
 		}
@@ -209,10 +213,14 @@ func TestCreateRuleAllDevicesAndTag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	initRaw = createScopeFixture(t, initRaw)
 	svc.SetFetchInit(func(ctx context.Context, creds Creds) (json.RawMessage, error) {
 		return json.RawMessage(initRaw), nil
 	})
 	svc.SetSendFn(func(ctx context.Context, creds Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		if mtype == MTypeGet {
+			return ruleInventoryFixture(t, initRaw), nil
+		}
 		*sent = append(*sent, sentCmd{item: data["item"].(string), data: data, target: target})
 		return cmdFixtureResponseEnvelope(t, blockEnv), nil
 	})

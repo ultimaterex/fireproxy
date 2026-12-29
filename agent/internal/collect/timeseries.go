@@ -31,6 +31,10 @@ type tsHit struct {
 }
 
 func timedHits(r hashMGet, metric, gran string, count int, now time.Time) ([]tsHit, error) {
+	return readTimedHits(r, metric, gran, count, now, false)
+}
+
+func readTimedHits(r hashMGet, metric, gran string, count int, now time.Time, observedOnly bool) ([]tsHit, error) {
 	if r == nil || count <= 0 {
 		return nil, nil
 	}
@@ -80,10 +84,18 @@ func timedHits(r hashMGet, metric, gran string, count int, now time.Time) ([]tsH
 
 	out := make([]tsHit, 0, int((to-from)/duration)+1)
 	for ts := from; ts <= to; ts += duration {
+		if observedOnly {
+			if _, ok := got[ts]; !ok {
+				continue
+			}
+		}
 		out = append(out, tsHit{TS: ts, Value: got[ts]})
 	}
-	if len(out) > count {
-		out = out[len(out)-count:]
+	// Clamp by time, not number of observations: sparse data must not pull an
+	// earlier bucket into the requested window.
+	cutoff := to - int64(count-1)*duration
+	for len(out) > 0 && out[0].TS < cutoff {
+		out = out[1:]
 	}
 	return out, nil
 }

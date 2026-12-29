@@ -10,6 +10,8 @@ import { anonymitySalt, isAnonymityOn, subscribeAnonymity } from '@/lib/anonymit
 import { api } from '@/lib/api'
 import type { ControlEvent } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { eventDate } from '@/lib/upstream-events'
+import { alarmZone } from '@/lib/alarm-summary'
 
 const PAGE = 50
 const TABLE = 'fp-history-table grid w-full gap-x-3 divide-y'
@@ -23,7 +25,8 @@ const SCHEMES = ['', 'firewalla', 'unifi'] as const
 const ACTOR_KINDS = ['', 'user', 'system'] as const
 const RESULTS = ['', 'ok', '400', '409', 'busy', '502', 'error'] as const
 
-export function HistoryTab() {
+export function HistoryTab({ timeZone }: { timeZone?: string } = {}) {
+  const zone = alarmZone(timeZone)
   const [anonOn, setAnonOn] = useState(isAnonymityOn)
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
   const anon = useMemo(() => (anonOn ? createAnon(anonymitySalt()) : null), [anonOn])
@@ -141,7 +144,7 @@ export function HistoryTab() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <History className="size-5 text-muted-foreground" />
-        <h1 className="text-lg font-semibold tracking-tight">History</h1>
+        <h1 className="text-lg font-semibold tracking-tight">History</h1><span className="text-xs text-muted-foreground">{zone}</span>
         <div className="ml-auto">
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => void load()}>
             <RefreshCw className={cn('size-3.5', busy && 'animate-spin')} />
@@ -151,6 +154,7 @@ export function HistoryTab() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <p className="w-full text-xs text-muted-foreground">Actions recorded by FireProxy. Upstream Firewalla user and system events are unavailable.</p>
         {SCHEMES.map((id) => (
           <Chip key={id || 'all'} active={scheme === id} onClick={() => setScheme(id)}>
             {id || 'all'}
@@ -241,7 +245,7 @@ export function HistoryTab() {
                         setExpanded((m) => ({ ...m, [e.id]: !m[e.id] }))
                       }}
                     >
-                      <div className="tabular-nums text-muted-foreground">{fmtMs(e.ts)}</div>
+                      <div className="tabular-nums text-muted-foreground">{eventDate(e.ts / 1000, zone)}</div>
                       <div data-label="Scheme" className="text-muted-foreground">{e.scheme}</div>
                       <div data-label="Action" className="min-w-0 font-medium">{e.action}</div>
                       <div data-label="Actor" className="text-muted-foreground">
@@ -323,18 +327,6 @@ function fmtSnap(v: unknown): string {
   } catch {
     return String(v)
   }
-}
-
-function fmtMs(ts: number): string {
-  if (!ts) return '—'
-  return new Date(ts).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  })
 }
 
 function Chip({

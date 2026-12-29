@@ -166,6 +166,9 @@ func TestFWAppRoutes(t *testing.T) {
 	if startBody.Job.ID == "" {
 		t.Fatal("missing job id")
 	}
+	if startBody.Job.State != "queued" || startBody.Job.Result != nil || startBody.Job.Error != "" {
+		t.Fatalf("start response must remain the queued snapshot: %+v", startBody.Job)
+	}
 	var got fwapp.SpeedtestJob
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {

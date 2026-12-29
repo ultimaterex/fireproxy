@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 
+import { DeviceTrafficCard, DeviceProtectionSummary } from '@/components/DeviceActivity'
+import { ReportedDevicePorts } from '@/components/ReportedDevicePorts'
+import { protectionOverrideLabel, type ProtectionService } from '@/lib/protection-scopes'
+import { useNavigationViewState } from '@/lib/navigation-view-state'
 import { DeviceIcon } from '@/components/DeviceIcon'
 import { Flag } from '@/components/Flag'
 import { IndeterminateBar } from '@/components/IndeterminateBar'
@@ -27,10 +31,8 @@ import {
 } from '@/components/ui/table'
 import { api } from '@/lib/api'
 import {
-  dapLabel,
   deviceOnline,
   fmtBytes,
-  fmtCount,
   netLabel,
   preferredName,
 } from '@/lib/format'
@@ -80,6 +82,7 @@ export type DeviceDetailModel = {
   os?: string
   upload?: number
   download?: number
+  traffic_24h?: Device['traffic_24h']
   top_dests?: RankedFlow[]
   tx_kbps?: number
   rx_kbps?: number
@@ -90,6 +93,7 @@ export type DeviceDetailModel = {
   intf_uuid?: string
   tag_ids?: string[]
   dap?: Device['dap']
+  ports?: Device['ports']
 }
 
 export function deviceFromCatalog(
@@ -128,6 +132,7 @@ export function deviceFromCatalog(
     upload: cat.upload,
     download: cat.download,
     top_dests: cat.top_dests,
+    traffic_24h: cat.traffic_24h,
     tx_kbps: cat.tx_kbps || wifi?.tx_kbps,
     rx_kbps: cat.rx_kbps || wifi?.rx_kbps,
     ssid: cat.ssid || wifi?.ssid,
@@ -137,6 +142,7 @@ export function deviceFromCatalog(
     intf_uuid: cat.intf_uuid,
     tag_ids: cat.tag_ids,
     dap: cat.dap,
+    ports: cat.ports,
   }
 }
 
@@ -174,9 +180,12 @@ export function DeviceDetail({
   labelTag,
   unifi,
   domainSuffix,
+  trafficSource,
   onRenamed,
   onDNSUpdated,
   onGroupUpdated,
+  onOpenFlows,
+  onOpenProtectionScope,
 }: {
   device: DeviceDetailModel
   nowMs: number
@@ -187,11 +196,16 @@ export function DeviceDetail({
   tags?: Tag[]
   labelTag?: (id: string, preferType?: string) => string
   unifi?: ModuleInfo | null
+  trafficSource?: string
   domainSuffix?: string | null
   onRenamed?: (mac: string, name: string) => void
   onDNSUpdated?: (mac: string, hostname: string) => void
   onGroupUpdated?: (mac: string, tagIds: string[]) => void
+  onOpenFlows?: () => void
+  onOpenProtectionScope?: (service: ProtectionService) => void
 }) {
+  const [sectionValue, setSection] = useNavigationViewState('device.section', 'activity')
+  const section = ['protection', 'details'].includes(sectionValue) ? sectionValue : 'activity'
   const online = deviceOnline(
     { mac: device.mac, name: device.name, last_active_ts: device.last_active_ts },
     nowMs,
@@ -461,19 +475,8 @@ export function DeviceDetail({
     if (device.type) rows.push({ label: 'Type', value: device.type === 'nas&server' ? 'Server / NAS' : device.type === 'sensor&automation' ? 'Sensor / automation' : device.type.replace(/_/g, ' ') })
     if (device.os) rows.push({ label: 'OS', value: device.os })
     if (groupLabel && !controlReady) rows.push({ label: 'Group', value: groupLabel })
-    if (device.dap) {
-      rows.push({
-        label: 'DAP',
-        value: dapLabel(device.dap.status),
-        title: device.dap.reason || undefined,
-      })
-      rows.push({
-        label: 'Learned',
-        value: `${fmtCount(device.dap.learned)} / ${fmtCount(device.dap.trusted)} trusted / ${fmtCount(device.dap.blocked)} blocked`,
-      })
-    }
     return rows
-  }, [device, groupLabel, displayName])
+  }, [device, groupLabel, displayName, controlReady])
 
   const showDomainRow = controlReady || !!displayDomain
 
@@ -497,15 +500,6 @@ export function DeviceDetail({
     if (device.ipv6?.length) rows.push({ label: 'IPv6', value: device.ipv6.join(', ') })
     return rows
   }, [device, lan, port])
-
-  const traffic = useMemo(() => {
-    const rows: { label: string; value: string; title?: string }[] = []
-    if (device.download != null || device.upload != null) {
-      rows.push({ label: 'Download 24h', value: fmtBytes(device.download ?? 0) })
-      rows.push({ label: 'Upload 24h', value: fmtBytes(device.upload ?? 0) })
-    }
-    return rows
-  }, [device])
 
   return (
     <div className="space-y-4">
@@ -544,6 +538,7 @@ export function DeviceDetail({
         {renaming ? (
           <div className="space-y-3 border-t px-6 py-4">
             <Input
+              aria-label="Device name"
               value={draftName}
               onChange={(e) => setDraftName(e.target.value)}
               maxLength={64}
@@ -582,8 +577,13 @@ export function DeviceDetail({
         ? createPortal(<Toast message={toast} onDismiss={() => setToast(null)} />, document.body)
         : null}
 
-      <div className="grid min-w-0 gap-4 lg:grid-cols-2 [&_[data-slot=card]]:min-w-0">
-        <Card className="@container gap-0 py-0">
+      <DeviceTrafficCard showHistory={section === 'activity'} history={device.traffic_24h} upload={device.upload} download={device.download} periodKnown={trafficSource === 'agent'} />
+      {section === 'activity' && onOpenFlows ? <div><Button size="sm" variant="secondary" onClick={onOpenFlows}>Explore device flows</Button></div> : null}
+      <div className="grid grid-cols-3 gap-1 rounded-lg border p-1 sm:flex" role="group" aria-label="Device sections">
+        {(['activity', 'protection', 'details'] as const).map((tab) => <Button key={tab} type="button" className="min-w-0 text-xs transition-colors sm:text-sm" variant={section === tab ? 'secondary' : 'ghost'} size="sm" aria-pressed={section === tab} onClick={() => setSection(tab)}>{tab[0].toUpperCase() + tab.slice(1)}</Button>)}
+      </div>
+      <div className={cn('grid min-w-0 items-start gap-4 [&_[data-slot=card]]:min-w-0', section === 'activity' ? 'lg:grid-cols-[minmax(0,1.6fr)_minmax(16rem,1fr)]' : 'lg:grid-cols-2')}>
+        {section === 'details' ? (<Card className="@container gap-0 py-0">
           <CardHeader className={SECTION_HEADER}>
             <CardTitle className={SECTION_TITLE}>Identity</CardTitle>
           </CardHeader>
@@ -596,6 +596,7 @@ export function DeviceDetail({
                     <div className="flex flex-wrap items-center gap-2">
                       <div className="flex min-w-0 max-w-xs items-center gap-0.5 font-mono text-sm">
                         <Input
+                          aria-label="Device hostname"
                           className="h-8 min-w-0 flex-1"
                           value={draftDNS}
                           onChange={(e) => setDraftDNS(e.target.value)}
@@ -627,13 +628,13 @@ export function DeviceDetail({
                   ) : controlReady ? (
                     <button
                       type="button"
-                      className="break-all text-left font-medium hover:text-[#027BFF]"
+                      className="[overflow-wrap:anywhere] text-left font-medium hover:text-[#027BFF]"
                       onClick={startDNS}
                     >
                       {displayDomain ? formatLocalFQDN(displayDomain, suffix) : '—'}
                     </button>
                   ) : (
-                    <div className="break-all font-medium">
+                    <div className="[overflow-wrap:anywhere] font-medium">
                       {displayDomain ? formatLocalFQDN(displayDomain, suffix) : displayDomain}
                     </div>
                   )}
@@ -642,12 +643,12 @@ export function DeviceDetail({
             ) : null}
             <FactRows rows={identity} empty={!showDomainRow} />
           </CardContent>
-        </Card>
-
-        {controlReady && hostPol ? (
+        </Card>) : null}
+        {section === 'protection' && device.dap ? <DeviceProtectionSummary dap={device.dap} /> : null}
+        {section === 'protection' && controlReady && hostPol ? (
           <Card className="@container gap-0 py-0">
             <CardHeader className={SECTION_HEADER}>
-              <CardTitle className={SECTION_TITLE}>Policy</CardTitle>
+              <CardTitle className={SECTION_TITLE}>Device policy</CardTitle>
             </CardHeader>
             {polBusy ? <IndeterminateBar /> : null}
             <CardContent className="divide-y px-0">
@@ -655,6 +656,7 @@ export function DeviceDetail({
                 <div className="text-muted-foreground">Monitoring</div>
                 <div className="flex justify-end">
                   <Toggle
+                    aria-label="Monitoring"
                     checked={hostPol.monitor}
                     disabled={polBusy}
                     onCheckedChange={(v) => void setPolicy({ monitor: v })}
@@ -662,14 +664,14 @@ export function DeviceDetail({
                 </div>
               </div>
               <div className={ROW}>
-                <div className="text-muted-foreground">Adblock device override<div className="text-xs">{hostPol.adblock ? 'Enabled on this device' : 'Inherited or excluded; effective protection may differ'}</div></div>
+                <div className="text-muted-foreground">Ad Block device override<div className="text-xs">{protectionOverrideLabel(hostPol.adblock_state || (hostPol.adblock ? 'on' : 'unknown'))}</div></div>
                 <div className="flex justify-end">
-                  <Toggle
+                  {onOpenProtectionScope ? <Button size="sm" variant="secondary" disabled={polBusy} onClick={() => onOpenProtectionScope('adblock')}>Edit scope</Button> : <Toggle
                     aria-label={hostPol.adblock ? 'Adblock: use inherited policy' : 'Adblock: enable device override'}
                     checked={!!hostPol.adblock}
                     disabled={polBusy}
                     onCheckedChange={(v) => void setPolicy({ adblock: v })}
-                  />
+                  />}
                 </div>
               </div>
               <div className={ROW}>
@@ -687,6 +689,7 @@ export function DeviceDetail({
                 <div className="text-muted-foreground">Device Isolation</div>
                 <div className="flex justify-end">
                   <Toggle
+                    aria-label="Device isolation"
                     checked={hostPol.isolated}
                     disabled={polBusy}
                     onCheckedChange={(v) => {
@@ -705,6 +708,7 @@ export function DeviceDetail({
                 <div className="text-muted-foreground">Emergency Access</div>
                 <div className="flex justify-end">
                   <Toggle
+                    aria-label="Device emergency access"
                     checked={!!hostPol.emergency}
                     disabled={polBusy}
                     onCheckedChange={(v) => {
@@ -749,6 +753,7 @@ export function DeviceDetail({
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <Input
                     className="h-8 min-w-0 flex-1"
+                    aria-label="Device note"
                     value={draftNote}
                     onChange={(e) => setDraftNote(e.target.value)}
                     disabled={polBusy}
@@ -764,31 +769,20 @@ export function DeviceDetail({
             </CardContent>
           </Card>
         ) : null}
-
-        <Card className="@container gap-0 py-0">
+{section === 'details' ? (<Card className="@container gap-0 py-0">
           <CardHeader className={SECTION_HEADER}>
             <CardTitle className={SECTION_TITLE}>Link</CardTitle>
           </CardHeader>
           <CardContent className="divide-y px-0">
             <FactRows rows={link} />
           </CardContent>
-        </Card>
+        </Card>) : null}
 
-        {traffic.length > 0 ? (
-          <Card className="@container gap-0 py-0">
-            <CardHeader className={SECTION_HEADER}>
-              <CardTitle className={SECTION_TITLE}>Traffic</CardTitle>
-            </CardHeader>
-            <CardContent className="divide-y px-0">
-              <FactRows rows={traffic} />
-            </CardContent>
-          </Card>
-        ) : null}
-
-        {device.top_dests?.length ? (
-          <Card className="@container min-w-0 gap-0 py-0 lg:col-span-2">
+        {section === 'activity' && device.top_dests?.length ? (
+          <Card className="@container min-w-0 gap-0 py-0">
             <CardHeader className={SECTION_HEADER}>
               <CardTitle className={SECTION_TITLE}>Top destinations</CardTitle>
+              <p className="text-xs text-muted-foreground">Recent sample</p>
             </CardHeader>
             <CardContent className="px-0 pb-2">
               <div className="divide-y @min-[32rem]:hidden">
@@ -819,8 +813,8 @@ export function DeviceDetail({
                   {device.top_dests.map((t) => (
                     <TableRow key={t.id || t.name}>
                       <TableCell className="whitespace-normal font-mono [overflow-wrap:anywhere]">{t.name}</TableCell>
-                      <TableCell className="text-muted-foreground">
-                        <span className="inline-flex items-center gap-2">
+                      <TableCell className="whitespace-normal text-muted-foreground [overflow-wrap:anywhere]">
+                        <span className="inline-flex max-w-full flex-wrap items-center gap-1">
                           <Flag cc={t.country} />
                           {t.region || t.country || '—'}
                         </span>
@@ -839,6 +833,18 @@ export function DeviceDetail({
             </CardContent>
           </Card>
         ) : null}
+        {section === 'activity' ? <>
+          {!device.top_dests?.length ? <Card className="gap-0 py-0"><CardContent className="px-4 py-4 text-sm text-muted-foreground">No destination sample reported.</CardContent></Card> : null}
+          <div className="hidden min-w-0 space-y-4 lg:block">
+            <Card className="@container gap-0 py-0"><CardHeader className="px-4 pt-4 pb-2"><CardTitle className="text-sm font-medium">Device</CardTitle></CardHeader><CardContent className="px-0 pb-2"><FactRows rows={[...identity.slice(0, 3), ...link.filter((row) => row.label === 'Network' || row.label === 'Port')]} /><div className="px-4 pt-2"><Button size="xs" variant="ghost" onClick={() => setSection('details')}>All details</Button></div></CardContent></Card>
+            {device.dap ? <div className="space-y-1"><DeviceProtectionSummary dap={device.dap} /><Button size="xs" variant="ghost" onClick={() => setSection('protection')}>Open protection</Button></div> : null}
+          </div>
+        </> : null}
+        {section === 'protection' ? <>
+          {onOpenProtectionScope ? <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" disabled={!writesAllowed} onClick={() => onOpenProtectionScope('adblock')}>Ad Block scope</Button><Button size="sm" variant="secondary" disabled={!writesAllowed} onClick={() => onOpenProtectionScope('safe_search')}>Safe Search scope</Button></div> : null}
+          {device.ports ? <ReportedDevicePorts value={device.ports} /> : null}
+          {!device.dap && !device.ports && !(controlReady && hostPol) ? <p className="py-2 text-sm text-muted-foreground">No protection details reported.</p> : null}
+        </> : null}
       </div>
     </div>
   )
@@ -875,6 +881,7 @@ function applyPolicyPatchOptimistic(cur: FwAppHostPolicy, patch: HostPolicyPatch
     emergency,
     isolated: patch.isolation ?? cur.isolated,
     adblock: patch.adblock ?? cur.adblock,
+    adblock_state: patch.adblock == null ? cur.adblock_state : patch.adblock ? 'on' : 'inherit',
     family: patch.family ?? cur.family,
     note: patch.note ?? cur.note,
     tags: patch.tags ?? cur.tags,

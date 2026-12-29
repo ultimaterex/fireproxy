@@ -1,0 +1,47 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import { createAnon } from '@/lib/anonymity'
+import { ProtectionContent, type ProtectionView } from './ProtectionWorkspace'
+
+const view: ProtectionView = { controls: [{ id: 'adblock', label: 'Ad block', runtime_enabled: true, system_policy: false }], queue: { enabled: false, mode: 'adaptive', upload_mbps: 0, wans: [{ id: 'private-wan-id', upload_mbps: 200 }] }, scan: { latest: { state: 'complete', findings: 0, truncated: true } }, country_rules: [{ country: 'GB', rule_id: 'private-rule-id' }] }
+describe('read-only queue and protection posture', () => {
+  it('keeps global DAP runtime separate from engine mode and device counts', () => {
+    const html = renderToStaticMarkup(<ProtectionContent view={{ ...view, dap_runtime_enabled: false }} section="protect" />)
+    expect(html).toContain('Global DAP feature')
+    expect(html).toContain('>Off<')
+    expect(html).toContain('Engine mode')
+    expect(html).toContain('does not establish enforcement')
+    expect(html).not.toContain('Strict mode')
+  })
+  it('distinguishes configured zero from unknown settings and measured throughput', () => {
+    const html = renderToStaticMarkup(<ProtectionContent view={view} section="queue" />)
+    expect(html).toContain('0 Mbps')
+    expect(html).toContain('200 Mbps')
+    expect(html).toContain('Unknown')
+    expect(html).toContain('not measured throughput')
+    expect(html).not.toContain('<input')
+  })
+  it('keeps global service and system policy separate without effective-device claims', () => {
+    const html = renderToStaticMarkup(<ProtectionContent view={view} section="adblock" />)
+    expect(html).toContain('Global service')
+    expect(html).toContain('System policy override')
+    expect(html).toContain('>On<')
+    expect(html).toContain('>Off<')
+    expect(html.toLowerCase()).toContain('effective')
+  })
+  it('does not turn a complete zero-finding task into a clean scan', () => {
+    const html = renderToStaticMarkup(<ProtectionContent view={view} section="scan" />)
+    expect(html).toContain('>Complete<')
+    expect(html).toContain('Reported finding records')
+    expect(html).toContain('does not establish a clean')
+    expect(html).not.toContain('No vulnerabilities')
+  })
+  it('masks WAN and configured-country identifiers', () => {
+    const anon = createAnon('protection-synthetic-test')
+    expect(renderToStaticMarkup(<ProtectionContent view={view} section="queue" anon={anon} />)).not.toContain('private-wan-id')
+    const html = renderToStaticMarkup(<ProtectionContent view={view} section="controls" anon={anon} />)
+    expect(html).not.toContain('private-rule-id')
+    expect(html).not.toContain('>GB<')
+    expect(html).toContain('Region hidden')
+  })
+})

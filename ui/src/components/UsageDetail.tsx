@@ -1,0 +1,110 @@
+import { useEffect, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { api } from '@/lib/api'
+import type { Anon } from '@/lib/anonymity'
+import { fmtBytes } from '@/lib/format'
+import { useNavigationViewState } from '@/lib/navigation-view-state'
+import { eventDate } from '@/lib/upstream-events'
+import { displayedUsage, usageCoverage, usageCSV, type UsageView, type UsageWAN, type UsageHistoryView } from '@/lib/usage'
+
+export function UsageDetail({ anon, timeZone, onPlan }: { anon: Anon | null; timeZone?: string; onPlan?: () => void }) {
+  const [view, setView] = useState<UsageView | null>(null)
+  const [history, setHistory] = useState<UsageHistoryView | null>(null)
+  const [historyFailed, setHistoryFailed] = useState(false)
+  const [historyUnavailable, setHistoryUnavailable] = useState(false)
+  const [busy, setBusy] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const [unsupported, setUnsupported] = useState(false)
+  const [revision, setRevision] = useState(0)
+  const [id, setId] = useNavigationViewState('usage.wan', '')
+  const [cycle, setCycle] = useNavigationViewState('usage.cycle', 'current')
+  useEffect(() => {
+    const controller = new AbortController()
+    const current = async () => {
+      setBusy(true); setFailed(false); setUnsupported(false)
+      try {
+        const response = await api('/v1/fw-app/usage', { signal: controller.signal })
+        if (response.status === 404) { if (!controller.signal.aborted) { setUnsupported(true); setView(null) }; return }
+        if (!response.ok) throw new Error('unavailable')
+        const next = await response.json() as UsageView
+        if (!controller.signal.aborted) setView(next)
+      } catch { if (!controller.signal.aborted) setFailed(true) }
+    }
+    const historical = async () => {
+      setHistoryFailed(false); setHistoryUnavailable(false)
+      try {
+        const response = await api('/v1/fw-app/usage/history', { signal: controller.signal })
+        if (response.status === 404) { if (!controller.signal.aborted) { setHistory(null); setHistoryUnavailable(true) }; return }
+        if (!response.ok) throw new Error('unavailable')
+        const next = await response.json() as UsageHistoryView
+        if (!controller.signal.aborted) setHistory(next)
+      } catch { if (!controller.signal.aborted) setHistoryFailed(true) }
+    }
+    void Promise.allSettled([current(), historical()]).finally(() => { if (!controller.signal.aborted) setBusy(false) })
+    return () => controller.abort()
+  }, [revision])
+  const inventory = [...(view?.wans ?? [])]
+  for (const wan of history?.wans ?? []) if (!inventory.some(item => item.id === wan.id)) inventory.push({ id: wan.id, name: wan.name, points: [] })
+  const selected = Math.max(0, inventory.findIndex(wan => wan.id === id))
+  const selectedId = inventory[selected]?.id
+  const currentWAN = view?.wans.find(wan => wan.id === selectedId)
+  const stored = history?.wans.find(wan => wan.id === selectedId)
+  const cycles = stored?.cycles ?? []
+  const historical = cycle !== 'current'
+  const rawWAN = historical ? cycles.find(wan => String(wan.begin) === cycle) : currentWAN
+  const captured = historical ? history?.captured_at : view?.captured_at
+  const shown = displayedUsage({ wans: inventory, captured_at: captured ?? 0 }, anon)
+  const wan = rawWAN ? displayedUsage({ wans: [rawWAN], captured_at: captured ?? 0 }, anon).wans[0] : undefined
+  const shownCycles = displayedUsage({ wans: cycles, captured_at: captured ?? 0 }, anon).wans
+  const zone = timeZone || view?.timezone || history?.timezone || 'UTC'
+  return <div className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-lg font-semibold">WAN data usage</h1><Button size="sm" variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Refresh</Button></div>
+    {onPlan ? <Button size="sm" variant="secondary" disabled={!!anon} onClick={onPlan}>Billing plan</Button> : null}
+    {failed ? <p role="status" className="text-sm text-destructive">WAN usage could not be refreshed{view ? '; showing the previous response.' : '.'}</p> : null}
+    {historyFailed ? <p role="status" className="text-sm text-muted-foreground">Stored cycles could not be refreshed{history ? '; showing the previous response.' : '.'}</p> : null}
+    {historyUnavailable ? <p className="text-xs text-muted-foreground">Stored billing cycles are unavailable on this server.</p> : null}
+    {unsupported ? <p className="text-sm text-muted-foreground">Daily WAN usage is unavailable on this server.</p> : null}
+    {busy && !view && !history ? <p className="text-sm text-muted-foreground">Loading WAN usage…</p> : view || history ? <>
+      {shown.wans.length ? <div className="flex flex-wrap items-center justify-between gap-2">
+        {shown.wans.length > 1 ? <select aria-label="Usage WAN" value={selected} onChange={e => setId(inventory[Number(e.target.value)]!.id)} className="max-w-full rounded-md border bg-background px-2 py-1.5 text-sm">{shown.wans.map((item, index) => <option key={item.id} value={index}>{item.name || item.id}</option>)}</select> : <p className="text-sm font-medium [overflow-wrap:anywhere]">{shown.wans[0]?.name || shown.wans[0]?.id}</p>}
+        <select aria-label="Billing cycle" value={historical ? String(cycles.findIndex(item => String(item.begin) === cycle)) : 'current'} onChange={e => setCycle(e.target.value === 'current' ? 'current' : String(cycles[Number(e.target.value)]?.begin))} className="max-w-full rounded-md border bg-background px-2 py-1.5 text-sm">
+          <option value="current">Current cycle</option>{historical && !rawWAN ? <option value="-1" disabled>Selected stored cycle unavailable</option> : null}{shownCycles.map((item, index) => <option key={index} value={index}>Cycle starting {eventDate(item.begin, zone)}</option>)}
+        </select>
+        <Button size="sm" variant="ghost" disabled={!wan} onClick={() => {
+          if (!wan) return
+          const url = URL.createObjectURL(new Blob([usageCSV(wan, zone, shown.captured_at, historical)], { type: 'text/csv;charset=utf-8' }))
+          const link = document.createElement('a'); link.href = url; link.download = 'fireproxy-wan-usage.csv'; document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+        }}>Download CSV</Button>
+      </div> : <p className="text-sm text-muted-foreground">No WAN usage reported by the source.</p>}
+      {wan ? <UsageReport wan={wan} timezone={zone} captured={shown.captured_at} historical={historical} /> : <p className="text-sm text-muted-foreground">{historical ? 'Selected stored cycle is unavailable for this WAN.' : 'Current cycle is unavailable for this WAN.'}</p>}
+      {stored?.omitted ? <p className="text-xs text-muted-foreground">{stored.omitted} invalid historical records omitted.</p> : null}
+    </> : null}
+    <p className="text-xs text-muted-foreground">Current and retained billing cycles only. Missing cycles and historical end boundaries are not inferred. Data plan editing is unavailable.</p>
+  </div>
+}
+
+export function UsageReport({ wan, timezone, captured, historical = false }: { wan: UsageWAN; timezone: string; captured: number; historical?: boolean }) {
+  const coverage = usageCoverage(wan)
+  const maximum = Math.max(1, ...wan.points.flatMap(point => [point.upload ?? 0, point.download ?? 0]))
+  const total = wan.upload == null || wan.download == null ? undefined : wan.upload + wan.download
+  const label = (stamp?: number) => eventDate(stamp, timezone)
+  return <div className="space-y-3">
+    <p className="text-xs text-muted-foreground">{historical && wan.begin ? `Stored cycle starting ${label(wan.begin)} · end not reported` : wan.begin && wan.end && wan.end > wan.begin ? `${label(wan.begin)} – ${label(wan.end)}` : 'Billing period unavailable'} · {timezone}</p>
+    <Card className="min-w-0 gap-0 py-0"><CardContent className="flex flex-wrap gap-x-8 gap-y-3 px-4 py-3">{[['Upload', wan.upload], ['Download', wan.download], ['Total', total], ['Bucket average', coverage.average]].map(([name, value]) => <div key={name}><p className="font-mono text-xl tabular-nums">{fmtBytes(value as number | undefined)}</p><p className="text-xs text-muted-foreground">{name}</p></div>)}</CardContent></Card>
+    <Card className="min-w-0 gap-0 py-0"><CardContent className="space-y-3 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-medium">Reported day buckets</h2><span className="text-xs"><span className="text-chart-1">Upload</span> / <span className="text-chart-2">download</span> <span className="text-muted-foreground">· bytes</span></span></div>
+      {wan.points.length ? <>
+        <svg role="img" aria-label="Reported daily WAN traffic" viewBox="0 0 640 150" className="h-36 w-full" preserveAspectRatio="none">
+          {wan.points.map((point, index) => { const step = 640 / wan.points.length; return <g key={point.timestamp}><title>{`${label(point.timestamp)} · upload ${fmtBytes(point.upload)} · download ${fmtBytes(point.download)}`}</title>{(['upload', 'download'] as const).map((direction, offset) => point[direction] == null ? <line key={direction} x1={index * step + step * (0.2 + offset * 0.4)} x2={index * step + step * (0.2 + offset * 0.4)} y1={143} y2={149} stroke="currentColor" strokeDasharray="1 2" /> : <rect key={direction} x={index * step + step * (0.05 + offset * 0.45)} y={145 - (point[direction]! / maximum) * 140} width={step * 0.4} height={(point[direction]! / maximum) * 140} className={direction === 'upload' ? 'fill-chart-1' : 'fill-chart-2'} />)}</g> })}
+          <line x1={0} x2={640} y1={145} y2={145} stroke="currentColor" opacity={0.2} />
+        </svg>
+        <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground"><span>{label(wan.points[0]!.timestamp)}</span><span>{label(wan.points[wan.points.length - 1]!.timestamp)}</span></div>
+        <details className="text-xs"><summary className="cursor-pointer text-muted-foreground">Bucket values · {wan.points.length}</summary><ul className="divide-y pt-2">{wan.points.map(point => <li key={point.timestamp} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2"><span>{label(point.timestamp)}</span><span>↑ {fmtBytes(point.upload)} · ↓ {fmtBytes(point.download)}</span></li>)}</ul></details>
+      </> : <p className="text-sm text-muted-foreground">Daily buckets unavailable. Reported totals are shown above when supplied.</p>}
+      {coverage.mismatch ? <p className="text-xs text-amber-400">Returned bucket sums differ from reported totals.</p> : null}
+      <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Coverage and units</summary><p className="pt-1">Bucket timestamps and bytes are reported by the router. Missing values remain unknown. The router may zero-fill absent counters; zeros do not establish collection coverage. {historical ? 'Historical collection coverage is not supplied.' : 'The most recent bucket may be partial.'} Bucket average divides the sum by {wan.points.length} returned buckets only when both directions are present in every bucket.</p></details>
+    </CardContent></Card>
+    <p className="text-xs text-muted-foreground">Read {label(captured)}</p>
+  </div>
+}

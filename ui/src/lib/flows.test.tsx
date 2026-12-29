@@ -1,0 +1,32 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import { createAnon } from './anonymity'
+import { displayedFlows, flowHistogram, flowSampleTotals, type FlowRecord } from './flows'
+import { FlowDetails } from '@/tabs/FlowDetails'
+
+describe('flow observations', () => {
+  const rows: FlowRecord[] = [{ id: 'one', timestamp: 1700000000, outcome: 'observed', device: '02:00:00:00:00:01', device_ip: '192.0.2.1', peer: '203.0.113.1', peer_name: 'private.example', protocol: 'tcp', direction: 'in', upload: 0, download: 25, rule: 'synthetic-rule', reason: 'synthetic reason' }, { id: 'two', timestamp: 1700003600, outcome: 'blocked' }]
+  it('distinguishes returned bytes from rows without counters', () => {
+    expect(flowSampleTotals(rows)).toEqual({ rows: 2, blocked: 1, upload: 0, download: 25, uploadRows: 1, downloadRows: 1 })
+    expect(flowSampleTotals([rows[1]!]).upload).toBeUndefined()
+    expect(flowHistogram(rows).reduce((sum, bin) => sum + bin.count, 0)).toBe(2)
+  })
+  it('masks endpoint identities and free text without modifying source readings', () => {
+    const shown = displayedFlows(rows, createAnon('synthetic-flow-test'))
+    expect(shown[0]!.device_ip).not.toBe(rows[0]!.device_ip)
+    expect(shown[0]!.peer).not.toBe(rows[0]!.peer)
+    expect(shown[0]!.peer_name).toBe('Peer hidden')
+    expect(shown[0]!.rule).toBe('Rule hidden')
+    expect(shown[0]!.timestamp).not.toBe(rows[0]!.timestamp)
+    expect(shown[0]!.upload).toBe(0)
+    expect(rows[0]!.peer_name).toBe('private.example')
+  })
+  it('keeps audit bytes unavailable and direction explicitly reported', () => {
+    const html = renderToStaticMarkup(<FlowDetails scope="local" record={rows[1]!} timeZone="UTC" />)
+    expect(html).toContain('Router-observed local')
+    expect(html).toContain('Blocked observation')
+    expect(html).toContain('Reported direction')
+    expect(html).toContain('—')
+    expect(html).not.toContain('0 B')
+  })
+})

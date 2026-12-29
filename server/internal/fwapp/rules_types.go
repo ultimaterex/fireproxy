@@ -22,6 +22,13 @@ type Rule struct {
 	Notes            string      `json:"notes,omitempty"`
 	Direction        string      `json:"direction,omitempty"`
 	TrafficDirection string      `json:"trafficDirection,omitempty"`
+	Priority         *float64    `json:"priority,omitempty"`
+	QueueDiscipline  string      `json:"qdisc,omitempty"`
+	RateLimitMbps    *float64    `json:"rateLimitMbps,omitempty"`
+	CronTime         string      `json:"cronTime,omitempty"`
+	ScheduleTimezone string      `json:"scheduleTimezone,omitempty"`
+	DurationSeconds  *float64    `json:"durationSeconds,omitempty"`
+	ExpireSeconds    *float64    `json:"expireSeconds,omitempty"`
 	Disabled         bool        `json:"disabled"`
 	Scope            []string    `json:"scope,omitempty"`
 	Tags             []string    `json:"tags,omitempty"`

@@ -484,6 +484,8 @@ func (s *Service) StartSpeedtest(wanUUID, serverID string) (SpeedtestJob, Status
 	id := RandomID()
 	now := time.Now()
 	job := SpeedtestJob{ID: id, State: "queued", WanUUID: wanUUID, ServerID: serverID, updatedAt: now}
+	// Keep the response independent of the job mutated by the worker.
+	queuedResponse := job
 	s.mu.Lock()
 	if s.speedJobs == nil {
 		s.speedJobs = map[string]*SpeedtestJob{}
@@ -554,7 +556,7 @@ func (s *Service) StartSpeedtest(wanUUID, serverID string) (SpeedtestJob, Status
 		}
 	}(c, id, wanUUID, serverID)
 
-	return job, s.Status(), nil
+	return queuedResponse, s.Status(), nil
 }
 
 // SyncSpeedtestHistory pulls get internetSpeedtestResults and indexes server metadata.

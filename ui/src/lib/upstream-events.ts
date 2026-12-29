@@ -1,0 +1,34 @@
+import type { Anon } from './anonymity'
+
+export type UpstreamEvent = {
+  id: string; timestamp?: number; kind: string; target?: string; actor?: string
+  value?: number; previous?: number; success?: boolean
+}
+export type UpstreamEventsView = {
+  source: 'system' | 'activity'; begin: number; end: number; limit: number
+  events: UpstreamEvent[]; omitted?: number; coverage: 'bounded'
+}
+
+// Unknown event types/targets may contain private identifiers. Avoid free-text substitutions.
+export function displayedEvents(events: UpstreamEvent[], anon: Anon | null): UpstreamEvent[] {
+  return anon ? events.map(event => ({
+    ...event, timestamp: event.timestamp ? anon.shiftTS(event.timestamp) : undefined,
+    kind: 'Upstream event', target: event.target ? 'Object hidden' : undefined,
+    actor: event.actor ? 'Actor hidden' : undefined,
+  })) : events
+}
+
+export function eventDate(timestamp?: number, timeZone?: string): string {
+  if (!timestamp || !Number.isFinite(timestamp)) return 'Unknown time'
+  try {
+    return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium', timeZone: timeZone || 'UTC' }).format(new Date(timestamp * 1000))
+  } catch {
+    try { return new Date(timestamp * 1000).toISOString() } catch { return 'Unknown time' }
+  }
+}
+
+export function eventOutcome(event: UpstreamEvent): string {
+  if (event.success != null) return event.success ? 'Succeeded' : 'Failed'
+  if (event.value != null) return event.previous == null ? String(event.value) : `${event.previous} → ${event.value}`
+  return '—'
+}

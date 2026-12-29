@@ -43,6 +43,7 @@ import {
 import { anonymizeFwAppRules, createAnon } from '@/lib/anonymity'
 import { anonymitySalt, isAnonymityOn, subscribeAnonymity } from '@/lib/anonymity-on'
 import { api } from '@/lib/api'
+import type { CategoryControlsView } from '@/lib/category-controls'
 import { countries, countryLabel } from '@/lib/countries'
 import { preferredName } from '@/lib/format'
 import type {
@@ -60,6 +61,7 @@ import type {
   ViewMode,
 } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { qosRuleFacts, ruleDirectionLabel as directionLabel, ruleScheduleLabel as scheduleLabel } from '@/lib/rule-metadata'
 
 const SECTIONS: { id: FwAppRuleSection; label: string }[] = [
   { id: 'allow', label: 'Allow' },
@@ -188,20 +190,6 @@ function fmtHitBadge(r: FwAppRule): string {
   return when ? `${count} · ${when}` : count
 }
 
-function directionLabel(r: FwAppRule): string {
-  const dir = (r.trafficDirection || r.direction || '').toLowerCase()
-  if (dir === 'outbound' || dir === 'out') return 'Outbound only'
-  if (dir === 'inbound' || dir === 'in') return 'Inbound only'
-  if (dir === 'bidirection' || dir === 'both') return 'Both directions'
-  return 'Always'
-}
-
-function scheduleLabel(r: FwAppRule): string {
-  const raw = r.activatedTime?.trim()
-  if (!raw || isEpochish(raw)) return 'Always'
-  return raw
-}
-
 function fmtQuotaMinutes(mins?: number | null): string | null {
   if (mins == null || !Number.isFinite(mins) || mins <= 0) return null
   const h = Math.floor(mins / 60)
@@ -235,8 +223,8 @@ function metaLine(r: FwAppRule): string {
   }
   const direction = directionLabel(r)
   const schedule = scheduleLabel(r)
-  if (direction === 'Always') return schedule
-  if (schedule === 'Always') return direction
+  if (direction === 'Direction not reported') return schedule
+  if (schedule === 'Schedule not reported') return direction
   return `${direction} · ${schedule}`
 }
 
@@ -285,12 +273,18 @@ export function RulesTab({
   tags = [],
   labelTag,
   onOpenControl,
+  onEditQueueRule,
+  focusedRuleId,
+  onCloseFocusedRule,
 }: {
   mode: ViewMode
   devices?: Device[]
   tags?: Tag[]
   labelTag?: (id: string, preferType?: string) => string
   onOpenControl: () => void
+  onEditQueueRule?: (id: string) => void
+  focusedRuleId?: string
+  onCloseFocusedRule?: () => void
 }) {
   const [anonOn, setAnonOn] = useState(isAnonymityOn)
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
@@ -301,10 +295,17 @@ export function RulesTab({
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(true)
+  const [indexRule,setIndexRule]=useState<FwAppRule|null>(null)
+  const [indexBusy,setIndexBusy]=useState(false)
   const [scopeId, setScopeId] = useNavigationViewState<string | null>('rules.scopeId', null)
-  const [query, setQuery] = useNavigationViewState('rules.query', '')
+  const [privateQuery, setPrivateQuery] = useNavigationViewState('rules.query', '')
+  const [anonymousQuery, setAnonymousQuery] = useNavigationViewState('rules.anonymousQuery', '')
+  const query = anon ? anonymousQuery : privateQuery
+  const setQuery = anon ? setAnonymousQuery : setPrivateQuery
   const [sheet, setSheet] = useState<Sheet>(null)
-  const [selectedRule, setSelectedRule] = useState<FwAppRule | null>(null)
+  const [storedRuleId, setSelectedRuleId] = useNavigationViewState('rules.selectedRuleId', '')
+  const selectedRuleId = focusedRuleId ?? storedRuleId
+  const setSelectedRule = (rule: FwAppRule | null) => { if (focusedRuleId && !rule) onCloseFocusedRule?.(); else setSelectedRuleId(rule?.id || '') }
   const [addAction, setAddAction] = useState<(typeof CREATE_ACTIONS)[number]['id']>('allow')
   const noticeTimer = useRef<number | null>(null)
 
@@ -405,6 +406,20 @@ export function RulesTab({
     if (!data) return null
     return anon ? anonymizeFwAppRules(anon, data) : data
   }, [anon, data])
+  const regularRule = [...(show?.rules ?? []), ...(show?.dapRules ?? [])].find(rule => rule.id === selectedRuleId) ?? null
+  const inspectionOnly = !!focusedRuleId && !regularRule && !anon && indexRule?.id === focusedRuleId
+  const selectedRule = regularRule ?? (inspectionOnly ? indexRule : null)
+  useEffect(()=>{
+    const controller=new AbortController()
+    if(!focusedRuleId||anon||busy||!data||regularRule)return()=>controller.abort()
+    void(async()=>{setIndexBusy(true);setIndexRule(null);try{
+      const response=await api('/v1/fw-app/protection/categories',{signal:controller.signal})
+      if(!response.ok)throw new Error('unavailable')
+      const next=await response.json() as CategoryControlsView
+      if(!controller.signal.aborted)setIndexRule(next.rules.find(row=>row.rule.id===focusedRuleId)?.rule??null)
+    }catch{if(!controller.signal.aborted)setIndexRule(null)}finally{if(!controller.signal.aborted)setIndexBusy(false)}})()
+    return()=>controller.abort()
+  },[focusedRuleId,anon,busy,data,regularRule])
 
   const devicesByMac = useMemo(() => {
     const m = new Map<string, Device>()
@@ -821,12 +836,16 @@ export function RulesTab({
           }}
         />
       ) : null}
+      {focusedRuleId && !selectedRule && indexBusy ? <p role="status" className="text-sm text-muted-foreground">Reading active-index rule details…</p> : null}
+      {focusedRuleId && !selectedRule && !busy && !indexBusy ? <p role="status" className="text-sm text-muted-foreground">The selected rule is unavailable in this Rules response. <Button size="sm" variant="ghost" onClick={onCloseFocusedRule}>Back to category rules</Button></p> : null}
       {selectedRule ? (
         <RuleDetailSheet
           rule={selectedRule}
-          onLabel={displayOn(selectedRule)}
+          onLabel={inspectionOnly ? selectedRule.scopeLabel || 'Scope not fully identified' : displayOn(selectedRule)}
+          inspectionOnly={inspectionOnly}
           caps={caps}
           busy={busy}
+          onEditQueue={onEditQueueRule && !anon ? () => onEditQueueRule(selectedRule.id) : undefined}
           onClose={() => setSelectedRule(null)}
           onMutated={async () => {
             setSelectedRule(null)
@@ -1225,7 +1244,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="space-y-1.5">
       <p className="text-xs text-muted-foreground">{label}</p>
-      <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">{children}</div>
+      <div className="min-w-0 rounded-md border bg-muted/30 px-3 py-2 text-sm [overflow-wrap:anywhere]">{children}</div>
     </div>
   )
 }
@@ -1237,6 +1256,8 @@ function RuleDetailSheet({
   busy,
   onClose,
   onMutated,
+  onEditQueue,
+  inspectionOnly = false,
 }: {
   rule: FwAppRule
   onLabel: string
@@ -1244,13 +1265,15 @@ function RuleDetailSheet({
   busy: boolean
   onClose: () => void
   onMutated: () => Promise<void>
+  onEditQueue?: () => void
+  inspectionOnly?: boolean
 }) {
   const created = fmtTs(rule.timestamp)
   const activated = fmtTs(rule.activatedTime)
   const [err, setErr] = useState<string | null>(null)
   const [working, setWorking] = useState(false)
-  const canPause = !!caps['rule.pause'] && !rule.readOnly && rule.section !== 'timelimit' && rule.action !== 'screentime'
-  const canDelete = !!caps['rule.delete'] && !rule.readOnly && rule.section !== 'timelimit' && rule.action !== 'screentime'
+  const canPause = !!caps['rule.pause'] && !inspectionOnly && !rule.readOnly && rule.section !== 'timelimit' && rule.action !== 'screentime'
+  const canDelete = !!caps['rule.delete'] && !inspectionOnly && !rule.readOnly && rule.section !== 'timelimit' && rule.action !== 'screentime'
   const isTimelimit = rule.section === 'timelimit' || rule.action === 'screentime'
   const quotaLabel = fmtQuotaMinutes(rule.thresholdMinutes)
   const dayWindow = fmtDayWindow(rule.offsetSeconds)
@@ -1301,6 +1324,7 @@ function RuleDetailSheet({
   return (
     <SheetShell title="Rule Details" onClose={onClose}>
       <div className="space-y-4">
+        {inspectionOnly ? <p className="rounded-md border px-3 py-2 text-sm text-muted-foreground">This rule is reported by the active policy index but absent from the regular Rules response. These details are read-only; its device or group scope may be unresolved.</p> : null}
         {rule.readOnly ? (
           <div className="rounded-md bg-amber-600/90 px-3 py-2 text-sm text-white">
             This rule is read-only.
@@ -1321,8 +1345,11 @@ function RuleDetailSheet({
         {quotaLabel ? <Field label="Quota">{quotaLabel} / day</Field> : null}
         {dayWindow ? <Field label="Day window">from {dayWindow}</Field> : null}
         {!isTimelimit ? <Field label="Schedule">{scheduleLabel(rule)}</Field> : null}
+        {rule.cronTime ? <Field label="Scheduled duration">{rule.durationSeconds == null ? 'Unknown' : `${rule.durationSeconds.toLocaleString()} seconds`}</Field> : null}
+        {rule.cronTime && rule.expireSeconds != null ? <Field label="Reported expiry interval">{rule.expireSeconds.toLocaleString()} seconds from activation</Field> : null}
         {!isTimelimit ? <Field label="Direction">{directionLabel(rule)}</Field> : null}
-        <Field label="Hits">{fmtHitBadge(rule)}</Field>
+        {rule.action === 'qos' ? <div className="space-y-3 border-y py-3">{qosRuleFacts(rule).map(([label, value]) => <Field key={label} label={label}>{value}</Field>)}<p className="text-xs text-muted-foreground">Reported configuration only. Missing values are unknown; platform shaping and effective throughput are not verified.</p></div> : null}
+        <Field label="Hits">{inspectionOnly ? 'Not verified in this inspection' : fmtHitBadge(rule)}</Field>
         {rule.notes ? <Field label="Notes">{rule.notes}</Field> : null}
         <div className="space-y-1 text-xs text-muted-foreground">
           {created ? <p>Created: {created}</p> : null}
@@ -1331,8 +1358,9 @@ function RuleDetailSheet({
         </div>
         {err ? <p className="text-sm text-destructive">{err}</p> : null}
         <div className="flex flex-wrap justify-between gap-2 pt-1">
+          {rule.action === 'qos' && onEditQueue ? <Button type="button" size="sm" variant="secondary" disabled={working || busy || inspectionOnly || rule.readOnly} onClick={onEditQueue}>Edit queue settings</Button> : null}
           <div className="flex flex-wrap gap-2">
-            <Button
+            {!inspectionOnly ? <Button
               type="button"
               size="sm"
               variant="outline"
@@ -1341,7 +1369,7 @@ function RuleDetailSheet({
               onClick={() => void remove()}
             >
               {canDelete ? 'Delete' : 'Delete · soon'}
-            </Button>
+            </Button> : null}
             {canPause ? (
               <Button
                 type="button"

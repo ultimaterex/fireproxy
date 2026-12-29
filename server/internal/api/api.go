@@ -14,6 +14,7 @@ import (
 	"fireproxy/server/internal/agentpkg"
 	"fireproxy/server/internal/controlhist"
 	"fireproxy/server/internal/enroll"
+	"fireproxy/server/internal/flowcache"
 	"fireproxy/server/internal/fwapp"
 	"fireproxy/server/internal/geo"
 	"fireproxy/server/internal/loghub"
@@ -26,6 +27,9 @@ import (
 
 // Server wires HTTP routes.
 type Server struct {
+	FlowSource        FlowSnapshotSource
+	FlowSnapshots     *flowcache.Store
+	flowSnapshotMu    sync.Mutex
 	Store             *store.MemoryStore
 	CatalogStore      *store.CatalogStore
 	Modules           *modules.Registry
@@ -61,6 +65,11 @@ func (s *Server) tplinkPrefs() *tplink.PrefsStore {
 }
 
 func (s *Server) Routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/agent/flows/capabilities", s.getFlowSnapshotCapabilities)
+	mux.HandleFunc("GET /v1/agent/flows/snapshot", s.captureFlowSnapshot)
+	mux.HandleFunc("GET /v1/flows/snapshots/{snapshot}", s.getFlowSnapshotPage)
+	mux.HandleFunc("GET /v1/flows/snapshots/{snapshot}/all", s.getFlowSnapshotAll)
+	mux.HandleFunc("GET /v1/flows/snapshots/{snapshot}/records/{record}", s.getFlowSnapshotRecord)
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("GET /v1/metrics/latest", s.latest)
 	mux.HandleFunc("GET /v1/metrics/stream", s.metricsStream)
@@ -89,6 +98,44 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/tplink/settings", s.getTPLinkSettings)
 	mux.HandleFunc("PUT /v1/tplink/settings", s.putTPLinkSettings)
 	mux.HandleFunc("GET /v1/fw-app/status", s.getFWAppStatus)
+	mux.HandleFunc("GET /v1/fw-app/access", s.getFWAppAccess)
+	mux.HandleFunc("GET /v1/fw-app/events", s.getFWAppEvents)
+	mux.HandleFunc("GET /v1/fw-app/flows", s.getFWAppFlows)
+	mux.HandleFunc("GET /v1/fw-app/usage", s.getFWAppUsage)
+	mux.HandleFunc("GET /v1/fw-app/usage/history", s.getFWAppUsageHistory)
+	mux.HandleFunc("GET /v1/fw-app/services", s.getFWAppNetworkServices)
+	mux.HandleFunc("GET /v1/fw-app/services/doh/resolvers", s.getFWAppDoHResolvers)
+	mux.HandleFunc("PATCH /v1/fw-app/services/doh/resolvers", s.patchFWAppDoHResolvers)
+	mux.HandleFunc("GET /v1/fw-app/ddns", s.getFWAppDDNS)
+	mux.HandleFunc("GET /v1/fw-app/protection", s.getFWAppProtection)
+	mux.HandleFunc("GET /v1/fw-app/queue/config", s.getFWAppQueueConfig)
+	mux.HandleFunc("PATCH /v1/fw-app/queue/config", s.patchFWAppQueueConfig)
+	mux.HandleFunc("GET /v1/fw-app/protection/safe-search/config", s.getFWAppSafeSearchConfig)
+	mux.HandleFunc("PATCH /v1/fw-app/protection/safe-search/config", s.patchFWAppSafeSearchConfig)
+	mux.HandleFunc("GET /v1/fw-app/protection/adblock/config", s.getFWAppAdBlockConfig)
+	mux.HandleFunc("PATCH /v1/fw-app/protection/adblock/config", s.patchFWAppAdBlockConfig)
+	mux.HandleFunc("GET /v1/fw-app/ddns/config", s.getFWAppDDNSConfig)
+	mux.HandleFunc("PATCH /v1/fw-app/ddns/config", s.patchFWAppDDNSConfig)
+	mux.HandleFunc("GET /v1/fw-app/usage/feature", s.getFWAppUsageFeature)
+	mux.HandleFunc("PATCH /v1/fw-app/usage/feature", s.patchFWAppUsageFeature)
+	mux.HandleFunc("GET /v1/fw-app/usage/plan", s.getFWAppUsagePlan)
+	mux.HandleFunc("PATCH /v1/fw-app/usage/plan", s.patchFWAppUsagePlan)
+	mux.HandleFunc("GET /v1/fw-app/queue/rules/{id}/config", s.getFWAppQueueRuleConfig)
+	mux.HandleFunc("PATCH /v1/fw-app/queue/rules/{id}/config", s.patchFWAppQueueRuleConfig)
+	mux.HandleFunc("GET /v1/fw-app/services/dns/records", s.getFWAppDNSRecords)
+	mux.HandleFunc("PATCH /v1/fw-app/services/dns/records", s.patchFWAppDNSRecords)
+	mux.HandleFunc("DELETE /v1/fw-app/services/dns/records/{id}", s.deleteFWAppDNSRecord)
+	mux.HandleFunc("GET /v1/fw-app/services/dns/create", s.getFWAppDNSCreation)
+	mux.HandleFunc("POST /v1/fw-app/services/dns/create", s.postFWAppDNSCreate)
+	mux.HandleFunc("GET /v1/fw-app/protection/scopes", s.getFWAppProtectionScopes)
+	mux.HandleFunc("PATCH /v1/fw-app/protection/scopes", s.patchFWAppProtectionScope)
+	mux.HandleFunc("GET /v1/fw-app/protection/regions", s.getFWAppRegions)
+	mux.HandleFunc("GET /v1/fw-app/protection/categories", s.getFWAppCategoryControls)
+	mux.HandleFunc("GET /v1/fw-app/protection/categories/rules/{id}/config", s.getFWAppCategoryRuleConfig)
+	mux.HandleFunc("PATCH /v1/fw-app/protection/categories/rules/{id}/config", s.patchFWAppCategoryRuleConfig)
+	mux.HandleFunc("GET /v1/fw-app/queue/create", s.getFWAppQueueCreation)
+	mux.HandleFunc("POST /v1/fw-app/queue/create", s.postFWAppQueueCreate)
+	mux.HandleFunc("POST /v1/fw-app/protection/regions", s.postFWAppRegion)
 	mux.HandleFunc("POST /v1/fw-app/pair", s.postFWAppPair)
 	mux.HandleFunc("POST /v1/fw-app/ping", s.postFWAppPing)
 	mux.HandleFunc("POST /v1/fw-app/wol", s.postFWAppWOL)

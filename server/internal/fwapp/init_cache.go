@@ -58,6 +58,14 @@ func (c *ObservatoryCache) Clear() {
 
 func cloneObservatorySnapshot(in ObservatorySnapshot) ObservatorySnapshot {
 	out := in
+	out.Services = cloneNetworkServicesView(in.Services)
+	out.DDNS = cloneDDNSView(in.DDNS)
+	out.Protection = cloneProtectionView(in.Protection)
+	if in.Access != nil {
+		access := *in.Access
+		access.Clients = append([]AccessClient{}, in.Access.Clients...)
+		out.Access = &access
+	}
 	out.WGPeers = append([]InitWGPeer(nil), in.WGPeers...)
 	out.AWGPeers = append([]InitWGPeer(nil), in.AWGPeers...)
 	out.WGClients = append([]InitWGClient(nil), in.WGClients...)
@@ -162,6 +170,39 @@ func cloneObservatoryDevice(d inventory.Device) inventory.Device {
 		out.UserTagIDs = append([]string(nil), d.UserTagIDs...)
 	}
 	out.TopDests = cloneRankedFlows(d.TopDests)
+	out.Ports = inventory.CloneDevicePorts(d.Ports)
+	if d.Traffic24h != nil {
+		history := *d.Traffic24h
+		copyCount := func(value *int64) *int64 {
+			if value == nil {
+				return nil
+			}
+			copied := *value
+			return &copied
+		}
+		history.Upload = copyCount(history.Upload)
+		history.Download = copyCount(history.Download)
+		history.Points = append([]inventory.DeviceTrafficPoint(nil), history.Points...)
+		for i := range history.Points {
+			history.Points[i].Upload = copyCount(history.Points[i].Upload)
+			history.Points[i].Download = copyCount(history.Points[i].Download)
+		}
+		out.Traffic24h = &history
+	}
+	if d.DAP != nil {
+		dap := *d.DAP
+		if d.DAP.UpdatedAt != nil {
+			value := *d.DAP.UpdatedAt
+			dap.UpdatedAt = &value
+		}
+		if dap.CountCoverage != nil {
+			dap.CountCoverage = map[string]bool{}
+			for key, value := range d.DAP.CountCoverage {
+				dap.CountCoverage[key] = value
+			}
+		}
+		out.DAP = &dap
+	}
 	return out
 }
 

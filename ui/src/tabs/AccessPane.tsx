@@ -1,0 +1,88 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { api } from '@/lib/api'
+import { isAnonymityOn, subscribeAnonymity } from '@/lib/anonymity-on'
+import type { FwAppStatus } from '@/lib/types'
+
+export type AccessClient = { id: string; name?: string; identity?: string; last_visit?: number; paired_at?: number; self?: boolean }
+type AccessView = { status: FwAppStatus; inventory?: { clients: AccessClient[]; omitted?: number }; refreshed_at?: string }
+
+export function AccessPane() {
+  const [status, setStatus] = useState<FwAppStatus | null>(null)
+  const [view, setView] = useState<AccessView | null>(null)
+  const [busy, setBusy] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const [anonymous, setAnonymous] = useState(isAnonymityOn)
+  useEffect(() => subscribeAnonymity(() => setAnonymous(isAnonymityOn())), [])
+  const load = useCallback(async () => {
+    setBusy(true)
+    setFailed(false)
+    try {
+      const inventory = await api('/v1/fw-app/access')
+      if (inventory.ok) {
+        const result = await inventory.json() as AccessView
+        setView(result)
+        setStatus(result.status)
+        return
+      }
+      if (inventory.status !== 404) throw new Error('inventory unavailable')
+      const response = await api('/v1/fw-app/status')
+      if (!response.ok) throw new Error('status unavailable')
+      setStatus(await response.json() as FwAppStatus)
+      setView(null)
+    } catch {
+      setFailed(true)
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+  useEffect(() => { void load() }, [load])
+  return <div className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-sm text-muted-foreground">{view?.inventory ? 'Paired apps reported by the router. Membership may be cached.' : 'Other paired apps and phones are unavailable from this source.'}</p>
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => void load()}>Refresh</Button>
+    </div>
+    {failed ? <p role="status" className="text-sm text-destructive">Connector status could not be refreshed{status ? '; showing the previous response.' : '.'}</p> : null}
+    {status ? <ConnectorStatus status={status} anonymous={anonymous} /> : <p className="text-sm text-muted-foreground">{busy ? 'Loading connector…' : 'Connector status unavailable'}</p>}
+    {view?.inventory ? <PairedClients clients={view.inventory.clients} anonymous={anonymous} refreshedAt={view.refreshed_at} omitted={view.inventory.omitted} /> : null}
+  </div>
+}
+
+export function PairedClients({ clients, anonymous, refreshedAt, omitted }: { clients: AccessClient[]; anonymous: boolean; refreshedAt?: string; omitted?: number }) {
+  const date = (seconds?: number) => !seconds || !Number.isFinite(seconds) || !Number.isFinite(new Date(seconds * 1000).getTime()) ? '—' : anonymous ? 'Hidden' : new Date(seconds * 1000).toLocaleString()
+  const ordered = [...clients].sort((a, b) => Number(!!b.self) - Number(!!a.self) || a.id.localeCompare(b.id))
+  return <Card className="min-w-0 gap-0 py-0"><CardContent className="px-0">
+    <div className="flex flex-wrap items-baseline justify-between gap-2 border-b px-4 py-3"><h2 className="text-sm font-medium">Reported paired apps · {clients.length}</h2>{refreshedAt ? <span className="text-xs text-muted-foreground">Snapshot {date(Date.parse(refreshedAt) / 1000)}</span> : null}</div>
+    {clients.length ? <ul className="divide-y">{ordered.map(client => <li key={client.id} className="space-y-2 px-4 py-3 text-sm [overflow-wrap:anywhere]">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><span className="font-medium">{anonymous ? 'Paired app' : client.name || 'Unnamed app'}</span>{client.self ? <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">This installation</span> : null}</div>
+      <p className="text-xs text-muted-foreground">{anonymous ? 'Identity hidden' : client.id}{client.identity ? ` · ${anonymous ? 'user@example.com' : client.identity}` : ''}</p>
+      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs"><div className="flex flex-wrap gap-x-2"><dt className="text-muted-foreground">Last visit</dt><dd>{date(client.last_visit)}</dd></div><div className="flex flex-wrap gap-x-2"><dt className="text-muted-foreground">Last paired</dt><dd>{date(client.paired_at)}</dd></div></dl>
+    </li>)}</ul> : <p className="px-4 py-3 text-sm text-muted-foreground">{omitted ? 'No readable paired app records in this snapshot.' : 'No paired apps reported in this snapshot.'}</p>}
+    <p className="border-t px-4 py-3 text-xs text-muted-foreground">Last visit records app requests, not continuous presence.{!clients.some(client => client.self) ? ' This connector was not identified in the reported inventory.' : ''}{omitted ? ` ${omitted} duplicate or invalid records omitted.` : ''}</p>
+  </CardContent></Card>
+}
+
+// This endpoint describes this installation directly. Never identify a client by its display name.
+export function ConnectorStatus({ status, anonymous }: { status: FwAppStatus; anonymous: boolean }) {
+  const connection = status.state === 'lan-ok' ? 'LAN OK' : status.state === 'lan-down' ? 'LAN down' : status.state === 'error' ? 'Unavailable' : 'Not checked'
+  const rows = [
+    { label: 'Local pairing', value: status.paired ? 'Paired' : status.state === 'unpaired' ? 'Not paired' : 'Unavailable' },
+    { label: 'Last connection check', value: connection },
+    ...(status.paired && status.device_name ? [{ label: 'Display name', value: anonymous ? 'Connector' : status.device_name }] : []),
+    ...(status.paired && status.email ? [{ label: 'Account', value: anonymous ? 'user@example.com' : status.email }] : []),
+    ...(status.paired && status.box_ip ? [{ label: 'Box IP', value: anonymous ? 'Hidden' : status.box_ip }] : []),
+  ]
+  return <Card className="min-w-0 gap-0 py-0">
+    <CardContent className="px-0">
+      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
+        <h2 className="text-sm font-medium">FireProxy connector</h2>
+        <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">This installation</span>
+      </div>
+      <dl className="divide-y">{rows.map(row => <div key={row.label} className="flex flex-wrap justify-between gap-x-5 gap-y-1 px-4 py-2 text-sm">
+        <dt className="text-muted-foreground">{row.label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{row.value}</dd>
+      </div>)}</dl>
+      <p className="border-t px-4 py-3 text-xs text-muted-foreground">Local pairing status only. Connection status reflects the last connection check.</p>
+    </CardContent>
+  </Card>
+}

@@ -12,6 +12,6 @@ export function countries(): Country[] {
 
 export function countryLabel(id: string): string {
   const cc = id.trim().toUpperCase()
-  if (cc.length !== 2) return id
+  if (!/^[A-Z]{2}$/.test(cc)) return id
   return new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) || cc
 }

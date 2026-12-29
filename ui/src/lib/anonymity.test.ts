@@ -29,6 +29,17 @@ import {
 import type { VPNInventory } from './types'
 
 describe('entity identity across routes', () => {
+  it('shifts every device traffic timestamp without modifying readings or fetched data', () => {
+    const a = createAnon('device-traffic-test-salt')
+    const device = { mac: '02:00:00:00:00:01', name: 'Synthetic device', traffic_24h: { begin: 1700000000, end: 1700003600, upload: 0, points: [{ ts: 1700000000, upload: 0 }, { ts: 1700003600, download: 40 }] } }
+    const masked = anonymizeDevices(a, [device])[0]!.traffic_24h!
+    expect(masked.begin).toBe(a.shiftTS(device.traffic_24h.begin))
+    expect(masked.end).toBe(a.shiftTS(device.traffic_24h.end))
+    expect(masked.points[0].ts).toBe(a.shiftTS(device.traffic_24h.points[0].ts))
+    expect(masked.points[0].upload).toBe(0)
+    expect(masked.points[0].download).toBeUndefined()
+    expect(device.traffic_24h.points[0].ts).toBe(1700000000)
+  })
   it('omits unstructured agent errors and unknown event kinds while preserving source data', () => {
     const rows = [{ id: 1, ts: 1700000000, kind: 'update_failed', detail: 'PRIVATE endpoint user@example.test' }, { id: 2, ts: 1700000001, kind: 'PRIVATE custom kind' }]
     const masked = anonymizeAgentEvents(A(), rows)

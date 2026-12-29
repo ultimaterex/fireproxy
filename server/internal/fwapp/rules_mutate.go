@@ -36,8 +36,14 @@ type createApply struct {
 
 // CreateRule sends policy:create (allow/block only), then RefreshRules.
 func (s *Service) CreateRule(ctx context.Context, req CreateRuleRequest) (Rule, error) {
+	allowBlockCreationMutation.Lock()
+	defer allowBlockCreationMutation.Unlock()
 	var zero Rule
 	apply, err := normalizeCreateRule(req)
+	if err != nil {
+		return zero, err
+	}
+	preflight, err := s.preflightRuleCreate(ctx, req, apply)
 	if err != nil {
 		return zero, err
 	}
@@ -59,19 +65,33 @@ func (s *Service) CreateRule(ctx context.Context, req CreateRuleRequest) (Rule, 
 	if name := strings.TrimSpace(req.Name); name != "" {
 		value["_name"] = name
 	}
-	raw, err := s.sendCmd(ctx, map[string]any{
-		"item":  "policy:create",
-		"value": value,
-	})
+	s.mu.Lock()
+	if preflight.generation != s.pairGeneration {
+		s.mu.Unlock()
+		return zero, ErrNotPaired
+	}
+	creds, paired, loadErr := s.vault.Load()
+	if loadErr != nil || !paired || creds.SymKey == "" {
+		s.mu.Unlock()
+		return zero, ErrNotPaired
+	}
+	raw, err := s.send(ctx, creds, MTypeCmd, map[string]any{"item": "policy:create", "value": value}, "0.0.0.0")
+	s.mu.Unlock()
 	if err != nil {
-		return zero, err
+		return zero, ErrRuleCreateUncertain
 	}
 	rule, err := parsePolicyCmdRule(raw)
-	if err != nil {
-		return zero, err
+	if err != nil || !queueRuleID.MatchString(rule.ID) || preflight.existingIDs[rule.ID] {
+		return zero, ErrRuleCreateUncertain
 	}
 	if _, err := s.RefreshRules(ctx); err != nil {
-		return zero, err
+		return zero, ErrRuleCreateUncertain
+	}
+	s.mu.Lock()
+	changed := preflight.generation != s.pairGeneration
+	s.mu.Unlock()
+	if changed {
+		return zero, ErrRuleCreateUncertain
 	}
 	return rule, nil
 }
@@ -178,6 +198,9 @@ func normalizeCreateRule(req CreateRuleRequest) (createApply, error) {
 		} else {
 			direction = "bidirection"
 		}
+	}
+	if direction != "inbound" && direction != "outbound" && direction != "bidirection" {
+		return zero, fmt.Errorf("invalid connection direction")
 	}
 	return createApply{
 		Type:      typ,

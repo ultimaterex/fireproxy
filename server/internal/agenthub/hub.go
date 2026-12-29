@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"fireproxy/pkg/agentws"
+	"fireproxy/pkg/flowread"
 	"fireproxy/server/internal/agentpkg"
 	"fireproxy/server/internal/auth"
 	"fireproxy/server/internal/loghub"
@@ -22,13 +23,14 @@ const catalogWait = 90 * time.Second
 
 // AgentInfo is last-known agent presence.
 type AgentInfo struct {
-	Online     bool   `json:"online"`
-	Host       string `json:"host,omitempty"`
-	Version    string `json:"version,omitempty"`
-	SelfUpdate bool   `json:"self_update,omitempty"`
-	Arch       string `json:"arch,omitempty"`
-	SHA256     string `json:"sha256,omitempty"`
-	LastSeen   int64  `json:"last_seen,omitempty"`
+	FlowSnapshotV1 bool   `json:"flow_snapshot_v1,omitempty"`
+	Online         bool   `json:"online"`
+	Host           string `json:"host,omitempty"`
+	Version        string `json:"version,omitempty"`
+	SelfUpdate     bool   `json:"self_update,omitempty"`
+	Arch           string `json:"arch,omitempty"`
+	SHA256         string `json:"sha256,omitempty"`
+	LastSeen       int64  `json:"last_seen,omitempty"`
 }
 
 // Hub manages one agent WebSocket and log ingest.
@@ -53,8 +55,11 @@ type Hub struct {
 	fetchMu   sync.Mutex
 	fetchWait chan fetchResult
 
-	catalogMu   sync.Mutex
-	catalogWait chan string
+	catalogMu            sync.Mutex
+	catalogWait          chan string
+	flowMu               sync.Mutex
+	flowPending          *flowPending
+	connectionGeneration uint64
 }
 
 type fetchResult struct {
@@ -104,6 +109,9 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		_ = h.conn.Close()
 	}
 	h.conn = c
+	h.connectionGeneration++
+	h.info.FlowSnapshotV1 = false
+	c.SetReadLimit(flowread.MaxTransportBytes)
 	h.online = true
 	h.info.Online = true
 	h.info.LastSeen = time.Now().Unix()
@@ -123,6 +131,7 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 			_ = h.Persist.SetAgentLastOfflineTS(time.Now().Unix())
 		}
 		_ = c.Close()
+		h.failFlow(c)
 		h.failFetch("agent_offline")
 		h.failCatalog("agent_offline")
 	}()
@@ -137,8 +146,12 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		switch env.Type {
+		case agentws.TypeFlowResult:
+			if env.FlowResult != nil {
+				h.acceptFlow(c, env.FlowResult)
+			}
 		case agentws.TypeHello:
-			h.onHello(env.Hello)
+			h.onHello(c, env.Hello)
 		case agentws.TypeHeartbeat:
 			h.mu.Lock()
 			h.info.LastSeen = time.Now().Unix()
@@ -188,8 +201,13 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Hub) onHello(hello *agentws.Hello) {
+func (h *Hub) onHello(c *websocket.Conn, hello *agentws.Hello) {
 	h.mu.Lock()
+	if h.conn != c {
+		h.mu.Unlock()
+		return
+	}
+	h.info.FlowSnapshotV1 = hello != nil && hello.FlowSnapshotV1
 	h.info.LastSeen = time.Now().Unix()
 	if hello != nil {
 		h.info.Host = hello.Host

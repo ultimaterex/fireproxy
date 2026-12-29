@@ -237,7 +237,7 @@ func TestFWAppRulesMutationsNotImplemented(t *testing.T) {
 
 func TestFWAppRulesCreatePauseDelete(t *testing.T) {
 	svc := fwAppTestPair(t, nil)
-	initRaw := readFWAppRulesFixture(t)
+	initRaw := createAPIScopeFixture(t, readFWAppRulesFixture(t))
 	allowResp := readFWAppCmdFixture(t, "create_allow.cmd.json")
 	disableResp := readFWAppCmdFixture(t, "disable.cmd.json")
 	deleteResp := readFWAppCmdFixture(t, "delete.cmd.json")
@@ -246,6 +246,14 @@ func TestFWAppRulesCreatePauseDelete(t *testing.T) {
 		return json.RawMessage(initRaw), nil
 	})
 	svc.SetSendFn(func(ctx context.Context, creds fwapp.Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		if mtype == fwapp.MTypeGet {
+			var root map[string]json.RawMessage
+			_ = json.Unmarshal(initRaw, &root)
+			var rows []json.RawMessage
+			_ = json.Unmarshal(root["policyRules"], &rows)
+			raw, _ := json.Marshal(map[string]any{"code": 200, "data": map[string]any{"policies": rows, "number": len(rows)}})
+			return raw, nil
+		}
 		item, _ := data["item"].(string)
 		switch item {
 		case "policy:create":
@@ -313,12 +321,20 @@ func TestFWAppRulesCreatePauseDelete(t *testing.T) {
 
 func TestFWAppRulesCreateAllDevicesHistoryTarget(t *testing.T) {
 	svc := fwAppTestPair(t, nil)
-	initRaw := readFWAppRulesFixture(t)
+	initRaw := createAPIScopeFixture(t, readFWAppRulesFixture(t))
 	allowResp := readFWAppCmdFixture(t, "create_allow.cmd.json")
 	svc.SetFetchInit(func(ctx context.Context, creds fwapp.Creds) (json.RawMessage, error) {
 		return json.RawMessage(initRaw), nil
 	})
 	svc.SetSendFn(func(ctx context.Context, creds fwapp.Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		if mtype == fwapp.MTypeGet {
+			var root map[string]json.RawMessage
+			_ = json.Unmarshal(initRaw, &root)
+			var rows []json.RawMessage
+			_ = json.Unmarshal(root["policyRules"], &rows)
+			raw, _ := json.Marshal(map[string]any{"code": 200, "data": map[string]any{"policies": rows, "number": len(rows)}})
+			return raw, nil
+		}
 		var env map[string]any
 		if err := json.Unmarshal(allowResp, &env); err != nil {
 			t.Fatal(err)
@@ -497,4 +513,41 @@ func readFWAppCmdFixture(t *testing.T, name string) json.RawMessage {
 		t.Fatal(err)
 	}
 	return env.Response
+}
+
+func createAPIScopeFixture(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	var root map[string]any
+	if err := json.Unmarshal(raw, &root); err != nil {
+		t.Fatal(err)
+	}
+	hosts, _ := root["hosts"].([]any)
+	root["hosts"] = append(hosts, map[string]any{"mac": "50:BA:02:CA:D4:8A", "name": "Synthetic create client", "policy": map[string]any{}})
+	encoded, err := json.Marshal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}
+
+func TestFWAppRulesCreateDuplicateIsConflictWithoutMutation(t *testing.T) {
+	svc := fwAppTestPair(t, nil)
+	svc.SetFetchInit(func(context.Context, fwapp.Creds) (json.RawMessage, error) {
+		return json.RawMessage(`{"policyRules":[{"pid":"42","action":"block","type":"category","target":"porn","disabled":"1","notes":"PRIVATE_NOTE"}],"policy":{}}`), nil
+	})
+	calls := 0
+	svc.SetSendFn(func(_ context.Context, _ fwapp.Creds, mtype string, _ map[string]any, _ string) (json.RawMessage, error) {
+		if mtype == fwapp.MTypeGet {
+			return json.RawMessage(`{"code":200,"data":{"policies":[{"pid":"42","action":"block","type":"category","target":"porn","disabled":"1","notes":"PRIVATE_NOTE"}],"number":1}}`), nil
+		}
+		calls++
+		t.Fatal("paused duplicate reached router")
+		return nil, nil
+	})
+	_, mux, _ := fwAppHistServer(t, svc, nil)
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/fw-app/rules", strings.NewReader(`{"action":"block","type":"category","target":"porn","scope":[]}`)))
+	if rr.Code != 409 || calls != 0 || !strings.Contains(rr.Body.String(), "matching rule already exists") || strings.Contains(rr.Body.String(), "PRIVATE_NOTE") {
+		t.Fatal("unsafe duplicate response", rr.Code, rr.Body.String())
+	}
 }

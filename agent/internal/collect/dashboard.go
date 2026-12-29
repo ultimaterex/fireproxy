@@ -485,10 +485,41 @@ func (c *Collector) attachDeviceTraffic(now time.Time, devs []inventory.Device) 
 		if mac == "" {
 			continue
 		}
-		up, _ := timedHits(c.Redis, "upload:"+mac, granHour, 24, now)
-		down, _ := timedHits(c.Redis, "download:"+mac, granHour, 24, now)
+		up, upErr := readTimedHits(c.Redis, "upload:"+mac, granHour, 24, now, true)
+		down, downErr := readTimedHits(c.Redis, "download:"+mac, granHour, 24, now, true)
 		devs[i].Upload = sumHits(up)
 		devs[i].Download = sumHits(down)
+		if upErr != nil || downErr != nil || len(up)+len(down) == 0 {
+			continue
+		}
+		endHour := roundTime(hourSec, now.Unix())
+		history := &inventory.DeviceTraffic{Begin: endHour - 23*hourSec, End: now.Unix()}
+		upByTS, downByTS := map[int64]int64{}, map[int64]int64{}
+		for _, hit := range up {
+			upByTS[hit.TS] = hit.Value
+		}
+		for _, hit := range down {
+			downByTS[hit.TS] = hit.Value
+		}
+		if len(up) > 0 {
+			value := devs[i].Upload
+			history.Upload = &value
+		}
+		if len(down) > 0 {
+			value := devs[i].Download
+			history.Download = &value
+		}
+		for ts := history.Begin; ts <= endHour; ts += hourSec {
+			point := inventory.DeviceTrafficPoint{TS: ts}
+			if value, ok := upByTS[ts]; ok {
+				point.Upload = &value
+			}
+			if value, ok := downByTS[ts]; ok {
+				point.Download = &value
+			}
+			history.Points = append(history.Points, point)
+		}
+		devs[i].Traffic24h = history
 	}
 }
 

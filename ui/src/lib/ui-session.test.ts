@@ -13,6 +13,36 @@ function storage(raw: string | null = null) {
 }
 
 describe('reload UI session', () => {
+  it('restores category metadata under its original filtered list', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'protection' }, { kind: 'category-controls', label: 'Category rules' }, { kind: 'category-config', id: '42', label: 'Category metadata' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+  })
+  it('retains a device and its nested flow explorer on reload', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'devices' }, { kind: 'device', mac: '02:00:00:00:00:01', label: 'Test' }, { kind: 'device-flows', mac: '02:00:00:00:00:01', label: 'Device flows' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+  })
+  it('restores frozen flow details only with a valid snapshot identity', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'flows' }, { kind: 'flow', provider: 'agent-snapshot', snapshotID: 'b'.repeat(32), id: 'a'.repeat(64), scope: 'network', outcome: 'all', device: '', begin: 1700000000000, end: 1700000900000, label: 'Flow observation' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+    storage(encodeUiSession({ ...session, stack: [{ kind: 'tab', tab: 'flows' }, { ...session.stack[1], snapshotID: '../wrong' }] }))
+    expect(readUiSession().stack).toEqual([{ kind: 'tab', tab: 'metrics' }])
+  })
+  it('restores upstream event details using a bounded opaque identity', () => {
+    storage()
+    const session = readUiSession()
+    session.stack = [{ kind: 'tab', tab: 'events' }, { kind: 'upstream-event', id: 'a'.repeat(64), source: 'activity', begin: 1700000000000, end: 1700086400000, label: 'Event' }]
+    writeUiSession(session)
+    expect(readUiSession().stack).toEqual(session.stack)
+  })
   it('round-trips list preferences including collapsed group Sets', () => {
     const states = new Map([['devices', new Map<string, unknown>([
       ['devices.sort', { key: 'download', dir: 'desc' }], ['devices.collapsed', new Set(['LAN'])],

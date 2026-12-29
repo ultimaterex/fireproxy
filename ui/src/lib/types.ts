@@ -129,8 +129,10 @@ export type Device = {
   user_tag_ids?: string[]
   upload?: number
   download?: number
+  traffic_24h?: DeviceTraffic
   top_dests?: RankedFlow[]
   dap?: DAP
+  ports?: DevicePorts
   hostname?: string
   os?: string
   tx_kbps?: number
@@ -142,12 +144,19 @@ export type Device = {
 }
 
 export type DAP = {
+  updated_at?: number
+  count_coverage?: Partial<Record<'learned' | 'trusted' | 'blocked', boolean>>
   status: string
   reason?: string
   learned: number
   trusted: number
   blocked: number
 }
+
+export type DevicePorts = { observed_at?: number; protocols: { protocol: 'tcp' | 'udp'; ports: number[]; omitted?: number; invalid?: number }[]; invalid_protocols?: number }
+
+export type DeviceTrafficPoint = { ts: number; upload?: number; download?: number }
+export type DeviceTraffic = { begin: number; end: number; upload?: number; download?: number; points: DeviceTrafficPoint[] }
 
 export type NetIface = {
   name: string
@@ -357,6 +366,13 @@ export type FwAppRule = {
   notes?: string
   direction?: string
   trafficDirection?: string
+  priority?: number
+  qdisc?: string
+  rateLimitMbps?: number
+  cronTime?: string
+  scheduleTimezone?: string
+  durationSeconds?: number
+  expireSeconds?: number
   disabled: boolean
   scope?: string[]
   tags?: string[]
@@ -433,6 +449,7 @@ export type FwAppHostPolicy = {
   isolated: boolean
   emergency?: boolean
   adblock?: boolean
+  adblock_state?: string
   family?: boolean
   note?: string
   tags?: string[]
@@ -647,6 +664,9 @@ export type Tab =
   | 'wireless'
   | 'audit'
   | 'history'
+  | 'events'
+  | 'flows'
+  | 'protection'
   | 'devices'
   | 'alarms'
   | 'rules'

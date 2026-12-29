@@ -14,6 +14,10 @@ import (
 // ObservatorySnapshot is typed observatory data extracted from fw-app init.
 // Ranked flow slices stay empty when systemFlows has no ranked rows.
 type ObservatorySnapshot struct {
+	Services           *NetworkServicesView
+	DDNS               *DDNSView
+	Protection         *ProtectionView
+	Access             *AccessInventory
 	AlarmCount         int64
 	PendingAlarmCount  int64
 	ArchivedAlarmCount int64
@@ -106,6 +110,10 @@ func ParseInitObservatory(raw []byte) (ObservatorySnapshot, error) {
 	}
 	wanNames := wanNameIndex(root.NetworkConfig, root.LatestAllStateEvents, root.NetworkProfiles)
 	out := ObservatorySnapshot{
+		Services:           ParseNetworkServices(data),
+		DDNS:               ParseDDNS(data),
+		Protection:         parseProtectionInit(data),
+		Access:             parseAccessMembers(root.EMembers),
 		AlarmCount:         int64(root.ActiveAlarmCount),
 		PendingAlarmCount:  int64(root.PendingAlarmCount),
 		ArchivedAlarmCount: int64(root.ArchivedAlarmCount),
@@ -143,6 +151,7 @@ func ParseInitObservatory(raw []byte) (ObservatorySnapshot, error) {
 }
 
 type initObservatoryRoot struct {
+	EMembers                  json.RawMessage               `json:"eMembers"`
 	ActiveAlarmCount          flexFloat                     `json:"activeAlarmCount"`
 	PendingAlarmCount         flexFloat                     `json:"pendingAlarmCount"`
 	ArchivedAlarmCount        flexFloat                     `json:"archivedAlarmCount"`
@@ -235,6 +244,8 @@ type rawObsHost struct {
 	LocalDomain string          `json:"localDomain"`
 	FlowSummary *rawFlowSummary `json:"flowsummary"`
 	Detect      json.RawMessage `json:"detect"`
+	OpenPorts   json.RawMessage `json:"openports"`
+	Policy      json.RawMessage `json:"policy"`
 }
 
 type rawFlowSummary struct {
@@ -578,6 +589,10 @@ func parseInitDevices(hosts []rawObsHost) []inventory.Device {
 		dev.TagIDs = flexIDList(h.Tags)
 		dev.DeviceTagIDs = flexIDList(h.DeviceTags)
 		dev.UserTagIDs = flexIDList(h.UserTags)
+		dev.Ports = inventory.ParseDevicePorts(h.OpenPorts)
+		if policy := protectionObject(h.Policy); policy != nil {
+			dev.DAP = inventory.ParseDAP(policy["dap"])
+		}
 		if h.FlowSummary != nil {
 			// inbytes = download into the host; outbytes = upload from the host.
 			dev.Download = int64(h.FlowSummary.InBytes)

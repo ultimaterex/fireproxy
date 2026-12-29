@@ -100,7 +100,25 @@ import { LegacyTab, type LegacyPage } from '@/tabs/LegacyTab'
 import { alarmTypeLabel } from '@/lib/alarm-presentation'
 import { AlarmsTab } from '@/tabs/AlarmsTab'
 import { MetricsTab } from '@/tabs/MetricsTab'
+import { UsageDetail } from '@/components/UsageDetail'
+import { UsagePlanEditor } from '@/tabs/UsagePlanEditor'
 import { NetworkTab } from '@/tabs/NetworkTab'
+import { NetworkServicesDetail } from '@/tabs/NetworkServicesDetail'
+import { DNSRecordsEditor } from '@/tabs/DNSRecordsEditor'
+import { DDNSDetail } from '@/tabs/DDNSDetail'
+import { DDNSConfigEditor } from '@/tabs/DDNSConfigEditor'
+import { DoHResolverEditor } from '@/tabs/DoHResolverEditor'
+import { QueueConfigEditor } from '@/tabs/QueueConfigEditor'
+import { QueueRuleEditor } from '@/tabs/QueueRuleEditor'
+import { SafeSearchConfigEditor } from '@/tabs/SafeSearchConfigEditor'
+import { AdBlockConfigEditor } from '@/tabs/AdBlockConfigEditor'
+import { ProtectionWorkspace } from '@/tabs/ProtectionWorkspace'
+import { ProtectionScopesEditor } from '@/tabs/ProtectionScopesEditor'
+import { RegionControls } from '@/tabs/RegionControls'
+import { CategoryRuleEditor } from '@/tabs/CategoryRuleEditor'
+import { CategoryControls } from '@/tabs/CategoryControls'
+import { QueueRuleCreate } from '@/tabs/QueueRuleCreate'
+import { DNSRecordCreate } from '@/tabs/DNSRecordCreate'
 import { ContentSkeleton } from '@/components/Skeleton'
 import { RulesTab } from '@/tabs/RulesTab'
 import { SettingsTab } from '@/tabs/SettingsTab'
@@ -108,6 +126,8 @@ import { TopologyTab } from '@/tabs/TopologyTab'
 import { WirelessTab, WirelessAPDetail, WirelessNetworkDetail, apLabel, netKey, clientLabel } from '@/tabs/WirelessTab'
 import { AuditTab, type AuditFocus, type AuditSectionId } from '@/tabs/AuditTab'
 import { HistoryTab } from '@/tabs/HistoryTab'
+import { EventsTab } from '@/tabs/EventsTab'
+import { FlowsTab } from '@/tabs/FlowsTab'
 import { LogsTab } from '@/tabs/LogsTab'
 import {
   countUnsnoozedOffline,
@@ -1115,7 +1135,7 @@ function App() {
         <main
           className={cn(
             'mx-auto w-full px-5 py-5',
-            tab === 'topology' ? 'w-max min-w-full' : 'max-w-[1480px]',
+            tab === 'topology' ? 'min-w-full' : 'max-w-[1480px]',
           )}
         >
           <NavigationViewStateContext.Provider key={navigationViewKey} value={navigationViewState}>
@@ -1131,10 +1151,35 @@ function App() {
             <ContentSkeleton label="Loading…" variant={['metrics', 'inventory', 'topology'].includes(tab) ? 'cards' : 'rows'} />
           ) : findLast(stack, 'settings-module') ? (
             <SettingsTab openModule="unifi-sync" onOpenModule={(id) => { if (id == null) setStack((frames) => frames.slice(0, -1)) }} />
+          ) : stack[stack.length - 1]!.kind === 'dns-create' ? (
+            <DNSRecordCreate anon={anon} onCreated={id => setStack(frames => [...frames.slice(0, -1), { kind: 'dns-record', id, label: 'Created DNS rule' }])} />
+          ) : stack[stack.length - 1]!.kind === 'queue-create' ? (
+            <QueueRuleCreate anon={anon} onCreated={id => setStack(frames => [...frames.slice(0, -1), { kind: 'queue-rule', id, label: 'Created queue rule' }])} />
+          ) : stack[stack.length - 1]!.kind === 'category-config' ? (
+            <CategoryRuleEditor id={findLast(stack, 'category-config')!.id} anon={anon} timeZone={showBox?.timezone} />
+          ) : stack[stack.length - 1]!.kind === 'category-controls' ? (
+            <CategoryControls anon={anon} onEdit={id => setStack(frames => pushFrame(frames, { kind: 'category-config', id, label: 'Category metadata' }))} onRule={id => setStack(frames => pushFrame(frames, { kind: 'category-rule', id, label: 'Category rule' }))} />
+          ) : stack[stack.length - 1]!.kind === 'category-rule' ? (
+            <RulesTab mode={modes.rules} devices={showDevices} tags={showTags} labelTag={labelTag} focusedRuleId={findLast(stack, 'category-rule')!.id} onCloseFocusedRule={() => setStack(frames => frames.slice(0, -1))} onOpenControl={() => { setSettingsOpen('fw-app'); selectTab('settings') }} />
+          ) : stack[stack.length - 1]!.kind === 'region-controls' ? (
+            <RegionControls anon={anon} onRules={() => selectTab('rules')} />
+          ) : stack[stack.length - 1]!.kind === 'protection-scopes' || stack[stack.length - 1]!.kind === 'protection-scope' ? (
+            <ProtectionScopesEditor anon={anon} service={stack[stack.length - 1]!.kind === 'protection-scopes' ? findLast(stack, 'protection-scopes')!.service : findLast(stack, 'protection-scope')!.service}
+              selected={stack[stack.length - 1]!.kind === 'protection-scope' ? findLast(stack, 'protection-scope') : undefined}
+              onSelect={selection => setStack(frames => pushFrame(frames, { kind: 'protection-scope', ...selection, label: 'Scope override' }))}
+              onBack={() => setStack(frames => frames.slice(0, -1))} />
+          ) : findLast(stack, 'device-flows') && ['device-flows', 'flow'].includes(stack[stack.length - 1]!.kind) ? (
+            <FlowsTab anon={anon} timeZone={showBox?.timezone} devices={devices}
+              initialDevice={findLast(stack, 'device-flows')!.mac}
+              selected={stack[stack.length - 1]!.kind === 'flow' ? findLast(stack, 'flow') : undefined}
+              onOpen={selection => setStack(frames => pushFrame(frames, { kind: 'flow', ...selection, label: 'Flow observation' }))} />
           ) : selectedDevice ? (
             <DeviceDetail
+              trafficSource={devicesProv.source}
               writesAllowed={!anonOn}
               device={selectedDevice}
+              onOpenFlows={() => setStack(frames => pushFrame(frames, { kind: 'device-flows', mac: selectedDeviceMac!, label: 'Device flows' }))}
+              onOpenProtectionScope={service => setStack(frames => pushFrame(frames, { kind: 'protection-scope', service, scopeKind: 'device', id: selectedDeviceMac!.toUpperCase(), label: service === 'adblock' ? 'Ad Block override' : 'Safe Search override' }))}
               nowMs={showNowMs}
               lan={
                 selectedDevice.intf_uuid
@@ -1239,7 +1284,9 @@ function App() {
             />
           ) : (
             <>
-          {tab === 'metrics' && (
+          {tab === 'metrics' && findLast(stack, 'usage-plan') && <UsagePlanEditor anon={anon} />}
+          {tab === 'metrics' && findLast(stack, 'usage') && !findLast(stack, 'usage-plan') && <UsageDetail anon={anon} timeZone={showBox?.timezone} onPlan={() => setStack(frames => pushFrame(frames, { kind: 'usage-plan', label: 'Billing plan' }))} />}
+          {tab === 'metrics' && !findLast(stack, 'usage') && (
             <MetricsTab
               liveInitial={view}
               liveNetwork={showNetwork}
@@ -1252,6 +1299,7 @@ function App() {
               onOpenDevices={() => selectTab('devices')}
               onOpenRules={() => selectTab('rules')}
               onOpenAlarms={() => selectTab('alarms')}
+              onOpenUsage={() => setStack(frames => pushFrame(frames, { kind: 'usage', label: 'WAN data usage' }))}
               onSelectDevice={(mac, label) => openDevice(mac, label)}
               onSelectRegion={(cc, label) => openRegion(cc, label)}
               onDashboard={setDashboard}
@@ -1287,7 +1335,15 @@ function App() {
             />
           )}
 
-          {tab === 'network' && (
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'services' && <NetworkServicesDetail anon={anon} onFeatures={() => { selectTab('settings'); setSettingsOpen('features-dns') }} onResolvers={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'doh-resolvers', label: 'DoH resolvers' }))} onRecords={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'dns-records', label: 'Custom DNS records' }))} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'dns-records' && <DNSRecordsEditor anon={anon} selectedID={findLast(stack, 'dns-record')?.id} onCreate={() => setStack(frames => pushFrame(frames, { kind: 'dns-create', label: 'Create DNS rule' }))} onSelect={id => setStack(frames => pushFrame(frames, { kind: 'dns-record', id, label: 'DNS record' }))} onBack={() => setStack(frames => frames.slice(0, -1))} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'doh-resolvers' && <DoHResolverEditor anon={anon} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns' && <DDNSDetail anon={anon} onEdit={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'ddns-editor', label: 'DDNS configuration' }))} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'ddns-editor' && <DDNSConfigEditor anon={anon} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'queue' && !findLast(stack, 'queue-rule') && <ProtectionWorkspace section="queue" anon={anon} timeZone={showBox?.timezone} onRules={() => selectTab('rules')} onEditQueue={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'queue-editor', label: 'Queue configuration' }))} onEditQueueRule={id => setStack(frames => pushFrame(frames, { kind: 'queue-rule', id, label: 'Queue rule' }))} onCreateQueue={() => setStack(frames => pushFrame(frames, { kind: 'queue-create', label: 'Create queue rule' }))} />}
+          {findLast(stack, 'queue-rule') && <QueueRuleEditor id={findLast(stack, 'queue-rule')!.id} anon={anon} timeZone={showBox?.timezone} />}
+          {tab === 'network' && findLast(stack, 'network-detail')?.section === 'queue-editor' && <QueueConfigEditor anon={anon} />}
+          {tab === 'network' && !findLast(stack, 'network-detail') && (
             <NetworkTab
               network={showNetwork}
               networkState={networkState}
@@ -1301,6 +1357,7 @@ function App() {
               virtWans={showVirtWans}
               nowMs={nowMs}
               onSelectLan={goDevicesLan}
+              onOpenSettings={section => setStack(frames => pushFrame(frames, { kind: 'network-detail', section, label: section === 'services' ? 'Services' : section === 'queue' ? 'Smart Queue' : 'DDNS' }))}
             />
           )}
 
@@ -1421,7 +1478,14 @@ function App() {
             />
           )}
 
-          {tab === 'history' && <HistoryTab />}
+          {tab === 'history' && <HistoryTab timeZone={showBox?.timezone} />}
+          {tab === 'protection' && (findLast(stack, 'network-detail')?.section === 'safe-search-editor' ? <SafeSearchConfigEditor anon={anon} /> : findLast(stack, 'network-detail')?.section === 'adblock-editor' ? <AdBlockConfigEditor anon={anon} /> : <ProtectionWorkspace anon={anon} timeZone={showBox?.timezone} devices={showDevices} deviceCatalogAvailable={!!devicesProv.source && devicesProv.source !== 'empty'} deviceCatalogStale={devicesProv.stale} onDevice={openDevice} onRules={() => selectTab('rules')} onEditSafeSearch={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'safe-search-editor', label: 'Safe Search preferences' }))} onEditAdBlock={() => setStack(frames => pushFrame(frames, { kind: 'network-detail', section: 'adblock-editor', label: 'Ad Block filter mode' }))} onScopes={service => setStack(frames => pushFrame(frames, { kind: 'protection-scopes', service, label: service === 'adblock' ? 'Ad Block scopes' : 'Safe Search scopes' }))} onRegions={() => setStack(frames => pushFrame(frames, { kind: 'region-controls', label: 'Region rules' }))} onCategories={() => setStack(frames => pushFrame(frames, { kind: 'category-controls', label: 'Category rules' }))} />)}
+          {tab === 'flows' && <FlowsTab anon={anon} timeZone={showBox?.timezone} devices={devices} selected={findLast(stack, 'flow')}
+            onOpen={selection => setStack(frames => pushFrame(frames, { kind: 'flow', ...selection, label: 'Flow observation' }))}
+            onDevice={openDevice} />}
+          {tab === 'events' && <EventsTab anon={anon} timeZone={showBox?.timezone} selected={findLast(stack, 'upstream-event')}
+            onOpen={(id, source, begin, end) => setStack((frames) => pushFrame(frames, { kind: 'upstream-event', id, source, begin, end, label: 'Event' }))}
+            onHistory={() => selectTab('history')} onAgent={() => { selectTab('settings'); setSettingsOpen('firewalla') }} />}
 
           {tab === 'logs' && <LogsTab />}
 
@@ -1489,12 +1553,13 @@ function App() {
             />
           )}
 
-          {tab === 'rules' && (
+          {tab === 'rules' && !findLast(stack, 'queue-rule') && (
             <RulesTab
               mode={modes.rules}
               devices={showDevices}
               tags={showTags}
               labelTag={labelTag}
+              onEditQueueRule={id => setStack(frames => pushFrame(frames, { kind: 'queue-rule', id, label: 'Queue rule' }))}
               onOpenControl={() => {
                 setSettingsOpen('fw-app')
                 selectTab('settings')
@@ -1504,6 +1569,7 @@ function App() {
 
           {tab === 'settings' && (
             <SettingsTab
+              timeZone={showBox?.timezone}
               openModule={settingsOpen}
               onOpenModule={setSettingsOpen}
               onModulesChange={(modules) => {

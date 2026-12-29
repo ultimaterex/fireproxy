@@ -1,0 +1,58 @@
+package fwapp
+
+import (
+	"context"
+	"encoding/json"
+	"fireproxy/pkg/inventory"
+	"strings"
+	"testing"
+	"time"
+)
+
+const usageFixture = `{"wan-a":{"monthlyBeginTs":"1698796800","monthlyEndTs":1701388800,"totalUpload":"0","totalDownload":10,"upload":[[1698796800,0],[1698883200,null],[1698969600,""]],"download":[[1698796800,5],[1698883200,5]],"password":"SECRET"},"wan-b":{"monthlyBeginTs":1699574400,"monthlyEndTs":1702166400,"totalUpload":null,"totalDownload":"","upload":[]}}`
+
+func TestUsageCoverageAndPerWANPeriods(t *testing.T) {
+	view, err := parseUsage(json.RawMessage(usageFixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.WANs) != 2 {
+		t.Fatal("WAN scope lost")
+	}
+	a, b := view.WANs[0], view.WANs[1]
+	if a.Begin == nil || b.Begin == nil || *a.Begin == *b.Begin || a.Upload == nil || *a.Upload != 0 || b.Upload != nil || b.Download != nil {
+		t.Fatalf("period/unknown values %+v %+v", a, b)
+	}
+	if len(a.Points) != 2 || a.Points[0].Upload == nil || *a.Points[0].Upload != 0 || a.Points[1].Upload != nil || len(b.Points) != 0 {
+		t.Fatalf("invented day values %+v", a.Points)
+	}
+	encoded, _ := json.Marshal(view)
+	if strings.Contains(string(encoded), "SECRET") {
+		t.Fatal("unallowlisted key leaked")
+	}
+	for _, raw := range []string{`null`, `[]`, `{"wan":null}`, `{"wan":"bad"}`} {
+		if _, err := parseUsage(json.RawMessage(raw)); err == nil {
+			t.Fatalf("invalid response %s", raw)
+		}
+	}
+	for _, raw := range []string{`null`, `""`, `"  "`, `-1`, `"NaN"`, `{}`, `true`} {
+		if n := usageNumber(json.RawMessage(raw)); n != nil {
+			t.Fatalf("unknown turned into number %s", raw)
+		}
+	}
+}
+
+func TestUsageReadOnlyContractAndMetadata(t *testing.T) {
+	svc, _ := pairedMutateService(t)
+	svc.obsCache.Set(ObservatorySnapshot{Box: &inventory.Box{Timezone: "UTC"}, MonthlyWANs: []inventory.WANUsage{{UUID: "wan-a", Name: "Synthetic WAN"}}}, time.Now())
+	svc.SetSendFn(func(_ context.Context, _ Creds, mtype string, data map[string]any, target string) (json.RawMessage, error) {
+		if mtype != MTypeGet || data["item"] != "monthlyDataUsageOnWans" || target != "0.0.0.0" {
+			t.Fatal("unexpected command")
+		}
+		return json.RawMessage(`{"code":200,"data":` + usageFixture + `}`), nil
+	})
+	view, err := svc.GetUsage(context.Background())
+	if err != nil || view.Timezone != "UTC" || view.WANs[0].Name != "Synthetic WAN" || view.CapturedAt <= 0 {
+		t.Fatalf("view %+v error %v", view, err)
+	}
+}

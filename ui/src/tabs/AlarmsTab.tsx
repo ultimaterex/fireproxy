@@ -154,7 +154,7 @@ export function AlarmsTab({
     if ((!view && busy) || (!selected && detailLoading)) return <ContentSkeleton label="Loading alarm" />
     if (!selected) return <p role="status" className="text-sm text-muted-foreground">{error || 'Alarm unavailable'}</p>
     return <div className="space-y-3">
-      <AlarmDetail alarm={selected} onDevice={onSelectDevice} onIgnore={() => void ignoreOne(selected.aid)} ignoreDisabled={!!anon || !controlLanOk || busyAid != null} />
+      <AlarmDetail timeZone={timeZone ?? 'UTC'} alarm={selected} onDevice={onSelectDevice} onIgnore={() => void ignoreOne(selected.aid)} ignoreDisabled={!!anon || !controlLanOk || busyAid != null} />
       {detailLoading && !selected.event ? <ContentSkeleton label="Loading event details" rows={1} /> : null}
       {detailFailed ? <p role="status" className="text-xs text-muted-foreground">More details unavailable. <button type="button" className="underline underline-offset-4" onClick={() => setDetailRetry((n) => n + 1)}>Retry</button></p> : null}
     </div>

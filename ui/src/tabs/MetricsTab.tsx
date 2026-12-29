@@ -59,6 +59,7 @@ export function MetricsTab({
   onOpenDevices,
   onOpenRules,
   onOpenAlarms,
+  onOpenUsage,
   onSelectDevice,
   onSelectRegion,
   onDashboard,
@@ -74,6 +75,7 @@ export function MetricsTab({
   onOpenDevices: () => void
   onOpenRules: () => void
   onOpenAlarms?: () => void
+  onOpenUsage?: () => void
   onSelectDevice?: (mac: string, label: string) => void
   onSelectRegion?: (cc: string, label: string) => void
   onDashboard?: (dash: Dashboard) => void
@@ -144,7 +146,7 @@ export function MetricsTab({
   const xfer = dashboard?.transfer_24h
   const blocked = dashboard?.blocked
   const blockedAll = (blocked?.blocked ?? 0) + (blocked?.allowed ?? 0)
-  const monthly = (dashboard?.monthly_wans ?? []).filter((w) => isISPLabel(w.name))
+  const monthly = dashboard?.monthly_wans ?? []
   const monthMax = Math.max(1, ...monthly.map((w) => w.upload + w.download))
   const speed = dashboard?.speedtest ?? []
   const hasSpeedHistory = speed.some((wan) => (wan.points?.length ?? 0) > 0)
@@ -266,7 +268,7 @@ export function MetricsTab({
         <div className={cn('grid gap-3', monthly.length ? 'lg:grid-rows-2' : 'lg:grid-rows-[auto_1fr]')}>
           <Card className="gap-2 py-4">
             <CardHeader className="px-5">
-              <CardTitle className="text-sm">Monthly data usage</CardTitle>
+              <div className="flex items-center justify-between gap-2"><CardTitle className="text-sm">Monthly data usage</CardTitle>{onOpenUsage ? <Button size="sm" variant="ghost" onClick={onOpenUsage}>Details</Button> : null}</div>
               {monthlyCycle ? (
                 <CardDescription>{monthlyCycle}</CardDescription>
               ) : null}
@@ -279,8 +281,8 @@ export function MetricsTab({
                   const used = w.upload + w.download
                   return (
                     <div key={w.uuid} className="space-y-1">
-                      <div className="flex items-baseline justify-between text-sm">
-                        <span>{w.name}</span>
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{w.name || 'Unnamed WAN'}</span>
                         <span className="font-mono tabular-nums">
                           {fmtBytes(used)} <span className="text-muted-foreground">Used</span>
                         </span>
@@ -1266,11 +1268,4 @@ function dnsSvcLabel(name: string): string {
     default:
       return name
   }
-}
-
-function isISPLabel(name: string): boolean {
-  const n = name.trim().toLowerCase()
-  if (!n || n.includes('vpn')) return false
-  if (/^(eth|enp|ens|enx|wlan|wlp|br|bond|vlan|wg|tun)\d*/.test(n)) return false
-  return true
 }

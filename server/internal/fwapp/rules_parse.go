@@ -78,7 +78,11 @@ func ParseInitRules(raw []byte) (RulesSnapshot, error) {
 
 	rules := make([]Rule, 0, len(root.PolicyRules)+len(root.ScreentimeRules))
 	for _, pr := range root.PolicyRules {
-		rules = append(rules, normalizePolicyRule(pr, hostLabels, tagLabels))
+		r := normalizePolicyRule(pr, hostLabels, tagLabels)
+		if r.CronTime != "" {
+			r.ScheduleTimezone = boundedEventText(root.Timezone)
+		}
+		rules = append(rules, r)
 	}
 	for _, sr := range root.ScreentimeRules {
 		rules = append(rules, normalizeScreentimeRule(sr, hostLabels, tagLabels))
@@ -133,6 +137,7 @@ func unwrapInitData(raw []byte) ([]byte, error) {
 }
 
 type initRoot struct {
+	Timezone        string                     `json:"timezone"`
 	PolicyRules     []rawPolicyRule            `json:"policyRules"`
 	ExceptionRules  []rawExceptionRule         `json:"exceptionRules"`
 	ScreentimeRules []rawPolicyRule            `json:"screentimeRules"`
@@ -144,26 +149,32 @@ type initRoot struct {
 }
 
 type rawPolicyRule struct {
-	PID              flexString `json:"pid"`
-	Action           string     `json:"action"`
-	Type             string     `json:"type"`
-	Target           string     `json:"target"`
-	Name             string     `json:"_name"`
-	Notes            string     `json:"notes"`
-	Direction        string     `json:"direction"`
-	TrafficDirection string     `json:"trafficDirection"`
-	Disabled         flexString `json:"disabled"`
-	Scope            []string   `json:"scope"`
-	Tag              []string   `json:"tag"`
-	HitCount         flexString `json:"hitCount"`
-	LastHitTs        flexString `json:"lastHitTs"`
-	ActivatedTime    flexString `json:"activatedTime"`
-	Timestamp        flexString `json:"timestamp"`
-	Purpose          string     `json:"purpose"`
-	Method           string     `json:"method"`
-	AlarmType        string     `json:"alarm_type"`
-	Threshold        flexString `json:"threshold"`
-	Offset           flexString `json:"offset"`
+	PID              flexString      `json:"pid"`
+	Action           string          `json:"action"`
+	Type             string          `json:"type"`
+	Target           string          `json:"target"`
+	Name             string          `json:"_name"`
+	Notes            string          `json:"notes"`
+	Direction        string          `json:"direction"`
+	TrafficDirection string          `json:"trafficDirection"`
+	Priority         json.RawMessage `json:"priority"`
+	QueueDiscipline  string          `json:"qdisc"`
+	RateLimit        json.RawMessage `json:"rateLimit"`
+	CronTime         string          `json:"cronTime"`
+	Duration         json.RawMessage `json:"duration"`
+	Expire           json.RawMessage `json:"expire"`
+	Disabled         flexString      `json:"disabled"`
+	Scope            []string        `json:"scope"`
+	Tag              []string        `json:"tag"`
+	HitCount         flexString      `json:"hitCount"`
+	LastHitTs        flexString      `json:"lastHitTs"`
+	ActivatedTime    flexString      `json:"activatedTime"`
+	Timestamp        flexString      `json:"timestamp"`
+	Purpose          string          `json:"purpose"`
+	Method           string          `json:"method"`
+	AlarmType        string          `json:"alarm_type"`
+	Threshold        flexString      `json:"threshold"`
+	Offset           flexString      `json:"offset"`
 }
 
 type rawExceptionRule struct {
@@ -284,6 +295,12 @@ func finalizeRule(pr rawPolicyRule, section RuleSection, hosts, tags map[string]
 		Notes:            notes,
 		Direction:        strings.TrimSpace(pr.Direction),
 		TrafficDirection: strings.TrimSpace(pr.TrafficDirection),
+		Priority:         protectionNumber(pr.Priority),
+		QueueDiscipline:  boundedEventText(pr.QueueDiscipline),
+		RateLimitMbps:    protectionNumber(pr.RateLimit),
+		CronTime:         boundedEventText(pr.CronTime),
+		DurationSeconds:  protectionNumber(pr.Duration),
+		ExpireSeconds:    protectionNumber(pr.Expire),
 		Disabled:         parseDisabled(pr.Disabled),
 		Scope:            scope,
 		Tags:             tagRefs,
@@ -580,7 +597,7 @@ func parseHostPolicies(hosts []rawHost, labels map[string]string) []HostPolicy {
 		if mac == "" {
 			continue
 		}
-		hp := HostPolicy{MAC: mac, Monitor: true}
+		hp := HostPolicy{MAC: mac, Monitor: true, AdblockState: "unknown"}
 		if label := labels[mac]; label != "" {
 			hp.Label = label
 		} else {
@@ -608,6 +625,11 @@ type rawHostPolicy struct {
 func applyRawHostPolicy(hp *HostPolicy, raw json.RawMessage) {
 	if hp == nil || len(raw) == 0 || string(raw) == "null" {
 		return
+	}
+	var fields map[string]any
+	if json.Unmarshal(raw, &fields) == nil && fields != nil {
+		value, present := fields["adblock"]
+		hp.AdblockState, _ = scopePolicyState("adblock", "device", value, present)
 	}
 	var p rawHostPolicy
 	if err := json.Unmarshal(raw, &p); err != nil {
