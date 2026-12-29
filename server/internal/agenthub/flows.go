@@ -41,9 +41,9 @@ func (h *Hub) QueryFlows(ctx context.Context, q flowread.Query) (flowread.Snapsh
 		return flowread.Snapshot{}, 0, err
 	}
 	h.mu.Lock()
-	c, generation, capable, online := h.conn, h.connectionGeneration, h.info.FlowSnapshotV1, h.online
+	c, generation, capable, online, ready := h.conn, h.connectionGeneration, h.info.FlowSnapshotV1, h.online, h.helloReady
 	h.mu.Unlock()
-	if c == nil || !online {
+	if c == nil || !online || !ready {
 		return flowread.Snapshot{}, 0, ErrFlowOffline
 	}
 	if !capable {

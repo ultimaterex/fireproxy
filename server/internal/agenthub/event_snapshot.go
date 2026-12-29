@@ -36,9 +36,9 @@ func (h *Hub) QueryEvents(ctx context.Context, q eventread.Query) (eventread.Sna
 		return eventread.Snapshot{}, 0, err
 	}
 	h.mu.Lock()
-	c, generation, capable, identityCapable, online := h.conn, h.connectionGeneration, h.info.EventSnapshotV1, h.info.EventSourceIdentityV1, h.online
+	c, generation, capable, identityCapable, online, ready := h.conn, h.connectionGeneration, h.info.EventSnapshotV1, h.info.EventSourceIdentityV1, h.online, h.helloReady
 	h.mu.Unlock()
-	if c == nil || !online {
+	if c == nil || !online || !ready {
 		return eventread.Snapshot{}, 0, ErrEventOffline
 	}
 	if !capable {

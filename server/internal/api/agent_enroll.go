@@ -139,21 +139,23 @@ func (s *Server) postEnroll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
 	}
-	base, err := s.Enroll.Exchange(body.Code, time.Now())
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
 	p := s.persist()
 	if p == nil {
 		http.Error(w, "server misconfigured", http.StatusInternalServerError)
 		return
 	}
+	base, err := s.Enroll.Claim(body.Code, time.Now())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	token, err := auth.MintAgentCredential(p)
 	if err != nil {
+		s.Enroll.Release(body.Code)
 		http.Error(w, "server misconfigured", http.StatusInternalServerError)
 		return
 	}
+	s.Enroll.Commit(body.Code)
 	push := base + "/v1/ingest"
 	ws := strings.Replace(strings.Replace(base, "https://", "wss://", 1), "http://", "ws://", 1) + "/v1/agent/ws"
 	_ = p.InsertAgentEvent(store.AgentEvent{TS: time.Now().Unix(), Kind: "enrolled"})

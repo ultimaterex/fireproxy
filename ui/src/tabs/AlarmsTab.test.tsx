@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { AlarmActionError, AlarmReadStatus } from './AlarmsTab'
+import { AlarmActionError, AlarmReadStatus, isAlarmActionBusy } from './AlarmsTab'
 
 describe('alarm acquisition state', () => {
   it('keeps unavailable and failed reads distinct from zero alarms', () => {
@@ -32,5 +32,14 @@ describe('alarm action failures', () => {
     expect(hidden).not.toContain('192.168.72.13')
     expect(hidden).not.toContain('private.example')
     expect(renderToStaticMarkup(<AlarmActionError error={null} anonymous />)).toBe('')
+  })
+})
+
+describe('AlarmActionState union', () => {
+  it('distinguishes idle, confirmingAll, ignoringOne, and ignoringAll without magic sentinels', () => {
+    expect(isAlarmActionBusy({ kind: 'idle' })).toBe(false)
+    expect(isAlarmActionBusy({ kind: 'confirmingAll' })).toBe(false)
+    expect(isAlarmActionBusy({ kind: 'ignoringOne', aid: 42 })).toBe(true)
+    expect(isAlarmActionBusy({ kind: 'ignoringAll' })).toBe(true)
   })
 })

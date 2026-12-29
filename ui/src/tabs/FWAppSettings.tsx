@@ -64,40 +64,74 @@ export function FWAppSettingsPage({
   const [email, setEmail] = useState('')
   const [deviceName, setDeviceName] = useState('FireProxy')
   const pingInFlight = useRef(false)
+  const loadController = useRef<AbortController | null>(null)
+  const probeController = useRef<AbortController | null>(null)
+  const pairController = useRef<AbortController | null>(null)
+  const unpairController = useRef<AbortController | null>(null)
+
+  const abortAll = useCallback(() => {
+    loadController.current?.abort()
+    loadController.current = null
+    probeController.current?.abort()
+    probeController.current = null
+    pairController.current?.abort()
+    pairController.current = null
+    unpairController.current?.abort()
+    unpairController.current = null
+    pingInFlight.current = false
+  }, [])
+
+  useEffect(() => () => abortAll(), [abortAll])
 
   const load = useCallback(async (): Promise<FWAppStatus | null> => {
+    loadController.current?.abort()
+    const controller = new AbortController()
+    loadController.current = controller
     try {
-      const r = await api('/v1/fw-app/status')
+      const r = await api('/v1/fw-app/status', { signal: controller.signal })
       if (!r.ok) throw new Error(`status ${r.status}`)
       const st = (await r.json()) as FWAppStatus
+      if (controller.signal.aborted) return null
       setStatus(st)
       setError(null)
       return st
     } catch (e) {
+      if (controller.signal.aborted) return null
       setError(e instanceof Error ? e.message : 'load failed')
       return null
+    } finally {
+      if (loadController.current === controller) loadController.current = null
     }
   }, [])
 
   const probe = useCallback(async () => {
     if (isAnonymityOn()) return
     if (pingInFlight.current) return
+    probeController.current?.abort()
+    const controller = new AbortController()
+    probeController.current = controller
     pingInFlight.current = true
     setChecking(true)
     try {
-      const r = await api('/v1/fw-app/ping', { method: 'POST' })
+      const r = await api('/v1/fw-app/ping', { method: 'POST', signal: controller.signal })
       const body = (await r.json()) as FWAppStatus & { error?: string; status?: FWAppStatus }
+      if (controller.signal.aborted) return
       if (body.status) setStatus(body.status)
       else if (r.ok) setStatus(body)
       else await load()
+      if (controller.signal.aborted) return
       if (!r.ok) setError(body.error || `ping ${r.status}`)
       else setError(null)
     } catch (e) {
+      if (controller.signal.aborted) return
       setError(e instanceof Error ? e.message : 'ping failed')
       void load()
     } finally {
-      pingInFlight.current = false
-      setChecking(false)
+      if (probeController.current === controller) {
+        probeController.current = null
+        pingInFlight.current = false
+        setChecking(false)
+      }
     }
   }, [load])
 
@@ -114,12 +148,17 @@ export function FWAppSettingsPage({
     }, STATUS_POLL_MS)
     return () => {
       cancelled = true
+      loadController.current?.abort()
+      probeController.current?.abort()
       window.clearInterval(id)
     }
   }, [mod.enabled, step, load, probe])
 
   async function pair() {
     if (isAnonymityOn()) return
+    pairController.current?.abort()
+    const controller = new AbortController()
+    pairController.current = controller
     setBusy(true)
     setError(null)
     setStep('working')
@@ -141,8 +180,10 @@ export function FWAppSettingsPage({
           email: email.trim(),
           device_name: deviceName.trim() || 'FireProxy',
         }),
+        signal: controller.signal,
       })
       const body = (await r.json()) as FWAppStatus & { error?: string; status?: FWAppStatus }
+      if (controller.signal.aborted) return
       if (!r.ok) {
         if (body.status) setStatus(body.status)
         throw new Error(body.error || `pair ${r.status}`)
@@ -152,27 +193,40 @@ export function FWAppSettingsPage({
       setAck(false)
       setQrJson('')
     } catch (e) {
+      if (controller.signal.aborted) return
       setError(e instanceof Error ? e.message : 'pair failed')
       setStep('form')
     } finally {
-      setBusy(false)
+      if (pairController.current === controller) {
+        pairController.current = null
+        setBusy(false)
+      }
     }
   }
 
   async function unpair() {
     if (isAnonymityOn()) return
     if (!window.confirm('Remove local Firewalla control credentials?')) return
+    unpairController.current?.abort()
+    const controller = new AbortController()
+    unpairController.current = controller
     setBusy(true)
     setError(null)
     try {
-      const r = await api('/v1/fw-app/pair', { method: 'DELETE' })
+      const r = await api('/v1/fw-app/pair', { method: 'DELETE', signal: controller.signal })
       if (!r.ok) throw new Error(`unpair ${r.status}`)
-      setStatus((await r.json()) as FWAppStatus)
+      const body = (await r.json()) as FWAppStatus
+      if (controller.signal.aborted) return
+      setStatus(body)
       setStep('overview')
     } catch (e) {
+      if (controller.signal.aborted) return
       setError(e instanceof Error ? e.message : 'unpair failed')
     } finally {
-      setBusy(false)
+      if (unpairController.current === controller) {
+        unpairController.current = null
+        setBusy(false)
+      }
     }
   }
 
@@ -212,6 +266,9 @@ export function FWAppSettingsPage({
           type="button"
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
           onClick={() => {
+            abortAll()
+            setBusy(false)
+            setChecking(false)
             if (wizard) {
               setStep('overview')
               setAck(false)

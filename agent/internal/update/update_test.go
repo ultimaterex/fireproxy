@@ -3,11 +3,13 @@ package update
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"fireproxy/pkg/agentws"
 )
@@ -60,5 +62,54 @@ func TestApplyDownloadVerify(t *testing.T) {
 	}
 	if _, err := os.Stat(dest + ".2"); !os.IsNotExist(err) {
 		t.Fatalf("mismatch should not leave dest: %v", err)
+	}
+}
+
+func TestApplyRejectsConcurrentUpdate(t *testing.T) {
+	body := []byte("agent-bytes-v2")
+	sum := sha256.Sum256(body)
+	sha := hex.EncodeToString(sum[:])
+
+	inDownload := make(chan struct{})
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(inDownload)
+		<-release
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+
+	oldClient, oldRestart := HTTPClient, Restart
+	HTTPClient = srv.Client()
+	Restart = func() error { return nil }
+	t.Cleanup(func() {
+		HTTPClient = oldClient
+		Restart = oldRestart
+	})
+
+	u := &Updater{}
+	dest := filepath.Join(t.TempDir(), "fireproxy-agent")
+	firstErr := make(chan error, 1)
+	go func() {
+		firstErr <- u.Apply(&agentws.AgentUpdate{URL: srv.URL, SHA256: sha, Version: "2.0.0"}, dest)
+	}()
+	select {
+	case <-inDownload:
+	case <-time.After(time.Second):
+		t.Fatal("first download did not start")
+	}
+	if u.State() != StateApplying {
+		t.Fatalf("expected StateApplying, got %v", u.State())
+	}
+	err := u.Apply(&agentws.AgentUpdate{URL: srv.URL, SHA256: sha, Version: "2.0.1"}, dest)
+	if !errors.Is(err, ErrUpdateInProgress) {
+		t.Fatalf("expected ErrUpdateInProgress for concurrent apply, got %v", err)
+	}
+	close(release)
+	if err := <-firstErr; err != nil {
+		t.Fatalf("first apply failed: %v", err)
+	}
+	if u.State() != StateIdle {
+		t.Fatalf("expected StateIdle after completion, got %v", u.State())
 	}
 }

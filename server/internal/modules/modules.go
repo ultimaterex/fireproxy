@@ -96,7 +96,7 @@ func (r *Registry) StartAll() {
 	defer r.mu.Unlock()
 	for _, c := range catalog {
 		if r.enable[c.ID] {
-			r.startLocked(c.ID)
+			_ = r.startLocked(c.ID)
 		}
 	}
 }
@@ -156,7 +156,9 @@ func (r *Registry) Set(id string, on bool) error {
 		return fmt.Errorf("unknown module")
 	}
 	if on {
-		r.startLocked(id)
+		if err := r.startLocked(id); err != nil {
+			return err
+		}
 		r.enable[id] = true
 	} else {
 		r.stopLocked(id)
@@ -176,21 +178,22 @@ func (r *Registry) snapshotLocked() map[string]bool {
 	return out
 }
 
-func (r *Registry) startLocked(id string) {
+func (r *Registry) startLocked(id string) error {
 	if _, ok := r.running[id]; ok {
-		return
+		return nil
 	}
 	factory, ok := r.factories[id]
 	if !ok {
-		return
+		return fmt.Errorf("unknown module")
 	}
 	m := factory()
 	if err := m.Start(); err != nil {
 		log.Printf("fireproxy-server: module %s start: %v", id, err)
-		return
+		return err
 	}
 	r.running[id] = m
 	log.Printf("fireproxy-server: module %s enabled", id)
+	return nil
 }
 
 func (r *Registry) stopLocked(id string) {

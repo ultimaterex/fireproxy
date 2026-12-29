@@ -58,6 +58,8 @@ export function SettingsTab({
   const [rowsHint, setRowsHint] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [anonOn, setAnonOn] = useState(isAnonymityOn)
+  const modsVersionRef = useRef(0)
+  const toggleInFlightRef = useRef(0)
 
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
   const anon = useMemo(() => (anonOn ? createAnon(anonymitySalt()) : null), [anonOn])
@@ -70,11 +72,15 @@ export function SettingsTab({
   useEffect(() => {
     let cancelled = false
     async function load() {
+      if (toggleInFlightRef.current > 0) return
+      const version = modsVersionRef.current
       try {
         const [modR, agentR] = await Promise.all([api('/v1/modules'), api('/v1/settings/agent')])
         if (!modR.ok) throw new Error(`modules ${modR.status}`)
         const body = (await modR.json()) as { modules?: ModuleInfo[] }
-        if (!cancelled) replaceMods(body.modules ?? [])
+        if (!cancelled && toggleInFlightRef.current === 0 && modsVersionRef.current === version) {
+          replaceMods(body.modules ?? [])
+        }
         if (agentR.ok) {
           const agentBody = (await agentR.json()) as { agent?: { online?: boolean } }
           if (!cancelled) setAgentOnline(!!agentBody.agent?.online)
@@ -171,8 +177,14 @@ export function SettingsTab({
 
   async function toggle(id: string, enabled: boolean) {
     setError(null)
-    const optimistic = mods?.map((m) => (m.id === id ? { ...m, enabled } : m)) ?? null
-    if (optimistic) replaceMods(optimistic)
+    modsVersionRef.current += 1
+    toggleInFlightRef.current += 1
+    setMods((prev) => {
+      if (!prev) return prev
+      const next = prev.map((m) => (m.id === id ? { ...m, enabled } : m))
+      onModulesChange?.(next)
+      return next
+    })
     try {
       const r = await api('/v1/modules', {
         method: 'PUT',
@@ -181,12 +193,19 @@ export function SettingsTab({
       })
       if (!r.ok) throw new Error(`save ${r.status}`)
       const body = (await r.json()) as { modules?: ModuleInfo[] }
+      modsVersionRef.current += 1
       replaceMods(body.modules ?? [])
     } catch (e) {
-      const rolled = mods?.map((m) => (m.id === id ? { ...m, enabled: !enabled } : m)) ?? null
-      if (rolled) replaceMods(rolled)
-      else setMods((prev) => prev?.map((m) => (m.id === id ? { ...m, enabled: !enabled } : m)) ?? prev)
+      modsVersionRef.current += 1
+      setMods((prev) => {
+        if (!prev) return prev
+        const rolled = prev.map((m) => (m.id === id ? { ...m, enabled: !enabled } : m))
+        onModulesChange?.(rolled)
+        return rolled
+      })
       setError(e instanceof Error ? e.message : 'save failed')
+    } finally {
+      toggleInFlightRef.current = Math.max(0, toggleInFlightRef.current - 1)
     }
   }
 
@@ -603,7 +622,7 @@ function FirewallaSettings({ onBack, timeZone }: { onBack: () => void; timeZone?
   const anon = anonOn ? createAnon(anonymitySalt()) : null
   const [publicURL, setPublicURL] = useState(() => window.location.origin)
   const [cmd, setCmd] = useState('')
-  const [status, setStatus] = useState<string | null>(null)
+  const [status, setStatus] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const [agent, setAgent] = useState<{
     online?: boolean
     host?: string
@@ -678,6 +697,7 @@ function FirewallaSettings({ onBack, timeZone }: { onBack: () => void; timeZone?
   }, [logOpen])
 
   async function generate() {
+    if (busy) return
     setBusy(true)
     setStatus(null)
     setCmd('')
@@ -688,7 +708,7 @@ function FirewallaSettings({ onBack, timeZone }: { onBack: () => void; timeZone?
         body: JSON.stringify({ public_base_url: publicURL }),
       })
       if (!r.ok) {
-        setStatus((await r.text()) || `enroll ${r.status}`)
+        setStatus({ kind: 'error', text: (await r.text()) || `enroll ${r.status}` })
         return
       }
       const body = (await r.json()) as { command?: string; public_base_url?: string }
@@ -700,15 +720,27 @@ function FirewallaSettings({ onBack, timeZone }: { onBack: () => void; timeZone?
   }
 
   async function pushUpdate() {
+    if (busy) return
+    setBusy(true)
     setStatus(null)
-    const r = await api('/v1/agent/update', { method: 'POST' })
-    if (!r.ok) {
-      setStatus((await r.text()) || `update ${r.status}`)
-      return
+    try {
+      const r = await api('/v1/agent/update', { method: 'POST' })
+      if (!r.ok) {
+        setStatus({ kind: 'error', text: (await r.text()) || `update ${r.status}` })
+        return
+      }
+      const body = (await r.json()) as { status?: string }
+      const st = body.status ?? 'ok'
+      setStatus({
+        kind: st === 'ok' || st === 'up_to_date' ? 'success' : 'error',
+        text: st,
+      })
+      await refresh()
+    } catch (e) {
+      setStatus({ kind: 'error', text: e instanceof Error ? e.message : 'update failed' })
+    } finally {
+      setBusy(false)
     }
-    const body = (await r.json()) as { status?: string }
-    setStatus(body.status ?? 'ok')
-    await refresh()
   }
 
   async function pushCatalog() {
@@ -717,12 +749,24 @@ function FirewallaSettings({ onBack, timeZone }: { onBack: () => void; timeZone?
     try {
       const r = await api('/v1/agent/catalog', { method: 'POST' })
       if (!r.ok) {
-        setStatus((await r.text()) || `catalog ${r.status}`)
+        setStatus({ kind: 'error', text: (await r.text()) || `catalog ${r.status}` })
         return
       }
       const body = (await r.json()) as { status?: string }
       const st = body.status ?? 'unknown'
-      setStatus(st === 'ok' ? 'catalog fetched' : st === 'uncertain' ? 'This agent cannot correlate the catalog response. Completion is uncertain; upgrade the agent to verify it.' : st === 'catalog_error' ? 'The agent could not fetch the catalog.' : st)
+      if (st === 'ok') {
+        setStatus({ kind: 'success', text: 'catalog fetched' })
+      } else {
+        setStatus({
+          kind: 'error',
+          text:
+            st === 'uncertain'
+              ? 'This agent cannot correlate the catalog response. Completion is uncertain; upgrade the agent to verify it.'
+              : st === 'catalog_error'
+                ? 'The agent could not fetch the catalog.'
+                : st,
+        })
+      }
     } finally {
       setCatalogBusy(false)
     }
@@ -778,7 +822,7 @@ function FirewallaSettings({ onBack, timeZone }: { onBack: () => void; timeZone?
               type="button"
               size="xs"
               variant="outline"
-              disabled={!agent.online || !updateAvailable}
+              disabled={!agent.online || !updateAvailable || busy}
               onClick={() => void pushUpdate()}
             >
               Push update
@@ -791,12 +835,12 @@ function FirewallaSettings({ onBack, timeZone }: { onBack: () => void; timeZone?
             <p
               className={cn(
                 'px-6 py-3 text-sm',
-                status === 'ok' || status === 'up_to_date' || status === 'catalog fetched'
+                status.kind === 'success'
                   ? 'text-muted-foreground'
                   : 'text-destructive',
               )}
             >
-              {anon && status !== 'ok' && status !== 'up_to_date' && status !== 'catalog fetched' ? 'Agent request failed' : status}
+              {anon && status.kind === 'error' ? 'Agent request failed' : status.text}
             </p>
           ) : null}
         </CardContent>
@@ -941,11 +985,11 @@ function GeneralSettingsCard() {
         }
         if (logsR.ok) {
           const body = (await logsR.json()) as { retention_days?: number }
-          if (!cancelled && body.retention_days) setDays(body.retention_days)
+          if (!cancelled && body.retention_days && !logsDirty.current) setDays(body.retention_days)
         }
         if (historyR.ok) {
           const body = (await historyR.json()) as { retention_days?: number }
-          if (!cancelled && body.retention_days) setHistoryDays(body.retention_days)
+          if (!cancelled && body.retention_days && !historyDirty.current) setHistoryDays(body.retention_days)
         }
       } catch {
         /* ignore */

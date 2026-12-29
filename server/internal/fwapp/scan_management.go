@@ -263,8 +263,8 @@ func (s *Service) ManageScan(ctx context.Context, request ScanManagementRequest)
 		return result, ErrNotPaired
 	}
 	creds, paired, loadErr := s.vault.Load()
+	s.mu.Unlock()
 	if loadErr != nil || !paired || creds.SymKey == "" {
-		s.mu.Unlock()
 		return result, ErrNotPaired
 	}
 	// Any submitted operation invalidates all other reviews of the prior state.
@@ -274,7 +274,6 @@ func (s *Service) ManageScan(ctx context.Context, request ScanManagementRequest)
 	result.Attempted = true
 	result.Outcome = "uncertain"
 	raw, sendErr := s.send(ctx, creds, MTypeCmd, map[string]any{"item": item, "value": value}, "0.0.0.0")
-	s.mu.Unlock()
 	finish := func(outcomeErr error) (ScanManagementResult, error) {
 		s.mu.Lock()
 		changed := s.pairGeneration != state.generation

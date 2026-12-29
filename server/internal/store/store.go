@@ -39,13 +39,13 @@ type HistoryPoint struct {
 
 // MemoryStore keeps the last N snapshots and derives Mbps from consecutive samples.
 type MemoryStore struct {
-	mu      sync.RWMutex
-	ring    []snapshot.Snapshot
-	history []HistoryPoint
-	max     int
-	prev    *snapshot.Snapshot
-	rates   map[string]Rates
-	persist *Persist
+	mu       sync.RWMutex
+	ring     []snapshot.Snapshot
+	history  []HistoryPoint
+	max      int
+	hasRates bool
+	rates    map[string]Rates
+	persist  *Persist
 }
 
 func NewMemoryStore(max int) *MemoryStore {
@@ -66,10 +66,12 @@ func (s *MemoryStore) Add(snap snapshot.Snapshot) LatestView {
 	defer s.mu.Unlock()
 
 	view := LatestView{Snapshot: snap, Rates: map[string]Rates{}}
-	if s.prev != nil {
+	if len(s.ring) > 0 {
+		prev := s.ring[len(s.ring)-1]
 		view.HavePrev = true
-		view.Rates = DeriveRates(*s.prev, snap)
+		view.Rates = DeriveRates(prev, snap)
 		s.rates = view.Rates
+		s.hasRates = true
 		pt := HistoryPoint{
 			TS:          snap.TS,
 			Load:        snap.Load,
@@ -92,14 +94,13 @@ func (s *MemoryStore) Add(snap snapshot.Snapshot) LatestView {
 		}
 	} else {
 		s.rates = map[string]Rates{}
+		s.hasRates = false
 	}
 
 	s.ring = append(s.ring, snap)
 	if len(s.ring) > s.max {
 		s.ring = s.ring[len(s.ring)-s.max:]
 	}
-	cp := snap
-	s.prev = &cp
 	if s.persist != nil {
 		if err := s.persist.SaveSnapshot(snap); err != nil {
 			log.Printf("persist snapshot: %v", err)
@@ -114,7 +115,7 @@ func (s *MemoryStore) AttachPersist(p *Persist) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.persist = p
-	if p == nil {
+	if p == nil || len(s.ring) > 0 {
 		return
 	}
 	snap, ok, err := p.LoadSnapshot()
@@ -129,8 +130,8 @@ func (s *MemoryStore) AttachPersist(p *Persist) {
 	if len(s.ring) > s.max {
 		s.ring = s.ring[len(s.ring)-s.max:]
 	}
-	cp := snap
-	s.prev = &cp
+	s.hasRates = false
+	s.rates = map[string]Rates{}
 }
 
 func (s *MemoryStore) Persist() *Persist {
@@ -182,7 +183,7 @@ func (s *MemoryStore) Latest() (LatestView, bool) {
 	return LatestView{
 		Snapshot:   snap,
 		Rates:      rates,
-		HavePrev:   s.prev != nil && len(s.ring) > 1,
+		HavePrev:   s.hasRates,
 		UnboundHit: s.unboundHitLocked(snap),
 	}, true
 }

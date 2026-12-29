@@ -185,14 +185,51 @@ func TestScanManagementPostCommandPairingChangeDiscardsReply(t *testing.T) {
 	svc, _ := scanManagementService(t)
 	token := scanReviewToken(t, svc)
 	svc.SetSendFn(func(context.Context, Creds, string, map[string]any, string) (json.RawMessage, error) {
-		// ManageScan holds svc.mu while invoking the transport. Simulate a changed
-		// credential generation at the response boundary under that same lock.
+		// ManageScan releases svc.mu before invoking the transport; simulate a
+		// concurrent credential generation change under svc.mu.
+		svc.mu.Lock()
 		svc.pairGeneration++
+		svc.mu.Unlock()
 		return json.RawMessage(`{"code":200,"data":{"tasks":{"02:00:00:00:00:01":{"state":"queued","ts":101}}}}`), nil
 	})
 	result, err := svc.ManageScan(context.Background(), ScanManagementRequest{Action: "start", Target: "02:00:00:00:00:01", ReviewToken: token})
 	if !errors.Is(err, ErrNotPaired) || !result.Attempted || result.Snapshot != nil || result.Outcome != "uncertain" {
 		t.Fatalf("old pairing reply escaped %+v %v", result, err)
+	}
+}
+
+func TestScanManagementSendDoesNotBlockStatus(t *testing.T) {
+	svc, _ := scanManagementService(t)
+	token := scanReviewToken(t, svc)
+	inSend := make(chan struct{})
+	release := make(chan struct{})
+	svc.SetSendFn(func(context.Context, Creds, string, map[string]any, string) (json.RawMessage, error) {
+		close(inSend)
+		<-release
+		return json.RawMessage(`{"code":200,"data":{"tasks":{"02:00:00:00:00:01":{"state":"queued","ts":101}}}}`), nil
+	})
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.ManageScan(context.Background(), ScanManagementRequest{Action: "start", Target: "02:00:00:00:00:01", ReviewToken: token})
+		done <- err
+	}()
+	<-inSend
+	statusDone := make(chan Status, 1)
+	go func() {
+		statusDone <- svc.Status()
+	}()
+	select {
+	case st := <-statusDone:
+		if !st.Paired {
+			t.Fatalf("expected paired status while ManageScan send in flight: %+v", st)
+		}
+	case <-time.After(500 * time.Millisecond):
+		close(release)
+		t.Fatal("Status() blocked while ManageScan LAN send was in flight")
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("ManageScan: %v", err)
 	}
 }
 

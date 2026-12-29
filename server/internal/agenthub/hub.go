@@ -59,11 +59,12 @@ type Hub struct {
 	// LogRetentionDays resolves seed window for fetch/live (default 7).
 	LogRetentionDays func() int
 
-	mu       sync.Mutex
-	conn     *websocket.Conn
-	liveConn *websocket.Conn // live start requested on this exact agent connection
-	online   bool
-	info     AgentInfo
+	mu         sync.Mutex
+	conn       *websocket.Conn
+	liveConn   *websocket.Conn // live start requested on this exact agent connection
+	online     bool
+	helloReady bool // false in ConnectedPreHello until TypeHello is processed
+	info       AgentInfo
 
 	fetchMu   sync.Mutex
 	fetchWait *fetchPending
@@ -100,11 +101,19 @@ func (h *Hub) Online() bool {
 	return h.online
 }
 
+// Ready reports whether an agent connection is online and has completed its Hello handshake.
+func (h *Hub) Ready() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.online && h.helloReady
+}
+
 // SetOnline marks agent presence (hermetic tests / control). Does not open a socket.
 func (h *Hub) SetOnline(v bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.online = v
+	h.helloReady = v
 	h.info.Online = v
 	if v {
 		h.info.LastSeen = time.Now().Unix()
@@ -132,12 +141,12 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.mu.Lock()
-	if h.conn != nil {
-		_ = h.conn.Close()
-	}
+	oldConn := h.conn
 	h.conn = c
 	h.liveConn = nil
+	h.helloReady = false
 	h.connectionGeneration++
+	h.info.Host = ""
 	h.info.FlowSnapshotV1 = false
 	h.info.CatalogCorrelationV1 = false
 	h.info.LogFetchCorrelationV1 = false
@@ -152,6 +161,10 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	h.info.Online = true
 	h.info.LastSeen = time.Now().Unix()
 	h.mu.Unlock()
+	if oldConn != nil {
+		_ = oldConn.Close()
+		h.failAllPending(oldConn)
+	}
 	h.liveStatus(c, false, "agent_reconnecting")
 
 	defer func() {
@@ -161,6 +174,7 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 			h.conn = nil
 			h.liveConn = nil
 			h.online = false
+			h.helloReady = false
 			h.info.Online = false
 			cleared = true
 		}
@@ -172,13 +186,7 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 			_ = h.Persist.SetAgentLastOfflineTS(time.Now().Unix())
 		}
 		_ = c.Close()
-		h.failFlow(c)
-		h.failEvent(c)
-		h.failScanTasks(c)
-		h.failAlarmArchive(c)
-		h.failSourceIdentity(c)
-		h.failFetch(c, "agent_offline")
-		h.failCatalog(c, "agent_offline")
+		h.failAllPending(c)
 	}()
 
 	for {
@@ -288,6 +296,7 @@ func (h *Hub) onHello(c *websocket.Conn, hello *agentws.Hello) {
 		h.mu.Unlock()
 		return
 	}
+	h.helloReady = true
 	h.info.FlowSnapshotV1 = hello != nil && hello.FlowSnapshotV1
 	h.info.CatalogCorrelationV1 = hello != nil && hello.CatalogCorrelationV1
 	h.info.LogFetchCorrelationV1 = hello != nil && hello.LogFetchCorrelationV1
@@ -559,21 +568,24 @@ func (h *Hub) sinceDays() int {
 
 func (h *Hub) write(env agentws.Envelope) error {
 	h.mu.Lock()
-	c := h.conn
-	h.mu.Unlock()
-	if c == nil {
-		return errOffline
-	}
-	b, err := json.Marshal(env)
-	if err != nil {
-		return err
-	}
-	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.conn != c {
+	if h.conn == nil {
 		return errOffline
 	}
-	return c.WriteMessage(websocket.TextMessage, b)
+	return h.writeLiveLocked(h.conn, env)
+}
+
+func (h *Hub) failAllPending(conn *websocket.Conn) {
+	if conn == nil {
+		return
+	}
+	h.failFlow(conn)
+	h.failEvent(conn)
+	h.failScanTasks(conn)
+	h.failAlarmArchive(conn)
+	h.failSourceIdentity(conn)
+	h.failFetch(conn, "agent_offline")
+	h.failCatalog(conn, "agent_offline")
 }
 
 func (h *Hub) completeFetch(conn *websocket.Conn, id, status string, dropped int) {

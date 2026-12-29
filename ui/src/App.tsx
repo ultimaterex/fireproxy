@@ -1,7 +1,8 @@
 import { HostPolicySafetyContext } from '@/lib/host-policy-safety'
 import { confirmsHostPolicy, isHostPolicy } from '@/lib/host-policy'
 import { hostTagsAdd, hostTagsRemove } from '@/lib/host-tags'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { alarmNotifData, alarmNotifReducer, INITIAL_ALARM_NOTIF_STATE } from '@/lib/alarm-notif-state'
 import {
   Bell,
   RefreshCw,
@@ -148,6 +149,7 @@ const AuditTab = lazy(() => import('@/tabs/AuditTab').then(module => ({ default:
 
 const MODE_TABS: Tab[] = ['rules']
 const TABS: Tab[] = [...NAV.map((n) => n.id), 'settings', 'debug', 'legacy']
+const EMPTY_ALARM_PREVIEW: AlarmSample[] = []
 
 function App() {
   const debugOn = isDebugEnabled()
@@ -191,15 +193,13 @@ function App() {
   const [unifiConsole, setUnifiConsole] = useState<UnifiConsole | null>(null)
   const [settingsOpen, setSettingsOpen] = useState<string | null>(savedUi.settingsOpen)
   const [notifOpen, setNotifOpen] = useState(false)
-  const [alarmNotifCount, setAlarmNotifCount] = useState(0)
-  const [alarmNotifLimited, setAlarmNotifLimited] = useState(false)
-  const [alarmNotifFromApi, setAlarmNotifFromApi] = useState(false)
-  const [alarmNotifFailed, setAlarmNotifFailed] = useState(false)
-  const [alarmNotifLoading, setAlarmNotifLoading] = useState(false)
-  const [alarmPreview, setAlarmPreview] = useState<AlarmSample[]>([])
+  const [alarmNotif, dispatchAlarmNotif] = useReducer(alarmNotifReducer, INITIAL_ALARM_NOTIF_STATE)
   const [initRefreshing, setInitRefreshing] = useState(false)
   const [controlLanOk, setControlLanOk] = useState(false)
   const loadBootstrapRef = useRef<(() => Promise<void>) | null>(null)
+  const bootstrapAbortRef = useRef<AbortController | null>(null)
+  const bootstrapGenRef = useRef(0)
+  const refreshInFlightRef = useRef(false)
   const [auditFocus, setAuditFocus] = useState<AuditFocus | null>(null)
   const [anonOn, setAnonOn] = useState(isAnonymityOn)
   const previousAnonOn = useRef(anonOn)
@@ -230,7 +230,43 @@ function App() {
   useEffect(() => subscribeAnonymity(() => setAnonOn(isAnonymityOn())), [])
 
   useEffect(() => {
-    const onNeed = () => { setAlarmCaptures({}); setAuth('needed') }
+    const onNeed = () => {
+      bootstrapAbortRef.current?.abort()
+      bootstrapAbortRef.current = null
+      bootstrapGenRef.current += 1
+      refreshInFlightRef.current = false
+      setAlarmCaptures({})
+      setBootstrapLoading(true)
+      setNetworkState('loading')
+      setError(null)
+      setControlLanOk(false)
+      setNotifOpen(false)
+      setInitRefreshing(false)
+      dispatchAlarmNotif({ type: 'RESET' })
+      setView(null)
+      setHistory([])
+      setDevices([])
+      setNetwork([])
+      setNetworkExtras({})
+      setTopoView(null)
+      setWireless(null)
+      setAudit(null)
+      setPolicies([])
+      setTags([])
+      setTagCaps({})
+      setInvMeta({})
+      setPersist({})
+      setAgentOnline(false)
+      setDashboard(null)
+      setBox(null)
+      setDevicesProv({})
+      setBoxProv({})
+      setUnifiMod(null)
+      setTPLinkMod(null)
+      setUnifiConsole(null)
+      setAuditFocus(null)
+      setAuth('needed')
+    }
     window.addEventListener(AUTH_EVENT, onNeed)
     return () => window.removeEventListener(AUTH_EVENT, onNeed)
   }, [])
@@ -283,45 +319,53 @@ function App() {
     if (auth !== 'ok') return
     let cancelled = false
     async function load() {
+      bootstrapAbortRef.current?.abort()
+      const controller = new AbortController()
+      bootstrapAbortRef.current = controller
+      const gen = ++bootstrapGenRef.current
+      const isStale = () => cancelled || controller.signal.aborted || gen !== bootstrapGenRef.current
+      const reqInit = { signal: controller.signal }
+
       setNowMs(Date.now())
       try {
         const [mRes, hRes, dRes, nRes, tRes, wRes, pRes, gRes, healthRes, dashRes, boxRes, modRes, uRes, aRes, fwRes] =
           await Promise.all([
-          api('/v1/metrics/latest'),
-          api(`/v1/metrics/history?range=${chartRange}`),
-          api('/v1/devices'),
-          api('/v1/network'),
-          api('/v1/topology'),
-          api('/v1/wireless'),
-          api('/v1/policies'),
-          api('/v1/tags'),
-          api('/v1/health'),
-          api('/v1/dashboard'),
-          api('/v1/box'),
-          api('/v1/modules'),
-          api('/v1/unifi'),
-          api('/v1/audit'),
-          api('/v1/fw-app/status'),
+          api('/v1/metrics/latest', reqInit),
+          api(`/v1/metrics/history?range=${chartRange}`, reqInit),
+          api('/v1/devices', reqInit),
+          api('/v1/network', reqInit),
+          api('/v1/topology', reqInit),
+          api('/v1/wireless', reqInit),
+          api('/v1/policies', reqInit),
+          api('/v1/tags', reqInit),
+          api('/v1/health', reqInit),
+          api('/v1/dashboard', reqInit),
+          api('/v1/box', reqInit),
+          api('/v1/modules', reqInit),
+          api('/v1/unifi', reqInit),
+          api('/v1/audit', reqInit),
+          api('/v1/fw-app/status', reqInit),
         ])
-        if (!cancelled) setError(null)
+        if (isStale()) return
+        setError(null)
 
         if (fwRes.ok) {
           const st = (await fwRes.json()) as { paired?: boolean; state?: string }
-          if (!cancelled) setControlLanOk(!!st.paired && st.state === 'lan-ok')
-        } else if (!cancelled) {
+          if (!isStale()) setControlLanOk(!!st.paired && st.state === 'lan-ok')
+        } else if (!isStale()) {
           setControlLanOk(false)
         }
 
         if (mRes.ok) {
           const data = (await mRes.json()) as LatestView
-          if (!cancelled) setView(data)
-        } else if (mRes.status === 404 && !cancelled) {
+          if (!isStale()) setView(data)
+        } else if (mRes.status === 404 && !isStale()) {
           setView(null)
         }
 
         if (hRes.ok) {
           const data = (await hRes.json()) as { points?: HistoryPoint[] }
-          if (!cancelled) setHistory(data.points ?? [])
+          if (!isStale()) setHistory(data.points ?? [])
         }
 
         if (dRes.ok) {
@@ -334,7 +378,7 @@ function App() {
             stale?: boolean
             reason?: string
           }
-          if (!cancelled) {
+          if (!isStale()) {
             setDevices(data.devices ?? [])
             setInvMeta({ ts: data.ts, host: data.host })
             setDevicesProv({
@@ -344,14 +388,14 @@ function App() {
               reason: data.reason,
             })
           }
-        } else if (dRes.status === 404 && !cancelled) {
+        } else if (dRes.status === 404 && !isStale()) {
           setDevices([])
           setDevicesProv({})
         }
 
         if (nRes.ok) {
           const data = (await nRes.json()) as NetworkView
-          if (!cancelled) {
+          if (!isStale()) {
             setNetwork(data.network ?? [])
             setNetworkState('ready')
             setNetworkExtras({
@@ -362,13 +406,13 @@ function App() {
               capabilities: data.capabilities,
             })
           }
-        } else if (!cancelled) {
+        } else if (!isStale()) {
           setNetworkState('error')
         }
 
         if (tRes.ok) {
           const data = (await tRes.json()) as TopoView
-          if (!cancelled) {
+          if (!isStale()) {
             setTopoView({
               ts: data.ts,
               host: data.host,
@@ -378,37 +422,37 @@ function App() {
               wan_type: data.wan_type,
             })
           }
-        } else if (tRes.status === 404 && !cancelled) {
+        } else if (tRes.status === 404 && !isStale()) {
           setTopoView(null)
         }
 
         if (wRes.ok) {
           const data = (await wRes.json()) as WirelessView
-          if (!cancelled) setWireless(data)
-        } else if (wRes.status === 404 && !cancelled) {
+          if (!isStale()) setWireless(data)
+        } else if (wRes.status === 404 && !isStale()) {
           setWireless(null)
         }
 
         if (aRes.ok) {
           const data = (await aRes.json()) as AuditView
-          if (!cancelled) setAudit(data)
+          if (!isStale()) setAudit(data)
         }
 
         if (uRes.ok) {
           const data = (await uRes.json()) as UnifiConsole
-          if (!cancelled) setUnifiConsole(data)
-        } else if (uRes.status === 404 && !cancelled) {
+          if (!isStale()) setUnifiConsole(data)
+        } else if (uRes.status === 404 && !isStale()) {
           setUnifiConsole(null)
         }
 
         if (pRes.ok) {
           const data = (await pRes.json()) as { policies: Policy[] }
-          if (!cancelled) setPolicies(data.policies ?? [])
+          if (!isStale()) setPolicies(data.policies ?? [])
         }
 
         if (gRes.ok) {
           const data = (await gRes.json()) as { tags: Tag[]; capabilities?: TagCapabilities }
-          if (!cancelled) {
+          if (!isStale()) {
             setTags(data.tags ?? [])
             setTagCaps(data.capabilities ?? {})
           }
@@ -416,7 +460,7 @@ function App() {
 
         if (healthRes.ok) {
           const data = (await healthRes.json()) as { persist?: PersistInfo; agent?: AgentHealth }
-          if (!cancelled) {
+          if (!isStale()) {
             setPersist(data.persist ?? {})
             setAgentOnline(!!data.agent?.online)
           }
@@ -424,8 +468,8 @@ function App() {
 
         if (dashRes.ok) {
           const data = (await dashRes.json()) as Dashboard
-          if (!cancelled) setDashboard(data)
-        } else if (dashRes.status === 404 && !cancelled) {
+          if (!isStale()) setDashboard(data)
+        } else if (dashRes.status === 404 && !isStale()) {
           setDashboard(null)
         }
 
@@ -437,7 +481,7 @@ function App() {
             stale?: boolean
             reason?: string
           }
-          if (!cancelled) {
+          if (!isStale()) {
             setBox(data.box ?? null)
             setBoxProv({
               source: data.source,
@@ -446,32 +490,37 @@ function App() {
               reason: data.reason,
             })
           }
-        } else if (boxRes.status === 404 && !cancelled) {
+        } else if (boxRes.status === 404 && !isStale()) {
           setBox(null)
           setBoxProv({})
         }
 
         if (modRes.ok) {
           const data = (await modRes.json()) as { modules?: ModuleInfo[] }
-          if (!cancelled) {
+          if (!isStale()) {
             setUnifiMod(data.modules?.find((m) => m.id === 'unifi-sync') ?? null)
             setTPLinkMod(data.modules?.find((m) => m.id === 'tplink-sync') ?? null)
           }
         }
       } catch (e) {
-        if (!cancelled) {
+        if (!isStale()) {
           setError(e instanceof Error ? e.message : String(e))
           setNetworkState('error')
         }
       } finally {
-        if (!cancelled) setBootstrapLoading(false)
+        if (!isStale()) setBootstrapLoading(false)
       }
     }
     loadBootstrapRef.current = load
     void load()
-    const id = window.setInterval(load, 5000)
+    const id = window.setInterval(() => {
+      if (!refreshInFlightRef.current) void load()
+    }, 5000)
     return () => {
       cancelled = true
+      bootstrapAbortRef.current?.abort()
+      bootstrapAbortRef.current = null
+      bootstrapGenRef.current += 1
       loadBootstrapRef.current = null
       window.clearInterval(id)
     }
@@ -479,6 +528,10 @@ function App() {
 
   async function refreshFromControl() {
     if (initRefreshing || !controlLanOk) return
+    refreshInFlightRef.current = true
+    bootstrapAbortRef.current?.abort()
+    bootstrapAbortRef.current = null
+    bootstrapGenRef.current += 1
     setInitRefreshing(true)
     setNotifOpen(false)
     try {
@@ -492,6 +545,7 @@ function App() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
+      refreshInFlightRef.current = false
       setInitRefreshing(false)
     }
   }
@@ -691,6 +745,13 @@ function App() {
   // Unknown is soft: Audit tab only, never the bell.
   const notifCount = names + vlan + stp + offline + pending
   // Seed from dashboard until first /v1/alarms open-fetch (no metrics-tick poll).
+  const alarmNotifSnapshot = alarmNotifData(alarmNotif)
+  const alarmNotifFromApi = alarmNotifSnapshot !== null
+  const alarmNotifCount = alarmNotifSnapshot?.count ?? 0
+  const alarmNotifLimited = alarmNotifSnapshot?.limited ?? false
+  const alarmPreview = alarmNotifSnapshot?.preview ?? EMPTY_ALARM_PREVIEW
+  const alarmNotifLoading = alarmNotif.status === 'loading'
+  const alarmNotifFailed = alarmNotif.status === 'error'
   const alarmBellCount = alarmNotifFromApi
     ? alarmNotifCount
     : (dashboard?.alarm_count ?? 0)
@@ -700,9 +761,7 @@ function App() {
   const notifPanelRef = useRef<HTMLDivElement>(null)
 
   const onAlarmCount = useCallback((count: number, limited: boolean) => {
-    setAlarmNotifCount(count)
-    setAlarmNotifLimited(limited)
-    setAlarmNotifFromApi(true)
+    dispatchAlarmNotif({ type: 'SET_COUNT', count, limited })
   }, [])
   const showAlarmPreview = useMemo(
     () => (anon ? anonymizeAlarms(anon, alarmPreview, cidrs) : alarmPreview),
@@ -728,31 +787,30 @@ function App() {
 
   useEffect(() => {
     if (!notifOpen) return
-    let cancelled = false
-    setAlarmNotifLoading(true)
-    setAlarmNotifFailed(false)
+    const controller = new AbortController()
+    dispatchAlarmNotif({ type: 'LOAD_START' })
     void (async () => {
       try {
-        const r = await api('/v1/alarms')
-        if (cancelled) return
+        const r = await api('/v1/alarms', { signal: controller.signal })
+        if (controller.signal.aborted) return
         if (!r.ok) throw new Error('Alarm read unavailable')
         const data = (await r.json()) as AlarmsView
-        if (cancelled) return
+        if (controller.signal.aborted) return
         if (!Number.isSafeInteger(data.active_alarm_count) || data.active_alarm_count < 0 || !Array.isArray(data.new_alarms)) throw new Error('Invalid alarm response')
-        setAlarmNotifCount(data.active_alarm_count)
-        setAlarmNotifLimited(alarmCountLimited(data.source, data.active_alarm_count ?? 0))
-        setAlarmPreview((data.new_alarms ?? []).slice(0, 5))
-        setAlarmNotifFromApi(true)
+        dispatchAlarmNotif({
+          type: 'LOAD_SUCCESS',
+          count: data.active_alarm_count,
+          limited: alarmCountLimited(data.source, data.active_alarm_count ?? 0),
+          preview: (data.new_alarms ?? []).slice(0, 5),
+        })
       } catch {
-        if (!cancelled) {
-          setAlarmNotifFailed(true)
+        if (!controller.signal.aborted) {
+          dispatchAlarmNotif({ type: 'LOAD_ERROR' })
         }
-      } finally {
-        if (!cancelled) setAlarmNotifLoading(false)
       }
     })()
     return () => {
-      cancelled = true
+      controller.abort()
     }
   }, [notifOpen])
 

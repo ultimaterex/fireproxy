@@ -1,6 +1,9 @@
 package modules
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestRegistryEnablesKnownModules(t *testing.T) {
 	r := NewRegistry(map[string]bool{
@@ -66,5 +69,37 @@ func TestListCopiesReporter(t *testing.T) {
 	}
 	if r.Running("unifi-sync") == nil {
 		t.Fatal("running")
+	}
+}
+
+type failStartMod struct {
+	Stub
+	err error
+}
+
+func (f *failStartMod) Start() error { return f.err }
+
+func TestRegistrySetDoesNotEnableOrPersistOnStartError(t *testing.T) {
+	startErr := errors.New("boom")
+	r := NewRegistry(nil, map[string]func() Module{
+		"unifi-sync": func() Module {
+			return &failStartMod{Stub: Stub{ModuleName: "unifi-sync"}, err: startErr}
+		},
+	})
+	persisted := false
+	r.SetPersist(func(map[string]bool) { persisted = true })
+
+	err := r.Set("unifi-sync", true)
+	if !errors.Is(err, startErr) {
+		t.Fatalf("expected start error %v, got %v", startErr, err)
+	}
+	if persisted {
+		t.Fatal("Set persisted enable state despite start failure")
+	}
+	if names := r.EnabledNames(); len(names) != 0 {
+		t.Fatalf("module should not be marked enabled after start error: %v", names)
+	}
+	if r.Running("unifi-sync") != nil {
+		t.Fatal("module should not be in running map after start error")
 	}
 }

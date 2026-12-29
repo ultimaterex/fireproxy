@@ -3,16 +3,45 @@ package update
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"fireproxy/pkg/agentws"
 )
+
+// ErrUpdateInProgress is returned when a second update attempt overlaps an active one.
+var ErrUpdateInProgress = errors.New("update already in progress")
+
+// UpdaterState tracks whether an agent self-update is currently running.
+type UpdaterState int
+
+const (
+	StateIdle UpdaterState = iota
+	StateApplying
+)
+
+// Updater serializes self-update applications so overlapping triggers cannot
+// race on temporary files or restarts.
+type Updater struct {
+	mu    sync.Mutex
+	state UpdaterState
+}
+
+// State returns the current updater state.
+func (u *Updater) State() UpdaterState {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.state
+}
+
+var defaultUpdater Updater
 
 // HTTPClient is used for binary downloads (overridable in tests).
 var HTTPClient = &http.Client{Timeout: 2 * time.Minute}
@@ -36,9 +65,31 @@ func Allowed(selfUpdate bool, upd *agentws.AgentUpdate) bool {
 
 // Apply downloads, verifies, replaces the running binary, and restarts the unit.
 func Apply(upd *agentws.AgentUpdate, destPath string) error {
+	return defaultUpdater.Apply(upd, destPath)
+}
+
+// Apply downloads, verifies, replaces the running binary, and restarts the unit,
+// rejecting concurrent attempts with ErrUpdateInProgress.
+func (u *Updater) Apply(upd *agentws.AgentUpdate, destPath string) error {
 	if !Allowed(true, upd) {
 		return fmt.Errorf("invalid update")
 	}
+	u.mu.Lock()
+	if u.state == StateApplying {
+		u.mu.Unlock()
+		return ErrUpdateInProgress
+	}
+	u.state = StateApplying
+	u.mu.Unlock()
+	defer func() {
+		u.mu.Lock()
+		u.state = StateIdle
+		u.mu.Unlock()
+	}()
+	return applyOnce(upd, destPath)
+}
+
+func applyOnce(upd *agentws.AgentUpdate, destPath string) error {
 	res, err := HTTPClient.Get(upd.URL)
 	if err != nil {
 		return err
@@ -47,18 +98,22 @@ func Apply(upd *agentws.AgentUpdate, destPath string) error {
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return fmt.Errorf("download status %d", res.StatusCode)
 	}
-	tmp := destPath + ".new"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+	f, err := os.CreateTemp(filepath.Dir(destPath), filepath.Base(destPath)+".new-*")
 	if err != nil {
 		return err
 	}
+	tmp := f.Name()
+	_ = f.Chmod(0o755)
 	h := sha256.New()
 	if _, err := io.Copy(io.MultiWriter(f, h), res.Body); err != nil {
 		_ = f.Close()
 		_ = os.Remove(tmp)
 		return err
 	}
-	_ = f.Close()
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
 	sum := hex.EncodeToString(h.Sum(nil))
 	if sum != upd.SHA256 {
 		_ = os.Remove(tmp)
